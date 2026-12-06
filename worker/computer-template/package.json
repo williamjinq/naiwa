@@ -1,0 +1,8 @@
+{
+  "name": "naiwa-computer-template",
+  "private": true,
+  "type": "module",
+  "description": "Builds the E2B template for Naiwa's per-task cloud computers (not part of the Worker bundle).",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "e2b": "2.46.1" }
+}

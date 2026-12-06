@@ -1,0 +1,14 @@
+// Build settings you change to run your own copy of Naiwa.
+// Don't edit this file for personal values: put them in Config/Local.xcconfig (git-ignored),
+// e.g. cp Config/Local.xcconfig.example Config/Local.xcconfig
+
+// Your bundle ID. The worker's APPLE_BUNDLE_ID var must match it (Sign in with Apple, push).
+NAIWA_BUNDLE_ID = com.example.naiwa
+
+// Your Apple Developer Team ID (Xcode > Settings > Accounts). Empty = pick one in Xcode.
+NAIWA_TEAM_ID =
+
+// Your deployed worker (`//` starts a comment in xcconfig, hence the `/$()/`).
+NAIWA_CLOUD_URL = http:/$()/127.0.0.1:8787
+
+#include? "Local.xcconfig"

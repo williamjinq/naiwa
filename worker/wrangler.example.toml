@@ -1,0 +1,58 @@
+# Copy to wrangler.toml (git-ignored) and fill in your own values: cp wrangler.example.toml wrangler.toml
+name = "naiwa-cloud"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+AGENT_NAME = "Naiwa"
+# Default timezone for users whose phone hasn't synced one yet.
+TZ = "UTC"
+LLM_PROVIDER = "gemini"
+# Gemini API (AI Studio key). For Vertex AI use
+# https://aiplatform.googleapis.com/v1/projects/<gcp-project>/locations/global/publishers/google
+LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+LLM_MODEL = "gemini-4-neon"
+# low | medium | high | xhigh | default (omit thinkingConfig; model default is high)
+LLM_THINKING_LEVEL = "low"
+# Background task workers think harder than the chat router.
+TASK_THINKING_LEVEL = "high"
+# Must match the iOS app's bundle ID (ios/Config/Local.xcconfig) for Sign in with Apple and push.
+APPLE_BUNDLE_ID = "com.example.naiwa"
+# E2B template each task's cloud computer starts from (computer-template/). Secrets: E2B_API_KEY, SANDBOX_API_KEY.
+COMPUTER_TEMPLATE = "naiwa-computer"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "naiwa-db"
+# Filled in by scripts/deploy-cf.sh (or paste the id from `npx wrangler d1 create naiwa-db`).
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# Chat router: one Durable Object per user (serialized turns, task relay, live events).
+[[durable_objects.bindings]]
+name = "ROUTER"
+class_name = "UserRouter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UserRouter"]
+
+# Background task workers: one Workflow instance per task.
+[[workflows]]
+name = "naiwa-task"
+binding = "TASK_WORKFLOW"
+class_name = "TaskWorkflow"
+
+# Task workers call back into this Worker (TaskRunner) for model calls and tool runs, so each gets
+# a fresh invocation's subrequest limit (Workers Free: 50 external per invocation).
+[[services]]
+binding = "TASK_RUNNER"
+service = "naiwa-cloud"
+entrypoint = "TaskRunner"
+
+# Shared workspace: files tasks save from their cloud computers (index in D1 workspace_files).
+[[r2_buckets]]
+binding = "WORKSPACE"
+bucket_name = "naiwa-workspace"

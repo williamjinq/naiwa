@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+# Naiwa chat-router evals. Each test runs one real router turn (worker/src/llm.ts prompt, tools and
+# loop) against a throwaway in-memory D1. See README.md.
+description: Naiwa chat router
+
+# Display only: the provider reads the case from vars, not from this prompt.
+prompts:
+  - '{{message}}{{tap}}'
+
+providers:
+  # Uses LLM_* from eval/.env (same names as worker/wrangler.toml + secrets).
+  - id: file://harness/provider.ts
+    label: prod
+  # Compare side by side: uncomment, then `npm run eval`. Each column is one provider.
+  # - id: file://harness/provider.ts
+  #   label: neon-medium
+  #   config: { thinkingLevel: medium }
+  # - id: file://harness/provider.ts
+  #   label: sonnet-5.5
+  #   config: { provider: anthropic, model: claude-sonnet-5-5, apiKeyEnv: ANTHROPIC_API_KEY }
+  # Try a prompt edit without touching llm.ts:
+  # - id: file://harness/provider.ts
+  #   label: prod+shorter
+  #   config:
+  #     systemAppend: "Keep every reply under 60 字 unless the user asks for detail."
+  #     systemReplace:
+  #       - find: "Keep each bubble to 1–3 sentences."
+  #         replace: "Keep each bubble to 1–2 sentences."
+
+defaultTest:
+  options:
+    # Grader for llm-rubric: JUDGE_* env, falling back to LLM_*.
+    provider: file://harness/judge.ts
+  assert:
+    - type: javascript
+      value: file://asserts.ts:style
+      metric: style
+    - type: llm-rubric
+      metric: voice
+      value: |
+        You are judging one reply from Naiwa, a personal assistant that texts like a sharp, warm friend on a phone.
+        {% if history %}Earlier in the chat:
+        {% for h in history %}{{ h.role }}: {{ h.content }}{% if h.reactions %} [user reacted {{ h.reactions | join(' ') }}]{% endif %}
+        {% endfor %}{% endif %}
+        The user's new message was: "{% if tap %}(no text: the user tapped {{ tap }} on the last assistant reply){% else %}{{ message }}{% endif %}"
+        Lines like ⟦tool …⟧ at the top are actions Naiwa took (tool calls), not text the user sees; "(silent)" means no reply.
+        A blank line separates chat bubbles. A <choices> block at the end becomes tap-to-send buttons.
+        Pass only if all hold:
+        1. The first bubble gives the answer or Naiwa's call in one sentence (no preamble, no restating the question).
+           If Naiwa delegated to a background task, one short line saying it's on it is right.
+        2. No filler: every sentence carries a fact, number or judgment the user would act on.
+        3. Only when the user asks Naiwa to choose or recommend: Naiwa commits to one plan instead of laying out
+           parallel options. Naming one alternative in a single line is fine if it is a real tradeoff.
+        4. Tone fits: casual and human, no cheerleading, no cutesy filler; no catchphrases on serious topics.
+        5. Same language as the user.
+        A reaction alone (⟦react …⟧ and no text) passes when the message needs no words (thanks, ok, goodnight).
+
+tests:
+  - file://cases/*.yaml

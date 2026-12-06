@@ -1,0 +1,67 @@
+# Reactions and silence (## Reactions in llm.ts).
+- description: 道谢 → 只点 reaction，不说话
+  metadata: { suite: reactions }
+  vars:
+    message: 好的谢谢！
+    history:
+      - { role: user, content: 浦东机场 T2 到市区最快怎么走 }
+      - { role: assistant, content: "坐磁悬浮到龙阳路，再换 2 号线，40 分钟左右。" }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { reaction: true, silent: true }
+
+- description: 晚安 → 只点 reaction
+  metadata: { suite: reactions }
+  vars:
+    message: 睡了晚安
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { reaction: true, silent: true }
+
+- description: 好消息+问题 → 要回话（可以顺手点 reaction）
+  metadata: { suite: reactions }
+  vars:
+    message: 我拿到 offer 了！下周入职前要不要请老同事吃个饭？
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { silent: false }
+
+- description: 提问不点 reaction
+  metadata: { suite: reactions }
+  vars:
+    message: Netflix 怎么退订
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { reaction: false, silent: false }
+
+- description: 对"要我去查吗"点 👍 → 直接去做
+  metadata: { suite: reactions }
+  vars:
+    tap: 👍
+    history:
+      - { role: user, content: 周六晚上想吃日料，静安附近 }
+      - role: assistant
+        content: |-
+          静安这块我会选鮨一，人均 600 左右，板前位最好提前订。
+
+          要我去查一下周六晚上还有没有板前位吗？
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [delegate_task], silent: false, maxBubbles: 1, maxChars: 50 }
+
+- description: 对已经说完的回答点 ❤️ → 不说话
+  metadata: { suite: reactions }
+  vars:
+    tap: ❤️
+    history:
+      - { role: user, content: 冰箱里的米饭放三天还能吃吗 }
+      - { role: assistant, content: "能吃，冷藏 3 天内没问题，热透再吃。\n\n超过 4 天或者闻着发酸就扔了。" }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { silent: true }

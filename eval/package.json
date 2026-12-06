@@ -1,0 +1,20 @@
+{
+  "name": "naiwa-eval",
+  "private": true,
+  "type": "module",
+  "description": "Eval workbench for Naiwa's chat agent (promptfoo over the real worker code)",
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "promptfoo": "^0.127.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "yaml": "^2.9.1"
+  },
+  "scripts": {
+    "eval": "promptfoo eval --env-file .env --no-cache",
+    "eval:repeat": "promptfoo eval --env-file .env --no-cache --repeat 3",
+    "view": "promptfoo view --yes --env-file .env",
+    "case": "node --env-file=.env --import tsx harness/cli.ts",
+    "typecheck": "tsc --noEmit"
+  }
+}

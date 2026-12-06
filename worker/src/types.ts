@@ -1,0 +1,148 @@
+export interface WorkerEnv {
+  DB: D1Database;
+  /** One chat router per user (Durable Object): serializes turns, relays task results, live events. */
+  ROUTER: DurableObjectNamespace<import('./agent/router').UserRouter>;
+  /** Background task workers (Cloudflare Workflows), one instance per task. */
+  TASK_WORKFLOW: Workflow<import('./agent/taskWorkflow').TaskParams>;
+  /** Self service binding to TaskRunner: task model calls and tool runs, each in a fresh invocation. */
+  TASK_RUNNER?: import('./agent/taskWorkflow').TaskRunnerRpc;
+  /** Thinking level for task workers (router uses LLM_THINKING_LEVEL). Defaults to high. */
+  TASK_THINKING_LEVEL?: string;
+  /** Token budget per background task (input + output over all rounds). Default 2,000,000. */
+  TASK_TOKEN_BUDGET?: string;
+  LLM_PROVIDER?: string;
+  LLM_BASE_URL?: string;
+  LLM_MODEL?: string;
+  LLM_API_KEY?: string;
+  /** Gemini 4 thinking level: low | medium | high | xhigh (minimal is rejected). Defaults to low. */
+  LLM_THINKING_LEVEL?: string;
+  AGENT_NAME?: string;
+  TZ?: string;
+  APPLE_BUNDLE_ID?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** Doubao 语音 (火山引擎) API key for hold-to-talk Seed-ASR. */
+  DOUBAO_SPEECH_API_KEY?: string;
+  /** APNs auth key (.p8) for Naiwa's push notifications. */
+  APNS_KEY_ID?: string;
+  APNS_TEAM_ID?: string;
+  APNS_PRIVATE_KEY?: string;
+  /** Encrypts connector OAuth tokens at rest (any random string, 32+ chars). */
+  CONNECTOR_SECRET?: string;
+  /** Google Calendar connector reuses GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET. */
+  /** Outlook (Microsoft Graph) connector: an Entra ID app registration. */
+  MS_CLIENT_ID?: string;
+  MS_CLIENT_SECRET?: string;
+  /** Gmail through Composio's managed (CASA-verified) Google app. */
+  COMPOSIO_API_KEY?: string;
+  COMPOSIO_GMAIL_AUTH_CONFIG_ID?: string;
+  /** Optional: pin Notion to a specific Composio auth config (otherwise the managed one is used). */
+  COMPOSIO_NOTION_AUTH_CONFIG_ID?: string;
+  /** E2B cloud: each background task can get a disposable Linux computer (computer/). */
+  E2B_API_KEY?: string;
+  /** The AIO Sandbox API key baked into the computer template (computer-template/). */
+  SANDBOX_API_KEY?: string;
+  /** E2B template name; default naiwa-computer. */
+  COMPUTER_TEMPLATE?: string;
+  /** Shared workspace files (R2). */
+  WORKSPACE?: R2Bucket;
+}
+
+export type StickerColor = 'butter' | 'blush' | 'mint' | 'sky' | 'lilac' | 'peach';
+export type MemoryKind = 'preference' | 'fact' | 'person' | 'place' | 'habit' | 'note';
+export type LLMProvider = 'cloud' | 'gemini' | 'openai' | 'anthropic' | 'demo';
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export interface MemoryCard {
+  id: string;
+  kind: MemoryKind;
+  title: string;
+  content: string;
+  color: StickerColor;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Routine {
+  id: string;
+  userId?: string;
+  name: string;
+  prompt: string;
+  intervalMinutes: number;
+  /** One-time task: runs once at nextRunAt, then disables itself. */
+  runOnce: boolean;
+  scheduleLabel: string;
+  nextRunAt: string;
+  lastRunAt: string | null;
+  lastOutput: string | null;
+  enabled: boolean;
+  emoji: string;
+  color: StickerColor;
+  createdAt: string;
+}
+
+export interface RoutineRun {
+  id: string;
+  routineId: string;
+  routineName: string;
+  emoji: string;
+  status: 'running' | 'completed' | 'failed';
+  summary: string;
+  output: string;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface ToolEvent {
+  id: string;
+  name: string;
+  label: string;
+  status: 'running' | 'done' | 'error' | 'awaiting';
+  detail: string;
+  color: StickerColor;
+  /** status 'awaiting': the pending action the user approves or denies in the app. */
+  actionId?: string;
+  /** The background task this event started or reports on; the app shows it as a task card. */
+  taskId?: string;
+  /** A workspace file this event made or delivers; the app shows it as an attachment. */
+  file?: FileRef;
+}
+
+/** A file in the user's workspace, as attached to a message. */
+export interface FileRef {
+  path: string;
+  size: number;
+  mime: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  toolEvents: ToolEvent[];
+  createdAt: string;
+  /** Emoji reactions, in the order added. On an assistant message: the user's; on a user message: Naiwa's. */
+  reactions: string[];
+}
+
+export interface AgentSettings {
+  provider: LLMProvider;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  personaName: string;
+  timezone: string;
+}
+
+export interface PublicAgentSettings extends Omit<AgentSettings, 'apiKey'> {
+  hasApiKey: boolean;
+  apiKeyHint: string;
+  cloudBrainReady: boolean;
+}

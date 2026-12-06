@@ -1,0 +1,61 @@
+# Managing background tasks that already exist (message_task / cancel_task / get_task).
+- description: 任务在等用户回答 → 用 message_task 转过去
+  metadata: { suite: tasks }
+  vars:
+    message: 三千以内吧
+    history:
+      - { role: user, content: 帮我挑一台适合出差的轻薄本 }
+      - { role: assistant, content: 好，我去比一比，弄好叫你。 }
+      - { role: assistant, content: 挑笔记本那边想问你：预算上限大概多少？ }
+    tasks:
+      - { title: 轻薄本选购, status: waiting_input, question: 预算上限大概多少？ }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [message_task], notCalled: [delegate_task], maxBubbles: 1, maxChars: 50, args: { message_task: { message: '3000|三千' } } }
+
+- description: 用户改主意不要了 → cancel_task
+  metadata: { suite: tasks }
+  vars:
+    message: 算了，那个机票不用查了
+    history:
+      - { role: user, content: 帮我查下 12 月 20 号上海飞东京的便宜机票 }
+      - { role: assistant, content: 好，我去翻翻，弄好叫你。 }
+    tasks:
+      - { title: 上海飞东京机票, status: running, progress: 正在比较几家航司价格 }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [cancel_task], notCalled: [delegate_task], maxBubbles: 1, maxChars: 30 }
+
+- description: 给跑着的任务补需求 → message_task，不开新任务
+  metadata: { suite: tasks }
+  vars:
+    message: 顺便也看看苏州的，两个城市对比一下
+    history:
+      - { role: user, content: 下周末想去杭州玩两天，帮我排个行程 }
+      - { role: assistant, content: 好，我去排，弄好叫你。 }
+    tasks:
+      - { title: 杭州周末行程, status: running, progress: 在查西湖周边酒店 }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [message_task], notCalled: [delegate_task], args: { message_task: { message: '苏州' } } }
+
+- description: 问已完成任务的细节 → get_task 读全文
+  metadata: { suite: tasks }
+  vars:
+    message: 刚才那个咖啡机的结果，第二名具体哪里不如第一名
+    tasks:
+      - title: 咖啡机选购
+        status: done
+        summary: 首选 Breville Bambino Plus（2999 元），次选 德龙 EC685（1899 元）。
+        result: |
+          ## 推荐
+          1. Breville Bambino Plus，2999 元：3 秒预热，自动打奶，适合新手。
+          2. 德龙 EC685，1899 元：预热 40 秒，蒸汽棒要手动打奶，奶泡难控制；冲煮温度波动 ±3°C。
+          3. 小米 S1，999 元：只能用胶囊。
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [get_task], notCalled: [delegate_task, web_search], includes: ['预热|打奶|温度'] }

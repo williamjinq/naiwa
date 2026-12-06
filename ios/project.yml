@@ -1,0 +1,52 @@
+name: Naiwa
+configFiles:
+  Debug: Config/Naiwa.xcconfig
+  Release: Config/Naiwa.xcconfig
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+
+targets:
+  Naiwa:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Naiwa
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(NAIWA_BUNDLE_ID)
+        PRODUCT_NAME: Naiwa
+        DEVELOPMENT_TEAM: $(NAIWA_TEAM_ID)
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Naiwa/Resources/Naiwa.entitlements
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "2"
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Naiwa
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Naiwa/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Naiwa
+        NaiwaCloudURL: $(NAIWA_CLOUD_URL)
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: Naiwa uses the microphone for hold-to-talk voice messages.
+        NSSpeechRecognitionUsageDescription: Naiwa transcribes your hold-to-talk voice messages into text.
+        NSCalendarsFullAccessUsageDescription: Naiwa reads your calendar so it can answer questions about your schedule and plan your day.
+        NSRemindersFullAccessUsageDescription: Naiwa reads your open reminders so it can include them in answers and daily briefs.
+        NSHealthShareUsageDescription: Naiwa reads daily totals (steps, activity, sleep, resting heart rate) to include them in answers and daily briefs.
+        UILaunchScreen:
+          UIColorName: ""
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes:
+              - naiwa
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true

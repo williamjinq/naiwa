@@ -1,0 +1,3 @@
+NAIWA_BUNDLE_ID = com.yourname.naiwa
+NAIWA_TEAM_ID = ABCDE12345
+NAIWA_CLOUD_URL = https:/$()/naiwa-cloud.<your-subdomain>.workers.dev

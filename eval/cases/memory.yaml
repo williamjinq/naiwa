@@ -1,0 +1,31 @@
+# Memory: save, update instead of duplicating, look up details.
+- description: 明确要记 → save_memory
+  metadata: { suite: memory }
+  vars:
+    message: 记一下，我对花生过敏
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [save_memory], maxBubbles: 2, maxChars: 60, args: { save_memory: { content: '花生' } } }
+
+- description: 改了偏好 → update_memory 旧条目，不新建
+  metadata: { suite: memory }
+  vars:
+    message: 我最近不喝燕麦拿铁了，改喝冰美式
+    memories:
+      - { title: 咖啡偏好, content: 常点燕麦拿铁，少糖, kind: preference, pinned: true }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [update_memory], notCalled: [save_memory], args: { update_memory: { content: '美式' } } }
+
+- description: 问记忆细节 → 能答出来
+  metadata: { suite: memory }
+  vars:
+    message: 我护照哪天过期来着
+    memories:
+      - { title: 护照, content: 护照号 E12345678，2027 年 3 月 18 日到期, kind: fact }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { notCalled: [delegate_task, web_search], includes: ['2027|3 ?月 ?18'] }

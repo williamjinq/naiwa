@@ -1,0 +1,22 @@
+{
+  "name": "naiwa-cf-worker",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Naiwa (奶蛙) — Cloudflare Workers + D1 Cloud Personal Agent",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute DB --local --file=schema.sql",
+    "db:init:remote": "wrangler d1 execute DB --remote --file=schema.sql",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "hono": "^4.7.8"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250408.0",
+    "typescript": "^5.8.3",
+    "wrangler": "^4.14.0"
+  }
+}

@@ -1,0 +1,35 @@
+# Local secrets for `wrangler dev`. Copy to .dev.vars (git-ignored).
+# In production set each one with: npx wrangler secret put <NAME>
+# Everything except LLM_API_KEY is optional; the matching feature just stays off.
+
+# Model (provider / base URL / model name live in wrangler.toml [vars]).
+# Without a key the worker answers in a built-in demo mode.
+LLM_API_KEY=
+
+# Sign in with Google (also used by the Google Calendar connector).
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# Hold-to-talk speech-to-text: Doubao Seed-ASR (Volcengine). Falls back to on-device recognition.
+DOUBAO_SPEECH_API_KEY=
+
+# Push notifications: APNs auth key (.p8 contents, newlines kept).
+APNS_KEY_ID=
+APNS_TEAM_ID=
+APNS_PRIVATE_KEY=
+
+# Encrypts connector OAuth tokens at rest: any random string, 32+ chars (openssl rand -hex 32).
+CONNECTOR_SECRET=
+
+# Outlook connector (Microsoft Entra ID app registration).
+MS_CLIENT_ID=
+MS_CLIENT_SECRET=
+
+# Gmail / Notion connectors through Composio.
+COMPOSIO_API_KEY=
+COMPOSIO_GMAIL_AUTH_CONFIG_ID=
+COMPOSIO_NOTION_AUTH_CONFIG_ID=
+
+# Cloud computers for background tasks (E2B). See computer-template/.
+E2B_API_KEY=
+SANDBOX_API_KEY=

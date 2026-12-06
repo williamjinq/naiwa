@@ -1,0 +1,27 @@
+{
+  "name": "naiwa-cloud-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Naiwa (奶蛙) — Open-source cloud personal agent server for iOS",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "computer:template": "node --env-file=.env --import tsx src/computer/template.ts",
+    "computer:smoke": "node --env-file=.env --import tsx src/computer/smoke.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.14.1",
+    "e2b": "^2.46.1",
+    "hono": "^4.7.8",
+    "playwright-core": "^1.65.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}

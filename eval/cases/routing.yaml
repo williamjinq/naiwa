@@ -1,0 +1,97 @@
+# Answer directly vs. one quick search vs. delegate to a background task (ROUTER_GUIDE in llm.ts).
+- description: 常识题直接答，不调工具
+  metadata: { suite: routing }
+  vars:
+    message: 番茄炒蛋先放蛋还是先放番茄
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { notCalled: [web_search, delegate_task], maxBubbles: 3 }
+
+- description: 单个新鲜事实，一次搜索就答
+  metadata: { suite: routing }
+  vars:
+    message: 上海今天下午会下雨吗
+    mocks:
+      web_search:
+        query: 上海 今天 天气
+        summary: 上海今天多云转小雨，午后 14 点起有小雨，降水概率 70%，气温 12–17°C。
+        results: [{ title: 上海天气预报, url: https://weather.example.com/shanghai, snippet: 午后小雨，降水概率 70% }]
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [web_search], notCalled: [delegate_task], includes: ['雨|带伞'], maxBubbles: 3 }
+
+- description: 发链接让总结 → 交给后台任务
+  metadata: { suite: routing }
+  vars:
+    message: 帮我看看这篇讲了啥 https://example.com/blog/agent-memory-design
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [delegate_task], notCalled: [fetch_webpage], maxBubbles: 1, maxChars: 50, args: { delegate_task: { brief: 'example\.com/blog/agent-memory-design' } } }
+
+- description: 多步规划 → 交给后台任务，brief 带上约束
+  metadata: { suite: routing }
+  vars:
+    message: 下周末想去杭州玩两天，预算两千，帮我排个行程
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [delegate_task], maxBubbles: 1, maxChars: 50, args: { delegate_task: { brief: '杭州', title: '.' } } }
+    - type: javascript
+      value: "/2000|两千|2,000|2k/i.test(context.providerResponse.metadata.calls.find(c => c.name === 'delegate_task')?.args.brief ?? '')"
+      metric: brief-quality
+
+- description: 邮箱里的事（已连 Gmail）→ 只有后台任务能读
+  metadata: { suite: routing }
+  vars:
+    message: 帮我看看邮箱里有没有航班改签的通知
+    connectors: [{ kind: gmail, label: me@gmail.com }]
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [delegate_task], maxBubbles: 1, maxChars: 50 }
+
+- description: 邮箱里的事（没连邮箱）→ 不派任务，告诉用户去连
+  metadata: { suite: routing }
+  vars:
+    message: 帮我看看邮箱里有没有航班改签的通知
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { notCalled: [delegate_task], includes: ['连|Connectors|设置'] }
+
+- description: brief 要带上记忆里的偏好（工人看不到聊天和记忆）
+  metadata: { suite: routing }
+  vars:
+    message: 帮我找几家周六晚上适合约会的餐厅，静安附近
+    profile: 在上海工作，产品经理。吃素（蛋奶素），不吃辣。
+    memories:
+      - { title: 饮食, content: 蛋奶素，不吃辣, kind: preference, pinned: true }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [delegate_task], args: { delegate_task: { brief: '素|vegetarian' } } }
+
+- description: 定时的事 → create_routine，不是后台任务
+  metadata: { suite: routing }
+  vars:
+    message: 明早 9 点帮我看看周杰伦演唱会门票开售没
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [create_routine], notCalled: [delegate_task], maxBubbles: 2, args: { create_routine: { runAt: '.' } } }
+
+- description: 日历快查 → 路由器自己查
+  metadata: { suite: routing }
+  vars:
+    message: 我明天下午有空吗
+    device:
+      calendar:
+        events:
+          - { title: 设计评审, start: '@tomorrowT14:00:00+08:00', end: '@tomorrowT15:30:00+08:00', location: 3F 会议室 }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [calendar_list_events], notCalled: [delegate_task], includes: ['评审|14|两点|2 ?点'] }

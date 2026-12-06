@@ -1,0 +1,17 @@
+node_modules/
+server/dist/
+server/data/
+worker/.wrangler/
+worker/.dev.vars
+.env
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+ios/build/
+ios/DerivedData/
+*.xcuserdata
+worker/wrangler.toml
+ios/Config/Local.xcconfig
+reports/
+research_notes/

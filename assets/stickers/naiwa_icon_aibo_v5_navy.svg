@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Background -->
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#131829"/>
+      <stop offset="100%" stop-color="#101524"/>
+    </linearGradient>
+
+    <!-- Main body soft luminous 3D clay gradient -->
+    <radialGradient id="bodyGrad" cx="44%" cy="38%" r="78%" fx="40%" fy="30%">
+      <stop offset="0%" stop-color="#FFD044"/>
+      <stop offset="62%" stop-color="#FEC836"/>
+      <stop offset="88%" stop-color="#F8BC28"/>
+      <stop offset="100%" stop-color="#EEAD1C"/>
+    </radialGradient>
+
+    <!-- Upper arm (back shoulder tuck) gradient -->
+    <linearGradient id="upperArmGrad" x1="0.1" y1="0.1" x2="0.85" y2="0.95">
+      <stop offset="0%" stop-color="#FEC836"/>
+      <stop offset="55%" stop-color="#F8BC28"/>
+      <stop offset="100%" stop-color="#E59F16"/>
+    </linearGradient>
+
+    <!-- Forearm & cheek-resting hand gradient -->
+    <linearGradient id="armGrad" x1="0.22" y1="0.06" x2="0.85" y2="0.98">
+      <stop offset="0%" stop-color="#FFD044"/>
+      <stop offset="52%" stop-color="#FEC836"/>
+      <stop offset="86%" stop-color="#F8BC28"/>
+      <stop offset="100%" stop-color="#E59F16"/>
+    </linearGradient>
+
+    <!-- Soft filters for plush 3D clay shading -->
+    <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <filter id="foldBlur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+    <filter id="fingerBlur" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="4.5"/>
+    </filter>
+    <filter id="eyeSocketBlur" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+    <filter id="scleraBlur" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="3.2"/>
+    </filter>
+
+    <!-- Eye green domed ring gradient -->
+    <radialGradient id="eyeGreenGrad" cx="44%" cy="32%" r="68%" fx="42%" fy="28%">
+      <stop offset="0%" stop-color="#C7D278"/>
+      <stop offset="56%" stop-color="#ACBC62"/>
+      <stop offset="86%" stop-color="#879644"/>
+      <stop offset="100%" stop-color="#6E7832"/>
+    </radialGradient>
+
+    <!-- Lower inner rim AO overlay for the eye -->
+    <linearGradient id="eyeRimShade" x1="0.4" y1="0.0" x2="0.55" y2="1.0">
+      <stop offset="0%" stop-color="#6E7832" stop-opacity="0"/>
+      <stop offset="58%" stop-color="#6E7832" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#6E7832" stop-opacity="0.42"/>
+    </linearGradient>
+
+    <!-- Sclera luminous pale-mint halo gradient -->
+    <linearGradient id="scleraGrad" x1="0.45" y1="0.0" x2="0.55" y2="1.0">
+      <stop offset="0%" stop-color="#E8ECCE"/>
+      <stop offset="72%" stop-color="#E8ECCE" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#BAC494"/>
+    </linearGradient>
+
+    <!-- Deadpan matte black pupil gradient (no anime sparkle) -->
+    <radialGradient id="pupilGrad" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#141612"/>
+      <stop offset="65%" stop-color="#080906"/>
+      <stop offset="100%" stop-color="#080906"/>
+    </radialGradient>
+
+    <!-- Reusable Naiwa eye centered at (0,0) with rx=74, ry=81 -->
+    <g id="naiwaEye">
+      <ellipse cx="0" cy="7" rx="76" ry="82" fill="#B88816" opacity="0.44" filter="url(#eyeSocketBlur)"/>
+      <ellipse cx="0" cy="0" rx="74" ry="81" fill="url(#eyeGreenGrad)"/>
+      <ellipse cx="0" cy="0" rx="74" ry="81" fill="url(#eyeRimShade)"/>
+      <ellipse cx="0" cy="7.5" rx="45.5" ry="49" fill="url(#scleraGrad)" filter="url(#scleraBlur)"/>
+      <circle cx="0" cy="11.2" r="39.2" fill="url(#pupilGrad)"/>
+    </g>
+
+    <clipPath id="canvasClip">
+      <rect x="0" y="0" width="1024" height="1024"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#canvasClip)">
+    <!-- 1. Background -->
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#bgGrad)"/>
+
+    <!-- 2. Main tilted Naiwa head & torso silhouette (clean right cheek curve, tucked behind wrist) -->
+    <path d="M 0,818
+             C 12,775 48,708 92,642
+             C 155,548 258,415 338,292
+             C 394,205 440,148 504,119
+             C 562,92 642,93 718,118
+             C 808,148 892,216 932,302
+             C 956,353 958,412 940,468
+             C 929,502 918,524 906,544
+             C 894,598 886,642 885,672
+             L 980,1024
+             L 0,1024 Z"
+          fill="url(#bodyGrad)"/>
+
+    <!-- 3. Soft contact shadow cast by resting forearm onto torso/cheek -->
+    <path d="M 756,608
+             C 716,632 674,670 666,722
+             C 659,772 688,828 740,896
+             C 782,950 822,998 848,1036
+             L 888,1036
+             C 840,956 760,858 720,782
+             C 694,730 704,676 762,634 Z"
+          fill="#C48010" opacity="0.46" filter="url(#softShadow)"/>
+
+    <!-- 4a. Back upper arm / shoulder sweeping out below wrist -->
+    <path d="M 885,668
+             C 922,698 960,756 990,824
+             C 1012,874 1022,926 1026,966
+             L 1026,1032
+             L 840,1032
+             L 810,700 Z"
+          fill="url(#upperArmGrad)"/>
+
+    <!-- Soft shadow tucked inside the elbow fold between forearm and upper arm -->
+    <path d="M 812,695
+             C 854,704 892,724 934,760
+             C 914,768 878,754 832,728
+             C 812,716 804,704 812,695 Z"
+          fill="#C48010" opacity="0.56" filter="url(#foldBlur)"/>
+
+    <!-- 4b. Raised forearm & cheek-resting hand -->
+    <path d="M 852,1032
+             C 806,966 734,872 698,800
+             C 672,748 666,700 682,664
+             C 696,632 728,608 755,595
+             C 758,568 776,547 799,547
+             C 808,547 815,552 818,560
+             C 823,538 840,527 858,528
+             C 867,529 874,534 877,542
+             C 884,525 903,520 918,530
+             C 931,540 933,568 926,598
+             C 918,632 902,658 885,672
+             C 868,686 844,695 816,697
+             C 868,712 918,744 962,806
+             C 996,854 1016,912 1026,968
+             L 1026,1032 Z"
+          fill="url(#armGrad)"/>
+
+    <!-- 5. Soft sculpted finger creases & subtle forearm rim contour -->
+    <g fill="none" stroke="#C88412" stroke-linecap="round" filter="url(#fingerBlur)">
+      <!-- Gentle shading along left outer rim of forearm/wrist -->
+      <path d="M 753,600 C 718,622 684,656 676,706 C 668,754 696,812 750,884 C 788,936 824,986 850,1026"
+            stroke-width="9" opacity="0.34"/>
+      <!-- Soft finger grooves (plush 3D sculpting, no harsh pencil lines) -->
+      <path d="M 818,559 C 815,576 811,593 805,607" stroke-width="7.5" opacity="0.55"/>
+      <path d="M 876,542 C 871,563 865,584 857,601" stroke-width="7.0" opacity="0.48"/>
+      <path d="M 910,552 C 906,570 900,586 893,600" stroke-width="5.2" opacity="0.32"/>
+      <!-- Soft elbow fold shadow curve -->
+      <path d="M 814,698 C 858,708 902,732 946,778" stroke-width="8.5" opacity="0.40"/>
+    </g>
+
+    <!-- 6. Iconic tapered deadpan Naiwa smile -->
+    <path d="M 476,419
+             C 538,471 612,516 706,553
+             C 610,528 531,484 476,419 Z"
+          fill="#8C6314"/>
+
+    <!-- 7. Left & Right Naiwa eyes (tilted +26.7deg to match head axis) -->
+    <g transform="translate(497, 274) rotate(26.7)">
+      <use href="#naiwaEye"/>
+    </g>
+    <g transform="translate(817, 433) rotate(26.7) scale(0.935, 0.94)">
+      <use href="#naiwaEye"/>
+    </g>
+  </g>
+</svg>

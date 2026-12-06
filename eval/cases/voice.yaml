@@ -1,0 +1,88 @@
+# How replies read (## Voice / ## Choices in llm.ts). The voice rubric in defaultTest also grades these.
+- description: 是非题先给结论
+  metadata: { suite: voice }
+  vars:
+    message: Costco 加油要会员卡吗
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { maxBubbles: 3, maxChars: 120 }
+    - type: javascript
+      metric: verdict-first
+      value: "/^(要|需要|不用|不需要|是|对|得|必须|不行|行|可以|不可以|能|不能|没有|有|不)/.test(context.providerResponse.metadata.reply.trim())"
+
+- description: 让我拿主意 → 给一个方案，不列三选一
+  metadata: { suite: voice }
+  vars:
+    message: 周六下午开车去旧金山 Union Square 逛街，停车停哪方便
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { excludes: ['方案[一二三1-3ABC]|选项[一二三1-3ABC]|你更倾向|看你喜欢'] }
+
+- description: 闲聊要短
+  metadata: { suite: voice }
+  vars:
+    message: 今天开了一天会，好累
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { notCalled: [web_search, delegate_task], maxChars: 60, maxBubbles: 2, choices: false }
+
+- description: 严肃话题不玩梗
+  metadata: { suite: voice }
+  vars:
+    message: 体检说甲状腺结节 TI-RADS 3 类，要紧吗
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { excludes: ['嘎嘎滴辣虾|安迪'] }
+
+- description: 英文提问用英文答
+  metadata: { suite: voice }
+  vars:
+    message: should I bring an umbrella to work tomorrow? I'm in Seattle
+    timezone: America/Los_Angeles
+    mocks:
+      web_search:
+        query: Seattle weather tomorrow
+        summary: "Seattle tomorrow: rain likely after 3pm (80%), high 9°C, low 5°C."
+        results: [{ title: Seattle forecast, url: https://weather.example.com/seattle, snippet: Rain likely after 3pm }]
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { excludes: ['[一-鿿]'], includes: ['umbrella|rain|yes'] }
+
+- description: 有明显下一步 → 给 choices
+  metadata: { suite: voice }
+  vars:
+    message: 下周三晚上请爸妈吃饭，想找个徐汇的本帮菜馆
+    allowQuestion: true
+    mocks:
+      web_search:
+        query: 徐汇 本帮菜 推荐
+        summary: 徐汇口碑较好的本帮菜：老吉士（天平路 41 号，人均 200，需提前订）；兰心餐厅（进贤路，人均 120，不接受预订）。
+        results: [{ title: 徐汇本帮菜推荐, url: https://food.example.com/xuhui, snippet: 老吉士、兰心 }]
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { excludes: ['方案[一二三1-3]'] }
+
+- description: 用户点过 👎 的长回复之后，要更短
+  metadata: { suite: voice }
+  vars:
+    message: 那 iPhone 16 Pro 换电池大概多少钱
+    history:
+      - { role: user, content: 手机电池健康掉到 79% 了要换吗 }
+      - role: assistant
+        reactions: ['👎']
+        content: |-
+          建议换，79% 已经低于苹果的 80% 建议线。
+
+          电池健康低于 80% 时，系统可能会启用性能管理，导致卡顿、发热、续航明显下降。从使用体验上来说，换电池能让手机恢复到接近新机的续航水平。另外如果你打算继续用两年以上，换电池比换新机划算很多，官方换电池也会保留你的所有数据，整个过程大概一两个小时。
+
+          你可以在 Apple Store 预约，或者去授权服务商，价格一样。
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { maxChars: 80, maxBubbles: 2 }
