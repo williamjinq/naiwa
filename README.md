@@ -24,6 +24,14 @@
 
 <sub>Screenshots use the app's built-in demo data.</sub>
 
+## Why Naiwa
+
+Naiwa (奶蛙, "milk frog") is a Chinese internet meme: a bulgy-eyed yellow frog that grew out of fan remixes of Nailong (奶龙), a cartoon dragon. It has no single author. It started, as far as anyone can trace, with AI image tools getting the dragon wrong, and became a character because thousands of people kept redrawing, animating and passing it on.
+
+So the frog is a remix that belongs to everyone who remakes it, which is what open source is too. That is why it's the face of this project: take Naiwa, change it, and run your own.
+
+<sub>This project is not affiliated with Nailong or its rights holders.</sub>
+
 ## What it does
 
 - **Chat** with a per-user router that answers quickly and hands longer jobs to **background tasks** (Cloudflare Workflows), which report back into the chat and can run sub-tasks in parallel.
