@@ -33,3 +33,8 @@ COMPOSIO_NOTION_AUTH_CONFIG_ID=
 # Cloud computers for background tasks (E2B). See computer-template/.
 E2B_API_KEY=
 SANDBOX_API_KEY=
+
+# Langfuse tracing (optional): every chat turn as a trace. LANGFUSE_BASE_URL defaults to
+# https://cloud.langfuse.com (EU); set it as a [vars] entry for US or self-hosted.
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=

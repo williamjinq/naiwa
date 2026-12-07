@@ -44,6 +44,13 @@ export interface WorkerEnv {
   SANDBOX_API_KEY?: string;
   /** E2B template name; default naiwa-computer. */
   COMPUTER_TEMPLATE?: string;
+  /** Langfuse tracing (observability/langfuse.ts): off unless both keys are set. */
+  LANGFUSE_PUBLIC_KEY?: string;
+  LANGFUSE_SECRET_KEY?: string;
+  /** Default https://cloud.langfuse.com (EU); US: https://us.cloud.langfuse.com. */
+  LANGFUSE_BASE_URL?: string;
+  /** production (default) | eval. */
+  LANGFUSE_ENVIRONMENT?: string;
   /** Shared workspace files (R2). */
   WORKSPACE?: R2Bucket;
 }

@@ -117,8 +117,8 @@ export class UserRouter extends DurableObject<WorkerEnv> {
           sink,
           // A reaction turn has no user message to react to, and Naiwa may stay silent.
           turn.userMsg
-            ? { history, mode: 'router', reactTarget: turn.userMsg.id, emit: (ev) => void this.broadcast(ev), signal: abort.signal }
-            : { history, mode: 'router', allowSilent: true, emit: (ev) => void this.broadcast(ev), signal: abort.signal },
+            ? { history, mode: 'router', reactTarget: turn.userMsg.id, emit: (ev) => void this.broadcast(ev), signal: abort.signal, trace: { seed: turn.userMsg.id, flush: (p) => this.ctx.waitUntil(p) } }
+            : { history, mode: 'router', allowSilent: true, emit: (ev) => void this.broadcast(ev), signal: abort.signal, trace: { tags: ['reaction-turn'], flush: (p) => this.ctx.waitUntil(p) } },
         );
         const reaction = result.reaction ?? null;
         // A reaction-only (or silent) turn has no reply to save or push.
@@ -224,7 +224,7 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       let content: string;
       try {
         const history = (await store.listMessages(userId, 30)).filter((m) => !(m.role === 'user' && m.createdAt > startedAt)).slice(-20);
-        content = (await runAgentTurn(userId, input, store, this.env, { onToken: () => {}, onToolEvent: () => {} }, { history, mode: 'relay' })).content;
+        content = (await runAgentTurn(userId, input, store, this.env, { onToken: () => {}, onToolEvent: () => {} }, { history, mode: 'relay', trace: { tags: [`task-${kind}`], metadata: { taskId }, flush: (p) => this.ctx.waitUntil(p) } })).content;
       } catch (err) {
         console.error('relay failed', taskId, err instanceof Error ? err.message : err);
         content =

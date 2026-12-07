@@ -40,6 +40,22 @@ In the UI each output starts with one `⟦tool …⟧` line per tool call (`(stu
 case's mocks, `(rejected)` = refused by the router's rules), then the reply. Click a cell for the
 metadata: every tool call with its args and output, and the exact system prompt.
 
+## Langfuse (optional)
+
+With `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` (and `LANGFUSE_BASE_URL` for the US region) in
+`.env`, every run also lands in Langfuse, next to production chats:
+
+- each case becomes an item of the `naiwa-router` dataset (stable id per suite + description);
+- each `npm run eval` × provider column becomes an **experiment** (`2026-12-07 18:44 · prod`), so
+  runs compare side by side per case in Langfuse's Experiments view;
+- each turn is a full trace (environment `eval`): system prompt, every model round with token
+  usage, every tool call;
+- after the run, `harness/push.ts` writes the grades as scores on each item: `style`, `voice`,
+  `check` and `pass`, with the grader's reason as the comment.
+
+`npm run case` turns are traced too (no experiment). Use a Langfuse API key with the Developer
+role here; the worker's production key only needs the Application role.
+
 ### Tuning loop
 
 1. Find a failing case in the UI (or turn a bad real conversation into a case, below).

@@ -30,7 +30,7 @@ if (first.endsWith('.yaml')) {
   c = { message: first };
 }
 
-const out = await runCase(c);
+const out = await runCase(c, {}, { provider: 'cli', run: 'cli', description: c.message ?? c.tap });
 if (showSystem) console.log(`${out.system}\n\n${'─'.repeat(60)}`);
 console.log(`\x1b[2m${title} · ${out.ms}ms\x1b[0m\n`);
 console.log(render(out));

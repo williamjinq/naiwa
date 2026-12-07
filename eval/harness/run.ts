@@ -66,6 +66,22 @@ export interface TurnOutcome {
   calls: ToolCallRecord[];
   system: string;
   ms: number;
+  /** Langfuse trace of this turn (when LANGFUSE_* keys are set in eval/.env). */
+  traceId?: string;
+  /** Its root observation: scores attach here. */
+  traceRootId?: string;
+}
+
+/** Where a case's trace goes in Langfuse: tagged and labelled so runs can be told apart. */
+export interface TraceLabel {
+  /** Provider column label, e.g. prod / neon-medium. */
+  provider: string;
+  /** One eval run (all cases of one `npm run eval`). */
+  run: string;
+  description?: string;
+  suite?: string;
+  /** Set by the promptfoo provider: this turn is one item of a Langfuse experiment. */
+  experiment?: import('../../worker/src/observability/langfuse').ExperimentItem;
 }
 
 /** Tools that would hit the network (or start real work); answered from `mocks` instead. */
@@ -85,6 +101,10 @@ function buildEnv(brain: BrainConfig, db: D1Database): WorkerEnv {
     LLM_API_KEY: e[brain.apiKeyEnv ?? 'LLM_API_KEY'] ?? '',
     LLM_THINKING_LEVEL: brain.thinkingLevel ?? e.LLM_THINKING_LEVEL ?? 'low',
     TASK_THINKING_LEVEL: 'high',
+    // Langfuse: eval turns are traced like production ones, under environment `eval`.
+    LANGFUSE_PUBLIC_KEY: e.LANGFUSE_PUBLIC_KEY ?? '',
+    LANGFUSE_SECRET_KEY: e.LANGFUSE_SECRET_KEY ?? '',
+    LANGFUSE_BASE_URL: e.LANGFUSE_BASE_URL ?? '',
     // delegate_task starts a Workflow: record it, run nothing.
     TASK_WORKFLOW: {
       create: async () => ({}),
@@ -165,7 +185,7 @@ function resolveDates<T>(value: T, tz: string): T {
 }
 
 /** Runs one real router turn (the production prompt, tools and loop) against a throwaway database. */
-export async function runCase(raw: EvalCase, brain: BrainConfig = {}): Promise<TurnOutcome> {
+export async function runCase(raw: EvalCase, brain: BrainConfig = {}, label?: TraceLabel): Promise<TurnOutcome> {
   const c = resolveDates(raw, raw.timezone ?? 'Asia/Shanghai');
   const db = createD1();
   const env = buildEnv(brain, db);
@@ -190,6 +210,16 @@ export async function runCase(raw: EvalCase, brain: BrainConfig = {}): Promise<T
     history,
     mode: 'router',
     ...(reactTarget ? { reactTarget } : { allowSilent: true }),
+    ...(label
+      ? {
+          trace: {
+            environment: 'eval',
+            tags: ['eval', `provider:${label.provider}`, ...(label.suite ? [`suite:${label.suite}`] : [])],
+            metadata: { run: label.run, provider: label.provider, ...(label.description ? { case: label.description } : {}), ...(label.suite ? { suite: label.suite } : {}) },
+            ...(label.experiment ? { experiment: label.experiment } : {}),
+          },
+        }
+      : {}),
     evalHooks: {
       editSystemPrompt: (s) => {
         let out = s;
@@ -228,5 +258,7 @@ export async function runCase(raw: EvalCase, brain: BrainConfig = {}): Promise<T
     calls,
     system,
     ms: Date.now() - started,
+    traceId: result.traceId,
+    traceRootId: result.traceRootId,
   };
 }

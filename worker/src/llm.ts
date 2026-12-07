@@ -7,6 +7,7 @@ import { buildRouterToolkit, tasksPromptBlock, type RouterEvent } from './agent/
 import { executeTool, formatLocal, type ToolExecutionResult } from './tools';
 import { shortId } from './auth';
 import type { ChatMessage, ToolEvent, WorkerEnv } from './types';
+import { lf, sendTrace, startTrace, type ExperimentItem } from './observability/langfuse';
 
 export interface StreamCallbacks {
   onToken: (chunk: string) => void;
@@ -20,6 +21,23 @@ export interface AgentTurnResult {
   reaction?: string | null;
   /** The user sent a new message mid-turn: `content` is only what had streamed by then. */
   interrupted?: boolean;
+  /** Langfuse trace id of this turn, when tracing is on. */
+  traceId?: string;
+  /** Its root observation (span) id: experiment-item scores attach here. */
+  traceRootId?: string;
+}
+
+export interface TurnTraceOptions {
+  /** Makes the trace id derivable later (e.g. the user message id), so feedback can be scored onto it. */
+  seed?: string;
+  /** Overrides LANGFUSE_ENVIRONMENT (the eval harness sends `eval`). */
+  environment?: string;
+  tags?: string[];
+  metadata?: Record<string, string>;
+  /** Eval only: this turn is one item of a Langfuse experiment. */
+  experiment?: ExperimentItem;
+  /** Where the export runs: a Durable Object passes ctx.waitUntil so the reply isn't held up. Default: awaited. */
+  flush?: (sending: Promise<void>) => void;
 }
 
 export interface ResolvedBrain {
@@ -191,6 +209,8 @@ export async function runAgentTurn(
     emit?: (event: RouterEvent) => void;
     /** Aborted when the user sends a new message mid-turn. */
     signal?: AbortSignal;
+    /** Langfuse tracing (on when LANGFUSE_* keys are set). */
+    trace?: TurnTraceOptions;
     /** Eval harness only (eval/): stub tools and try system prompt edits without deploying. */
     evalHooks?: {
       wrapToolkit?: (toolkit: LoopToolkit) => LoopToolkit;
@@ -223,22 +243,46 @@ export async function runAgentTurn(
     modelInput = `${history.pop()!.content}\n\n${modelInput}`;
   }
 
+  const traceOpts = options?.trace;
+  const trace = await startTrace(env, `chat.${mode}`, {
+    userId,
+    seed: traceOpts?.seed,
+    environment: traceOpts?.environment,
+    // One Langfuse session per user per day (UTC): a day's chat reads as one thread.
+    sessionId: traceOpts?.experiment ? undefined : `${userId}:${new Date().toISOString().slice(0, 10)}`,
+    experiment: traceOpts?.experiment,
+    tags: traceOpts?.tags,
+    metadata: { mode, model: brain.model, ...(options?.reactTarget ? { userMessageId: options.reactTarget } : {}), ...traceOpts?.metadata },
+  });
+  trace?.root.set({
+    'langfuse.observation.input': lf.json({ message: userInput, system: systemPrompt, history: history.map((m) => ({ role: m.role, content: m.content })) }),
+  });
+
   let result: AgentTurnResult;
-  if (brain.provider === 'demo' || !brain.apiKey) {
-    result = await runDemoFrogTurn(userId, userInput, store, callbacks);
-  } else {
-    const loop = await runToolLoop(brain, {
-      system: systemPrompt,
-      transcript: [...history.map((m): Turn => (m.role === 'user' ? { role: 'user', text: m.content } : { role: 'assistant', text: m.content })), { role: 'user', text: modelInput }],
-      toolkit,
-      maxRounds: mode === 'relay' ? 1 : mode === 'router' ? 4 : 6,
-      maxTokens: brain.provider === 'anthropic' ? 2048 : undefined,
-      onToken: callbacks.onToken,
-      onToolEvent: callbacks.onToolEvent,
-      quietTools: [REACT_TOOL_NAME],
-      signal: options?.signal,
-    });
-    result = { content: loop.content, toolEvents: loop.toolEvents, interrupted: loop.interrupted };
+  try {
+    if (brain.provider === 'demo' || !brain.apiKey) {
+      result = await runDemoFrogTurn(userId, userInput, store, callbacks);
+    } else {
+      const loop = await runToolLoop(brain, {
+        system: systemPrompt,
+        transcript: [...history.map((m): Turn => (m.role === 'user' ? { role: 'user', text: m.content } : { role: 'assistant', text: m.content })), { role: 'user', text: modelInput }],
+        toolkit,
+        maxRounds: mode === 'relay' ? 1 : mode === 'router' ? 4 : 6,
+        maxTokens: brain.provider === 'anthropic' ? 2048 : undefined,
+        onToken: callbacks.onToken,
+        onToolEvent: callbacks.onToolEvent,
+        quietTools: [REACT_TOOL_NAME],
+        signal: options?.signal,
+        trace: trace?.root,
+      });
+      result = { content: loop.content, toolEvents: loop.toolEvents, interrupted: loop.interrupted };
+    }
+  } catch (err) {
+    trace?.root.end({}, err instanceof Error ? err.message : String(err));
+    const sending = sendTrace(env, trace);
+    if (traceOpts?.flush) traceOpts.flush(sending);
+    else await sending;
+    throw err;
   }
   result = { ...result, reaction: reactState.emoji };
   // A reaction alone is a complete reply. Otherwise never save or push an empty reply:
@@ -249,6 +293,17 @@ export async function runAgentTurn(
     const fallback = '嘎嘎滴辣虾…这次没整理出答案，换个说法再问我一次？';
     callbacks.onToken(fallback);
     result = { ...result, content: fallback };
+  }
+  if (trace) {
+    trace.root.end({
+      'langfuse.observation.output': lf.json(result.content),
+      ...(result.reaction ? { 'langfuse.observation.metadata.reaction': result.reaction } : {}),
+      ...(result.interrupted ? { 'langfuse.observation.metadata.interrupted': 'true' } : {}),
+    });
+    const sending = sendTrace(env, trace);
+    if (traceOpts?.flush) traceOpts.flush(sending);
+    else await sending;
+    result = { ...result, traceId: trace.traceId, traceRootId: trace.rootObservationId };
   }
   return result;
 }

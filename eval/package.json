@@ -11,10 +11,11 @@
     "yaml": "^2.9.1"
   },
   "scripts": {
-    "eval": "promptfoo eval --env-file .env --no-cache",
-    "eval:repeat": "promptfoo eval --env-file .env --no-cache --repeat 3",
+    "eval": "sh harness/eval.sh",
+    "eval:repeat": "sh harness/eval.sh --repeat 3",
     "view": "promptfoo view --yes --env-file .env",
     "case": "node --env-file=.env --import tsx harness/cli.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "push": "node --env-file=.env --import tsx harness/push.ts"
   }
 }
