@@ -144,6 +144,7 @@ extension AgentStore {
         case "message":
             guard let message = event.message, !messages.contains(where: { $0.id == message.id }) else { return }
             insertByTime(message)
+            if message.role == "assistant" { noteReply() }
             if message.toolEvents.contains(where: { $0.actionId != nil }) {
                 Task { await loadActions() }
             }
@@ -248,6 +249,13 @@ final class LiveEventsSocket {
 extension AgentStore {
     func loadDemo(_ scenario: String) {
         isDemo = true
+        // `-naiwaDemoAppearance light|dark` pins the appearance for screenshots, regardless of the phone's setting.
+        if let style = UserDefaults.standard.string(forKey: "naiwaDemoAppearance") {
+            let ui: UIUserInterfaceStyle = style == "dark" ? .dark : style == "light" ? .light : .unspecified
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                scene.windows.forEach { $0.overrideUserInterfaceStyle = ui }
+            }
+        }
         sessionToken = "demo"
         currentUser = UserProfile(id: "u_demo", email: "demo@naiwa.app", displayName: "Demo", createdAt: Self.iso(-86400 * 30))
         agentName = "Naiwa"
