@@ -9,7 +9,7 @@
 <h1 align="center">Naiwa</h1>
 
 <p align="center">
-  A personal cloud agent for iPhone. Chat, hold to talk, remember preferences, and run cloud routines.
+  An open-source personal agent — an open alternative to mobile personal agents like Muse, with a native iOS app and a self-hostable cloud backend.
 </p>
 
 <p align="center"><a href="README.md">中文</a> · <b>English</b></p>
@@ -26,24 +26,28 @@
 
 <sub>Screenshots use the app's built-in demo data.</sub>
 
+## What it is
+
+Personal agents like Muse turn AI on your phone into more than a chat box: connected to your calendar, email, health data and personal documents, remembering how you like things done, running longer jobs in the background on a cloud computer, and checking with you before sending, booking or buying.
+
+Because a personal agent touches your most private data and accounts, it shouldn't have to be a closed box. **Naiwa is an open-source take on the same idea** — a native iOS app and a Cloudflare backend you run yourself, with your own model keys, your own database, and code you can read and change.
+
 ## Why Naiwa
 
-Naiwa (奶蛙, "milk frog") is a fan remix of Nailong (奶龙), a Chinese cartoon dragon. The usual story is that an AI image tool drew Nailong wrong, and people kept redrawing it and making stickers from there. It has no single author, and anyone can make their own version.
+Naiwa (奶蛙, "milk frog") is a fan remix of Nailong (奶龙), a Chinese cartoon dragon. The usual story is that an AI image tool drew Nailong wrong, and people kept redrawing it and making stickers from there. It has no single author and belongs to no company — anyone can take it and make their own version.
 
-An open-source project works the same way, so we named it after the frog.
+Open source works the same way: a personal agent should belong to the person using and shaping it. So we named it after the frog.
 
 <sub>This project is not affiliated with Nailong or its rights holders.</sub>
 
 ## What it does
 
-- **Chat** with a per-user router that answers quickly and hands longer jobs to **background tasks** (Cloudflare Workflows), which report back into the chat and can run sub-tasks in parallel.
+- **Chat & background tasks**: a per-user router agent answers quickly and hands longer jobs to **background tasks** (Cloudflare Workflows), which can split into parallel sub-tasks and report back into the chat when done.
+- **Cloud computers**: each task can spin up a disposable Linux desktop (E2B) with Chrome that you can watch live in the app and take over whenever a login or captcha comes up.
 - **Approvals**: anything that sends, books, buys or writes on your behalf waits for a tap. You can allow a tool always, and sub-tasks surface their approvals in one list.
-- **Document wallet**: passport, ID, driver's license, loyalty cards and addresses, ready for filling forms. Each read states its purpose and is logged where you can see it.
+- **Memory & document wallet**: learns your preferences, people, places and habits from chats and task results; keeps your passport, ID, driver's license, loyalty cards and addresses ready for filling forms, with every read stating its purpose and logged where you can see it.
+- **Connectors & routines**: connects to Google Calendar, Outlook, Gmail and Notion, and syncs Apple Calendar, Reminders and Health data from your phone; runs scheduled routines at their wall-clock time in your timezone with push notifications.
 - **Hold to talk**: speech-to-text through Doubao Seed-ASR, falling back to Apple's on-device recognizer.
-- **Memory**: preferences, people, places and habits it learns from chats and task results.
-- **Routines**: scheduled tasks that run at their wall-clock time in your timezone, with push notifications.
-- **Connectors**: Google Calendar, Outlook, Gmail and Notion; Apple Calendar, Reminders and Health data synced from the phone.
-- **Cloud computers**: each task can get a disposable Linux desktop (E2B) with Chrome, which you can watch live and take over from the app.
 
 ## Layout
 
