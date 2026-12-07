@@ -12,9 +12,23 @@
   A personal cloud agent for iPhone. Chat, hold to talk, remember preferences, and run cloud routines.
 </p>
 
+<table>
+  <tr>
+    <td align="center" width="20%"><img src="assets/screenshots/chat.png" alt="Chat"><br><sub><b>Chat</b><br>Quick replies; long jobs become task cards</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/tasks.png" alt="Tasks"><br><sub><b>Tasks</b><br>Running, waiting on you, done</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/approvals.png" alt="Approvals"><br><sub><b>Approvals</b><br>Confirm before it sends, books or buys</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/computer.png" alt="Cloud computer"><br><sub><b>Cloud computer</b><br>Watch live, take over to log in</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/about.png" alt="About you"><br><sub><b>About you</b><br>Memory and a document wallet</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots use the app's built-in demo data.</sub>
+
 ## What it does
 
 - **Chat** with a per-user router that answers quickly and hands longer jobs to **background tasks** (Cloudflare Workflows), which report back into the chat and can run sub-tasks in parallel.
+- **Approvals**: anything that sends, books, buys or writes on your behalf waits for a tap. You can allow a tool always, and sub-tasks surface their approvals in one list.
+- **Document wallet**: passport, ID, driver's license, loyalty cards and addresses, ready for filling forms. Each read states its purpose and is logged where you can see it.
 - **Hold to talk**: speech-to-text through Doubao Seed-ASR, falling back to Apple's on-device recognizer.
 - **Memory**: preferences, people, places and habits it learns from chats and task results.
 - **Routines**: scheduled tasks that run at their wall-clock time in your timezone, with push notifications.
