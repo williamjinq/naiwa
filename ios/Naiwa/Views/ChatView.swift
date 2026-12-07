@@ -134,7 +134,7 @@ struct ChatView: View {
             #if DEBUG
             if store.isDemo {
                 switch UserDefaults.standard.string(forKey: "naiwaDemoTab") {
-                case "tasks": profileSheet = .tasks
+                case "tasks", "devices": profileSheet = .tasks
                 case let tab? where tab == "about" || tab.hasPrefix("doc:"): profileSheet = .about
                 case "approvals": profileSheet = .approvals
                 case let tab? where tab.hasPrefix("task:"): openTask = TaskSheetTarget(id: String(tab.dropFirst(5)))
@@ -1196,6 +1196,9 @@ private struct NaiwaProfileSheet: View {
     init(store: AgentStore, initialTab: ProfileTab = .about) {
         self.store = store
         _tab = State(initialValue: initialTab)
+        #if DEBUG
+        if store.isDemo, UserDefaults.standard.string(forKey: "naiwaDemoTab") == "devices" { _tasksSub = State(initialValue: .devices) }
+        #endif
     }
 
     private var sortedMemories: [MemoryCard] {

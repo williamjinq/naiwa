@@ -658,19 +658,7 @@ private struct ComputerDeviceCard: View {
     }
 
     private func idleScreen(_ palette: NaiwaPalette) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.black.opacity(colorScheme == .dark ? 0.45 : 0.82))
-            VStack(spacing: 6) {
-                Image(systemName: "moon.zzz.fill")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.white.opacity(0.75))
-                Text("休息中，有任务时自动开机")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.7))
-            }
-        }
-        .aspectRatio(4 / 3, contentMode: .fit)
+        IdleComputerScreen(agentName: store.agentName)
     }
 
     @ViewBuilder
@@ -765,10 +753,176 @@ private struct PhoneDeviceCard: View {
     var body: some View {
         let palette = NaiwaPalette(colorScheme)
         DeviceCard(symbol: "iphone", name: "手机", status: "即将开通", statusTint: nil) {
+            IdlePhoneScreen()
             Text("一台 Android 手机，用来替你操作美团、淘宝、12306 这类只能在手机上登录的 App。")
                 .font(.system(size: 13))
                 .foregroundStyle(palette.softInk)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The idle computer, drawn as a quiet little desktop: wallpaper, a hairline menu bar, one browser
+/// window with Naiwa waiting inside, and a status pill in the corner.
+private struct IdleComputerScreen: View {
+    let agentName: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        IdleDesktop(dark: dark, status: "休息中", symbol: "moon.zzz.fill") { size in
+            VStack(spacing: 0) {
+                IdleMenuBar(agentName: agentName, dark: dark)
+                Spacer(minLength: 0)
+                IdleBrowserWindow(dark: dark)
+                    .frame(width: size.width * 0.6, height: size.height * 0.56)
+                Spacer(minLength: 0)
+                Spacer(minLength: 0)
+            }
+        }
+        .accessibilityLabel("电脑休息中，有任务时自动开机")
+    }
+}
+
+/// The idle phone, in the same language: a slim phone on the wallpaper with Naiwa on its screen.
+private struct IdlePhoneScreen: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        IdleDesktop(dark: dark, status: "即将开通", symbol: "sparkles") { size in
+            let h = size.height * 0.8
+            IdlePhone(dark: dark)
+                .frame(width: h * 0.49, height: h)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityLabel("手机即将开通")
+    }
+}
+
+/// Shared shell: soft wallpaper, content, and a frosted status pill bottom-right.
+private struct IdleDesktop<Content: View>: View {
+    let dark: Bool
+    let status: String
+    let symbol: String
+    @ViewBuilder let content: (CGSize) -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottomTrailing) {
+                LinearGradient(
+                    colors: dark ? [Color(hex: 0x223246), Color(hex: 0x1A2533)] : [Color(hex: 0xBFE0FB), Color(hex: 0xADD6F8)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                content(geo.size)
+                HStack(spacing: 5) {
+                    Text(status)
+                    Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .background(Capsule().fill(Color(hex: 0x4F6478).opacity(dark ? 0.75 : 0.82)))
+                .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 0.5))
+                .padding(10)
+            }
+        }
+        .aspectRatio(4 / 3, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .ignore)
+    }
+}
+
+private struct IdleMenuBar: View {
+    let agentName: String
+    let dark: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image("NaiwaLogo").resizable().scaledToFit().frame(width: 8, height: 8)
+                .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+            Text(agentName).font(.system(size: 6.5, weight: .semibold))
+            Spacer()
+        }
+        .foregroundStyle(dark ? .white.opacity(0.8) : .black.opacity(0.8))
+        .padding(.horizontal, 8)
+        .frame(height: 13)
+        .background(dark ? Color.white.opacity(0.06) : Color.white.opacity(0.35))
+    }
+}
+
+private struct IdleBrowserWindow: View {
+    let dark: Bool
+
+    var body: some View {
+        let page = dark ? Color(hex: 0x1E1E21) : .white
+        VStack(spacing: 0) {
+            HStack(spacing: 3.5) {
+                ForEach([0xFF5F57, 0xFEBC2E, 0x28C840], id: \.self) { Circle().fill(Color(hex: UInt32($0))).frame(width: 4, height: 4) }
+                UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3)
+                    .fill(page)
+                    .frame(width: 48, height: 9)
+                    .padding(.leading, 4)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                Spacer()
+            }
+            .padding(.leading, 6)
+            .frame(height: 13)
+            .background(dark ? Color(hex: 0x2A2A2E) : Color(hex: 0xF1F1F3))
+
+            VStack(spacing: 9) {
+                Spacer(minLength: 0)
+                Image("NaiwaIdleComputer")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 56)
+                Capsule()
+                    .fill(dark ? Color.white.opacity(0.07) : Color(hex: 0xF2F2F4))
+                    .frame(height: 13)
+                    .padding(.horizontal, 22)
+                Spacer(minLength: 0)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity)
+            .background(page)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .compositingGroup()
+        .shadow(color: Color(hex: 0x1B3A5C).opacity(dark ? 0.35 : 0.12), radius: 8, y: 3)
+    }
+}
+
+private struct IdlePhone: View {
+    let dark: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .top) {
+                RoundedRectangle(cornerRadius: w * 0.17, style: .continuous)
+                    .fill(dark ? Color(hex: 0x1E1E21) : .white)
+                    .padding(2)
+                VStack(spacing: 9) {
+                    Capsule().fill(.black).frame(width: w * 0.3, height: 6).padding(.top, 7)
+                    Spacer(minLength: 0)
+                    Image("NaiwaIdlePhone")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: geo.size.height * 0.38)
+                    Capsule()
+                        .fill(dark ? Color.white.opacity(0.07) : Color(hex: 0xF2F2F4))
+                        .frame(height: 11)
+                        .padding(.horizontal, w * 0.14)
+                    Spacer(minLength: 0)
+                    Capsule().fill(dark ? Color.white.opacity(0.35) : Color.black.opacity(0.25))
+                        .frame(width: w * 0.32, height: 2.5)
+                        .padding(.bottom, 6)
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: w * 0.17, style: .continuous).fill(Color(hex: 0x2B2B2E)))
+            .compositingGroup()
+            .shadow(color: Color(hex: 0x1B3A5C).opacity(dark ? 0.35 : 0.14), radius: 8, y: 3)
         }
     }
 }
