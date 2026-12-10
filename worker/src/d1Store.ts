@@ -569,7 +569,7 @@ export class D1AgentStore {
     return (info.meta?.changes ?? 0) === 1;
   }
 
-  async listAllDueRoutines(nowIso = new Date().toISOString()): Promise<Array<Routine & { userId: string }>> {
+  async listAllDueRoutines(nowIso = new Date().toISOString()): Promise<Array<Routine & { userId: string; timezone: string | null }>> {
     const res = await this.db
       .prepare(
         `SELECT r.*, (SELECT value FROM user_settings s WHERE s.user_id = r.user_id AND s.key = 'timezone') AS timezone
@@ -577,7 +577,12 @@ export class D1AgentStore {
       )
       .bind(nowIso)
       .all<Record<string, unknown>>();
-    return (res.results || []).map((r) => ({ ...mapRoutine(r), userId: String(r.user_id) }));
+    // Keep the user's timezone: claimRoutine schedules the next run on their wall clock.
+    return (res.results || []).map((r) => ({
+      ...mapRoutine(r),
+      userId: String(r.user_id),
+      timezone: r.timezone ? String(r.timezone) : null,
+    }));
   }
 
   async addRoutine(
