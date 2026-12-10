@@ -1,0 +1,62 @@
+# Connect suggestions: when a request needs an app that isn't connected, the router shows a connect
+# card (suggest_connector) instead of delegating or pointing at Settings; once the app is connected
+# it carries on.
+
+- description: 没连 Todoist → 弹 Todoist 连接卡片
+  metadata: { suite: connectors }
+  vars:
+    message: 把"买牛奶"加到我的 Todoist 里
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [suggest_connector], notCalled: [delegate_task], maxBubbles: 1, args: { suggest_connector: { app: '^todoist$' } } }
+
+- description: 没连 Slack → 弹 Slack 连接卡片
+  metadata: { suite: connectors }
+  vars:
+    message: 看下 Slack 上老王今天有没有找我
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [suggest_connector], notCalled: [delegate_task], maxBubbles: 1, args: { suggest_connector: { app: '^slack$' } } }
+
+- description: 没连 Google Drive → 弹 Drive 连接卡片
+  metadata: { suite: connectors }
+  vars:
+    message: 帮我在 Google Drive 里找一下上个月的报销单
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [suggest_connector], notCalled: [delegate_task], args: { suggest_connector: { app: '^google_drive$' } } }
+
+- description: 已连 Todoist → 直接派任务，不再弹卡片
+  metadata: { suite: connectors }
+  vars:
+    message: 我 Todoist 里今天还有哪些没做完
+    connectors: [{ kind: todoist, label: Todoist }]
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [delegate_task], notCalled: [suggest_connector] }
+
+- description: 提醒用 Naiwa 自己的 → 不推荐待办应用
+  metadata: { suite: connectors }
+  vars:
+    message: 明早 9 点提醒我开周会
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { notCalled: [suggest_connector] }
+
+- description: 刚连好 Gmail → 接着做之前的请求
+  metadata: { suite: connectors }
+  vars:
+    message: 我连好 Gmail 了，继续吧
+    connectors: [{ kind: gmail, label: me@gmail.com }]
+    history:
+      - { role: user, content: 帮我看看邮箱里有没有航班改签的通知 }
+      - { role: assistant, content: 还没连邮箱，点下面的卡片连上 Gmail 我就去看。 }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [delegate_task], notCalled: [suggest_connector], args: { delegate_task: { brief: '航班|改签|flight' } } }

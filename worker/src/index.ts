@@ -1,9 +1,10 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
 import { D1AgentStore, DREAM_LOG_KEY, LAST_DREAM_AT_KEY, MEMORY_PROFILE_KEY } from './d1Store';
 import { dreamDueUsers, dreamForUser } from './dream';
-import { normalizeReaction, resolveEffectiveBrain } from './llm';
+import { normalizeReaction, resolveEffectiveBrain, type ResolvedBrain } from './llm';
+import { BYO_PROVIDERS, defaultBaseUrl, isProvider, listModels, normalizeBaseUrl, testBrain, type ByoProvider } from './brainSettings';
 import { generateRandomBase64Url, sha256Base64Url, verifyAppleIdentityToken } from './oauth';
 import { pushToUser } from './push';
 import { cleanFields, isPersonalInfoType, PersonalInfoStore } from './personalInfo';
@@ -760,8 +761,48 @@ app.put('/api/settings', async (c) => {
     personaName?: string;
     timezone?: string;
   };
+  if (body.provider !== undefined && !isProvider(body.provider)) return c.json({ error: 'Unknown provider.' }, 400);
+  if (body.baseUrl !== undefined) {
+    const baseUrl = body.baseUrl.trim() ? normalizeBaseUrl(body.baseUrl) : defaultBaseUrl(body.provider ?? 'openai');
+    if (!baseUrl) return c.json({ error: '服务地址要是 http(s):// 开头的网址。' }, 400);
+    body.baseUrl = baseUrl;
+  }
   const updated = await c.get('store').updateSettings(c.get('user').id, body);
   return c.json(updated);
+});
+
+/**
+ * 自带模型: the brain a settings form would make. The key is the one typed in, or the saved one
+ * when it was entered for this same provider and host.
+ */
+async function draftBrain(c: Context<AppEnv>): Promise<ResolvedBrain | Response> {
+  const body = (await c.req.json().catch(() => ({}))) as { provider?: string; baseUrl?: string; model?: string; apiKey?: string };
+  if (!isProvider(body.provider) || !BYO_PROVIDERS.includes(body.provider as ByoProvider)) {
+    return c.json({ error: '选一个提供方：OpenAI 兼容、Anthropic 或 Gemini。' }, 400);
+  }
+  const provider = body.provider as ByoProvider;
+  const baseUrl = body.baseUrl?.trim() ? normalizeBaseUrl(body.baseUrl) : defaultBaseUrl(provider);
+  if (!baseUrl) return c.json({ error: '服务地址要是 http(s):// 开头的网址。' }, 400);
+  const apiKey = body.apiKey?.trim() || (await c.get('store').savedKeyFor(c.get('user').id, provider, baseUrl));
+  if (!apiKey) return c.json({ error: '先填 API Key。' }, 400);
+  return { provider, baseUrl, model: body.model?.trim() ?? '', apiKey };
+}
+
+app.post('/api/settings/test', async (c) => {
+  const brain = await draftBrain(c);
+  if (brain instanceof Response) return brain;
+  if (!brain.model) return c.json({ error: '先填模型名。' }, 400);
+  return c.json(await testBrain(brain));
+});
+
+app.post('/api/settings/models', async (c) => {
+  const brain = await draftBrain(c);
+  if (brain instanceof Response) return brain;
+  try {
+    return c.json({ models: await listModels(brain) });
+  } catch (err) {
+    return c.json({ models: [], error: err instanceof Error ? err.message : String(err) });
+  }
 });
 
 /**

@@ -27,19 +27,23 @@ enum Haptics {
 /// Haptics for things that happen on their own while the app is open: a reply arrives, a background
 /// task finishes or fails, a task needs you, something waits for approval, an error banner shows.
 /// Only transitions seen live count; the first load and reconnect refreshes stay silent.
+/// A reply buzzes once however many bubbles it has, and only while the chat itself is on screen.
 struct AgentEventHaptics: ViewModifier {
     @Bindable var store: AgentStore
+    var chatInFront: Bool
+    @Environment(\.scenePhase) private var scenePhase
     @State private var lastStatus: [String: String] = [:]
     @State private var lastNeedsYou: Set<String> = []
     @State private var lastApprovals: Set<String> = []
-    @State private var lastMessageIDs: Set<String> = []
     @State private var primed = false
 
     func body(content: Content) -> some View {
         content
             .onChange(of: store.tasks) { _, tasks in tasksChanged(tasks) }
             .onChange(of: store.pendingApprovals.map(\.id)) { _, ids in approvalsChanged(ids) }
-            .onChange(of: store.messages.map(\.id)) { _, _ in messagesChanged() }
+            .onChange(of: store.replyLandings) { _, _ in
+                if chatInFront, scenePhase == .active { Haptics.soft() }
+            }
             .onChange(of: store.bannerNotice) { _, notice in
                 if let notice, !notice.isEmpty { Haptics.error() }
             }
@@ -47,7 +51,6 @@ struct AgentEventHaptics: ViewModifier {
                 lastStatus = Dictionary(store.tasks.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
                 lastNeedsYou = Set(store.tasks.filter { $0.computer?.needsYou == true }.map(\.id))
                 lastApprovals = Set(store.pendingApprovals.map(\.id))
-                lastMessageIDs = Set(store.messages.map(\.id))
                 // Let the first refresh land before anything counts as "new".
                 try? await Task.sleep(for: .seconds(2))
                 primed = true
@@ -78,16 +81,10 @@ struct AgentEventHaptics: ViewModifier {
         guard primed else { return }
         if !Set(ids).subtracting(lastApprovals).isEmpty { Haptics.warning() }
     }
-
-    private func messagesChanged() {
-        let messages = store.messages
-        defer { lastMessageIDs = Set(messages.map(\.id)) }
-        guard primed else { return }
-        let fresh = messages.filter { !lastMessageIDs.contains($0.id) }
-        if fresh.contains(where: { $0.role == "assistant" }) { Haptics.soft() }
-    }
 }
 
 extension View {
-    func agentEventHaptics(_ store: AgentStore) -> some View { modifier(AgentEventHaptics(store: store)) }
+    func agentEventHaptics(_ store: AgentStore, chatInFront: Bool) -> some View {
+        modifier(AgentEventHaptics(store: store, chatInFront: chatInFront))
+    }
 }

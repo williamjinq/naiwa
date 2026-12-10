@@ -105,6 +105,8 @@ function buildEnv(brain: BrainConfig, db: D1Database): WorkerEnv {
     LANGFUSE_PUBLIC_KEY: e.LANGFUSE_PUBLIC_KEY ?? '',
     LANGFUSE_SECRET_KEY: e.LANGFUSE_SECRET_KEY ?? '',
     LANGFUSE_BASE_URL: e.LANGFUSE_BASE_URL ?? '',
+    // Any value turns on the Composio-backed apps (and suggest_connector); the router never calls Composio.
+    COMPOSIO_API_KEY: 'eval-sandbox',
     // delegate_task starts a Workflow: record it, run nothing.
     TASK_WORKFLOW: {
       create: async () => ({}),

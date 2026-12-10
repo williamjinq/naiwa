@@ -15,6 +15,8 @@ import type {
   WorkerEnv,
 } from './types';
 
+import { keyDestination, openApiKey, sealApiKey } from './brainSettings';
+
 export interface ServerLLMDefaults {
   provider: 'gemini' | 'openai' | 'anthropic' | 'demo';
   baseUrl: string;
@@ -26,6 +28,8 @@ export interface ServerLLMDefaults {
 export const MEMORY_PROFILE_KEY = 'memory_profile';
 export const LAST_DREAM_AT_KEY = 'last_dream_at';
 export const DREAM_LOG_KEY = 'dream_log';
+/** Internal: provider|host the saved apiKey was entered for. */
+const LLM_KEY_DEST_KEY = 'llm_key_dest';
 
 export function getServerLLMDefaults(env: WorkerEnv): ServerLLMDefaults {
   const apiKey = (env.LLM_API_KEY || '').trim();
@@ -308,7 +312,7 @@ export class D1AgentStore {
       provider: (map.get('provider') as LLMProvider) || 'cloud',
       baseUrl: map.get('baseUrl') || this.env.LLM_BASE_URL || 'https://api.openai.com/v1',
       model: map.get('model') || this.env.LLM_MODEL || 'gemini-4-neon',
-      apiKey: map.get('apiKey') ?? '',
+      apiKey: await openApiKey(this.env, map.get('apiKey') ?? ''),
       personaName: map.get('personaName') || this.env.AGENT_NAME || '奶蛙',
       timezone: map.get('timezone') || this.env.TZ || 'Asia/Shanghai',
     };
@@ -325,8 +329,17 @@ export class D1AgentStore {
       timezone: s.timezone,
       hasApiKey: Boolean(s.apiKey),
       apiKeyHint: maskApiKey(s.apiKey),
+      apiKeyFor: s.apiKey ? ((await this.getUserValue(userId, LLM_KEY_DEST_KEY)) ?? keyDestination(s.provider, s.baseUrl)) : '',
       cloudBrainReady: defaults.provider !== 'demo',
     };
+  }
+
+  /** The saved key, but only for the provider and host it was entered for. */
+  async savedKeyFor(userId: string, provider: LLMProvider, baseUrl: string): Promise<string> {
+    const s = await this.getSettings(userId);
+    if (!s.apiKey) return '';
+    const dest = (await this.getUserValue(userId, LLM_KEY_DEST_KEY)) ?? keyDestination(s.provider, s.baseUrl);
+    return dest === keyDestination(provider, baseUrl) ? s.apiKey : '';
   }
 
   async updateSettings(userId: string, patch: Partial<AgentSettings>): Promise<PublicAgentSettings> {
@@ -334,13 +347,24 @@ export class D1AgentStore {
     const next: AgentSettings = {
       provider: patch.provider ?? current.provider,
       baseUrl: patch.baseUrl ?? current.baseUrl,
-      model: patch.model ?? current.model,
-      apiKey: patch.apiKey !== undefined ? patch.apiKey : current.apiKey,
+      model: patch.model?.trim() || current.model,
+      apiKey: patch.apiKey !== undefined ? patch.apiKey.trim() : current.apiKey,
       personaName: patch.personaName ?? current.personaName,
       timezone: patch.timezone && isTimeZone(patch.timezone) ? patch.timezone : current.timezone,
     };
+    // A saved key only ever goes where it was entered for: pointing it at another provider or host
+    // without typing a key again drops it, so it can't be sent somewhere else. (Switching to the
+    // cloud brain and back keeps it.)
+    const usesOwnKey = next.provider !== 'cloud' && next.provider !== 'demo';
+    let keyDest = (await this.getUserValue(userId, LLM_KEY_DEST_KEY)) ?? keyDestination(current.provider, current.baseUrl);
+    if (patch.apiKey !== undefined) {
+      keyDest = keyDestination(next.provider, next.baseUrl);
+    } else if (usesOwnKey && next.apiKey && keyDestination(next.provider, next.baseUrl) !== keyDest) {
+      next.apiKey = '';
+    }
 
-    const stmts = Object.entries(next).map(([k, v]) =>
+    const stored = { ...next, apiKey: await sealApiKey(this.env, next.apiKey), [LLM_KEY_DEST_KEY]: keyDest };
+    const stmts = Object.entries(stored).map(([k, v]) =>
       this.db
         .prepare(
           `INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?)

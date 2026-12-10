@@ -11,6 +11,8 @@ import UIKit
 struct PressedMessage: Equatable {
     let id: String
     let frame: CGRect
+    /// Which bubble of a split reply was pressed; nil when the message is a single bubble.
+    var part: Int? = nil
 }
 
 struct MessageAction: Identifiable {

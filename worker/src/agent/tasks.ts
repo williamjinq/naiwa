@@ -1,6 +1,6 @@
 import { shortId } from '../auth';
 import type { D1AgentStore } from '../d1Store';
-import { buildToolkit } from '../connectors/toolkit';
+import { buildToolkit, SUGGEST_TOOL } from '../connectors/toolkit';
 import { AGENT_TOOLS, executeTool, formatLocal, type ToolExecutionResult, type ToolSpec } from '../tools';
 import type { ChatMessage, WorkerEnv } from '../types';
 import { ACTIVE_STATUSES, TaskStore, type AgentTask, type TaskStep } from './taskStore';
@@ -151,7 +151,7 @@ const ROUTER_TASK_TOOLS: ToolSpec[] = [
  * return text written by third parties, which is kept out of the router's context (it holds memory
  * and can start tasks) and read in a worker's isolated session instead.
  */
-const ROUTER_CONNECTOR_TOOLS = new Set(['calendar_list_events', 'calendar_create_event', 'reminders_list', 'health_summary']);
+const ROUTER_CONNECTOR_TOOLS = new Set(['calendar_list_events', 'calendar_create_event', 'reminders_list', 'health_summary', SUGGEST_TOOL]);
 
 /** Router tools: quick ones it runs itself, plus delegating to and managing background tasks. */
 export async function buildRouterToolkit(
@@ -163,7 +163,7 @@ export async function buildRouterToolkit(
   const tasks = new TaskStore(env.DB);
   const full = await buildToolkit(userId, store, env, { origin: 'chat' });
   const direct = full.specs.filter((t) => ROUTER_CONNECTOR_TOOLS.has(t.name));
-  const directNames = direct.map((t) => t.name);
+  const directNames = direct.map((t) => t.name).filter((n) => n !== SUGGEST_TOOL);
   let searches = 0;
 
   const event = (name: string, label: string, detail: string, extra: Partial<ToolExecutionResult['event']> = {}): ToolExecutionResult['event'] => ({
@@ -182,7 +182,11 @@ export async function buildRouterToolkit(
 
 Which of these you use yourself: ${
       directNames.length ? directNames.join(', ') : 'none right now'
-    } (quick lookups, and creating a calendar event). Everything else in the connected apps — email, Notion, MCP servers — only a background task can use: delegate it.`,
+    } (quick lookups, and creating a calendar event). Everything else in the connected apps — email, Notion, files, to-do apps, Slack, GitHub and the rest, MCP servers — only a background task can use: delegate it.${
+      direct.some((t) => t.name === SUGGEST_TOOL)
+        ? ` Before delegating something that needs an app that isn't connected yet, call ${SUGGEST_TOOL} yourself instead (a task can't show the card).`
+        : ''
+    }`,
 
     async execute(name, args): Promise<ToolExecutionResult> {
       const str = (k: string) => String(args[k] ?? '').trim();

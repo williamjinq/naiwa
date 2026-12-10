@@ -247,6 +247,21 @@ final class LiveEventsSocket {
 
 /// `-naiwaDemo idle|running|waiting|approvals|history|empty` (launch argument) fills the app with canned data and no network.
 extension AgentStore {
+    /// Two Gmail accounts, one Google Calendar, one Notion workspace that needs reconnecting.
+    func loadDemoConnectors() {
+        func c(_ id: String, _ kind: String, _ label: String, error: String? = nil) -> ConnectorInfo {
+            ConnectorInfo(id: id, kind: kind, status: error == nil ? "active" : "error", label: label, url: nil, tools: [], error: error, createdAt: Self.iso(-86400))
+        }
+        connectors = [
+            c("con_g1", "gmail", "jin@company.com"),
+            c("con_g2", "gmail", "jinqiu.personal@gmail.com"),
+            c("con_c1", "google_calendar", "jin@company.com"),
+            c("con_n1", "notion", "Naiwa Team"),
+            c("con_n2", "notion", "Personal", error: "Sign-in expired. Reconnect in Settings → Connectors."),
+        ]
+        connectorAvailability = ConnectorAvailability(googleCalendar: true, gmail: true, outlook: true, notion: true, mcp: true)
+    }
+
     func loadDemo(_ scenario: String) {
         isDemo = true
         // `-naiwaDemoAppearance light|dark` pins the appearance for screenshots, regardless of the phone's setting.
@@ -259,6 +274,7 @@ extension AgentStore {
         sessionToken = "demo"
         currentUser = UserProfile(id: "u_demo", email: "demo@naiwa.app", displayName: "Demo", createdAt: Self.iso(-86400 * 30))
         agentName = "Naiwa"
+        loadDemoConnectors()
         messages = [
             Self.message("m1", "user", "帮我查下明天去蒙特雷几点出发比较好", -3600),
             Self.message("m2", "assistant", "好，我去翻下你 Gmail 里的酒店和行程邮件，算好时间叫你。", -3590, taskId: "t_done1"),

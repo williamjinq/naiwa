@@ -120,6 +120,8 @@ export interface ToolEvent {
   taskId?: string;
   /** A workspace file this event made or delivers; the app shows it as an attachment. */
   file?: FileRef;
+  /** suggest_connector: the connector kind the app offers to connect (shown as a connect card). */
+  connector?: string;
 }
 
 /** A file in the user's workspace, as attached to a message. */
@@ -151,5 +153,7 @@ export interface AgentSettings {
 export interface PublicAgentSettings extends Omit<AgentSettings, 'apiKey'> {
   hasApiKey: boolean;
   apiKeyHint: string;
+  /** provider|host the saved key was entered for ('' when none): it's only ever sent there. */
+  apiKeyFor: string;
   cloudBrainReady: boolean;
 }

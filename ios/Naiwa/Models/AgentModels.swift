@@ -102,6 +102,8 @@ struct ToolEvent: Identifiable, Codable, Hashable {
     var taskId: String? = nil
     /// A workspace file this event made or delivers; shown as an attachment.
     var file: FileRef? = nil
+    /// suggest_connector: the app kind to offer; shown as a connect card.
+    var connector: String? = nil
 }
 
 /// A workspace file attached to a message.
@@ -161,6 +163,8 @@ struct PublicAgentSettings: Codable, Hashable {
     var hasApiKey: Bool
     var apiKeyHint: String
     var cloudBrainReady: Bool
+    /// "provider|host" the saved key was entered for; the worker never sends it anywhere else.
+    var apiKeyFor: String?
 }
 
 struct AgentStatusInfo: Codable, Hashable {

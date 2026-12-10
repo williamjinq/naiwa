@@ -18,16 +18,6 @@ struct ConnectorsTab<Header: View>: View {
 
     private var palette: NaiwaPalette { NaiwaPalette(colorScheme) }
 
-    static func title(for c: ConnectorInfo) -> String {
-        switch c.kind {
-        case "google_calendar": return "Google 日历"
-        case "gmail": return "Gmail"
-        case "outlook": return "Outlook"
-        case "notion": return "Notion"
-        default: return c.label
-        }
-    }
-
     var body: some View {
         List {
             Section {
@@ -61,7 +51,20 @@ struct ConnectorsTab<Header: View>: View {
             } header: {
                 Text("账号")
             } footer: {
-                Text("Naiwa 读取内容不需要你确认；发邮件、建日程、写 Notion 前会先弹出确认卡片。这些账号都通过 Composio 授权；Notion 只能看到你授权时勾选的页面。")
+                Text("同一个应用可以连多个账号（比如工作和个人邮箱）：点 ⋯ →「添加另一个账号」。Naiwa 会一起查，发信、建日程时用合适的那个。读取内容不需要你确认；发邮件、建日程、写 Notion 前会先弹出确认卡片。这些账号都通过 Composio 授权；Notion 只能看到你授权时勾选的页面。")
+            }
+
+            let moreApps = store.connectorCatalog.filter { !$0.builtin }
+            if !moreApps.isEmpty {
+                Section {
+                    ForEach(moreApps) { app in
+                        accountRow(kind: app.kind, title: app.name, icon: app.icon, available: store.connectorAvailability.isAvailable(app.kind), idleText: app.blurb)
+                    }
+                } header: {
+                    Text("更多应用")
+                } footer: {
+                    Text("同样通过 Composio 一键授权。读取不用确认；发消息、建任务、改文件这类操作会先弹确认卡片。聊天里用到没连的应用时，Naiwa 也会直接弹出连接卡片。")
+                }
             }
 
             Section {
@@ -102,7 +105,7 @@ struct ConnectorsTab<Header: View>: View {
         }
         .sheet(isPresented: $showAddMCP) { addMCPSheet }
         .confirmationDialog(
-            "断开 \(pendingDisconnect.map(Self.title(for:)) ?? "")？",
+            "断开 \(pendingDisconnect.map(disconnectTitle) ?? "")？",
             isPresented: Binding(get: { pendingDisconnect != nil }, set: { if !$0 { pendingDisconnect = nil } }),
             titleVisibility: .visible
         ) {
@@ -112,45 +115,110 @@ struct ConnectorsTab<Header: View>: View {
         }
     }
 
+    /// "Gmail（work@a.com）": with several accounts the address says which one goes.
+    private func disconnectTitle(_ c: ConnectorInfo) -> String {
+        if c.kind == "mcp" { return c.label }
+        let name = store.connectorName(c.kind)
+        return c.label == name || c.label.isEmpty ? name : "\(name)（\(c.label)）"
+    }
+
     // MARK: Rows
 
+    /// An app and its accounts: one row while it has at most one account, then a row per account
+    /// (work and personal Gmail, two Notion workspaces …) under the app's row.
     @ViewBuilder
-    private func accountRow(kind: String, title: String, icon: String, available: Bool) -> some View {
-        let c = store.connector(kind: kind)
+    private func accountRow(kind: String, title: String, icon: String, available: Bool, idleText: String = "未连接") -> some View {
+        let accounts = store.connectors(kind: kind)
+        let single = accounts.count == 1 ? accounts.first : nil
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(palette.subtleFill))
+            ConnectorIcon(kind: kind, fallback: icon, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 15, weight: .semibold))
-                Text(subtitle(c, available: available))
+                Text(subtitle(accounts, available: available, idleText: idleText))
                     .font(.system(size: 12.5))
-                    .foregroundStyle(c?.status == "error" ? .orange : palette.softInk)
+                    .foregroundStyle(single?.status == "error" ? .orange : palette.softInk)
                     .lineLimit(1)
             }
             Spacer()
             if store.connectingKind == kind {
                 ProgressView()
-            } else if let c, c.isActive {
+            } else if accounts.isEmpty {
+                connectButton("连接", kind: kind, available: available)
+            } else if let single, !single.isActive {
+                connectButton("重新连接", kind: kind, available: available, replacing: single)
+            } else if let single {
                 connectedBadge
                 moreMenu {
-                    disconnectButton(c)
+                    Button("添加另一个账号", systemImage: "plus") { connect(kind: kind) }
+                        .disabled(!available || !store.connectorSecretsReady || store.connectingKind != nil)
+                    disconnectButton(single)
                 }
             } else {
-                Button(c == nil ? "连接" : "重新连接") { Task { if await store.connect(kind: kind) { Haptics.success() } } }
-                    .font(.system(size: 14, weight: .semibold))
-                    .disabled(!available || !store.connectorSecretsReady || store.connectingKind != nil)
+                connectButton("添加账号", kind: kind, available: available)
             }
         }
         .buttonStyle(.borderless)
+
+        if accounts.count > 1 {
+            ForEach(accounts) { c in
+                accountSubRow(c, kind: kind, available: available)
+            }
+        }
     }
 
-    private func subtitle(_ c: ConnectorInfo?, available: Bool) -> String {
+    /// One account of an app with several, indented under the app's row.
+    private func accountSubRow(_ c: ConnectorInfo, kind: String, available: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: c.isActive ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(c.isActive ? .green : .orange)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(c.label)
+                    .font(.system(size: 14))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if !c.isActive {
+                    Text(c.error ?? "需要重新连接")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
+            }
+            Spacer()
+            if !c.isActive, store.connectingKind != kind {
+                connectButton("重新连接", kind: kind, available: available, replacing: c)
+            }
+            moreMenu {
+                if !c.isActive {
+                    Button("重新连接", systemImage: "arrow.clockwise") { connect(kind: kind, replacing: c) }
+                        .disabled(!available || store.connectingKind != nil)
+                }
+                disconnectButton(c)
+            }
+        }
+        .padding(.leading, 42)
+        .buttonStyle(.borderless)
+        .swipeActions {
+            Button("断开", role: .destructive) { pendingDisconnect = c }
+        }
+    }
+
+    private func connectButton(_ title: String, kind: String, available: Bool, replacing: ConnectorInfo? = nil) -> some View {
+        Button(title) { connect(kind: kind, replacing: replacing) }
+            .font(.system(size: 14, weight: .semibold))
+            .disabled(!available || !store.connectorSecretsReady || store.connectingKind != nil)
+    }
+
+    private func connect(kind: String, replacing: ConnectorInfo? = nil) {
+        Task { if await store.connect(kind: kind, replacing: replacing) { Haptics.success() } }
+    }
+
+    private func subtitle(_ accounts: [ConnectorInfo], available: Bool, idleText: String) -> String {
         guard available else { return "服务器未配置" }
-        guard let c else { return "未连接" }
-        if c.status == "error" { return c.error ?? "需要重新连接" }
-        return c.label
+        guard let first = accounts.first else { return idleText }
+        guard accounts.count == 1 else { return "\(accounts.count) 个账号" }
+        if first.status == "error" { return first.error ?? "需要重新连接" }
+        return first.label
     }
 
     private func deviceToggle(_ source: DeviceDataSync.Source, title: String, icon: String, hint: String) -> some View {
@@ -299,6 +367,135 @@ struct ConnectorsTab<Header: View>: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - App logos
+
+/// An app's logo on a white tile (bundled in Assets → ConnectorLogos as `connector-<kind>`; the
+/// white tile keeps dark logos like GitHub's visible in dark mode). Apps added on the server after
+/// this build fall back to a category symbol.
+struct ConnectorIcon: View {
+    let kind: String
+    let fallback: String
+    var size: CGFloat = 30
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        if let logo = UIImage(named: "connector-\(kind)") {
+            Image(uiImage: logo)
+                .resizable()
+                .scaledToFit()
+                .padding(size * 0.16)
+                .frame(width: size, height: size)
+                .background(shape.fill(.white))
+                .overlay(shape.stroke(Color.black.opacity(colorScheme == .dark ? 0 : 0.08), lineWidth: 0.5))
+        } else {
+            Image(systemName: fallback)
+                .font(.system(size: size * 0.5, weight: .semibold))
+                .frame(width: size, height: size)
+                .background(Circle().fill(NaiwaPalette(colorScheme).subtleFill))
+        }
+    }
+}
+
+// MARK: - Connect suggestions in chat
+
+/// "Connect Gmail" cards Naiwa shows when a request needs an app that isn't connected yet.
+struct ConnectorSuggestionCards: View {
+    @Bindable var store: AgentStore
+    let events: [ToolEvent]
+
+    var body: some View {
+        let suggestions = events.filter { $0.connector != nil && $0.status == "done" }
+        if !suggestions.isEmpty {
+            VStack(spacing: 10) {
+                ForEach(suggestions) { event in
+                    ConnectorSuggestionCard(store: store, eventID: event.id, kind: event.connector ?? "", reason: event.detail)
+                }
+            }
+        }
+    }
+}
+
+struct ConnectorSuggestionCard: View {
+    @Bindable var store: AgentStore
+    let eventID: String
+    let kind: String
+    let reason: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var palette: NaiwaPalette { NaiwaPalette(colorScheme) }
+    private var entry: ConnectorCatalogEntry? { store.connectorCatalog.first { $0.kind == kind } }
+    private var isConnected: Bool { store.connector(kind: kind)?.isActive ?? false }
+    private var isConnecting: Bool { store.connectingKind == kind }
+    private var answer: SuggestionAnswer? { store.suggestionAnswer(eventID: eventID) }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            ConnectorIcon(kind: kind, fallback: entry?.icon ?? "app.connected.to.app.below.fill", size: 40)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("连接 \(store.connectorName(kind))")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+                Text(isConnected ? "已连接，可以用了" : answer == .dismissed ? "先不连，需要时在设置 → 连接器里连" : reason)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.softInk)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+
+            if isConnected {
+                HStack(spacing: 3) {
+                    Image(systemName: "checkmark.circle.fill")
+                    Text("已连接")
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.green)
+            } else if isConnecting {
+                ProgressView().controlSize(.small)
+            } else if answer != .dismissed {
+                VStack(spacing: 6) {
+                    Button {
+                        Haptics.tap()
+                        Task { await store.connectFromSuggestion(eventID: eventID, kind: kind) }
+                    } label: {
+                        Text("连接")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(palette.onInk)
+                            .padding(.horizontal, 16)
+                            .frame(height: 32)
+                            .background(Capsule().fill(palette.ink))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.connectingKind != nil || !store.connectorAvailability.isAvailable(kind))
+
+                    Button("暂不") {
+                        Haptics.select()
+                        Task { await store.dismissSuggestion(eventID: eventID, kind: kind) }
+                    }
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.softInk)
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(palette.subtleFill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(palette.dashed, style: StrokeStyle(lineWidth: 1, dash: isConnected || answer == .dismissed ? [] : [4, 3]))
+                )
+        )
+        .animation(.snappy(duration: 0.2), value: isConnected)
+        .animation(.snappy(duration: 0.2), value: answer)
+        .task {
+            if store.connectorCatalog.isEmpty { await store.loadConnectors() }
+        }
     }
 }
 

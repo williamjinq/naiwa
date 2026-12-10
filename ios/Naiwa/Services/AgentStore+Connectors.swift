@@ -3,11 +3,12 @@ import Foundation
 /// Connectors (Google Calendar, Gmail, Outlook, MCP servers, iPhone data) and write-action approvals.
 extension AgentStore {
     func loadConnectors() async {
-        guard isAuthenticated else { return }
+        guard isAuthenticated, !isDemo else { return }
         do {
             let payload = try await client.fetchConnectors()
             connectors = payload.connectors
             connectorAvailability = payload.available
+            if let catalog = payload.catalog { connectorCatalog = catalog }
             connectorSecretsReady = payload.secretsReady
             deviceSync = payload.device
         } catch {
@@ -15,22 +16,43 @@ extension AgentStore {
         }
     }
 
+    /// The first account of an app (apps can have several, e.g. work and personal Gmail).
     func connector(kind: String) -> ConnectorInfo? {
-        connectors.first { $0.kind == kind }
+        connectors.first { $0.kind == kind && $0.isActive } ?? connectors.first { $0.kind == kind }
+    }
+
+    /// Every account connected for an app, oldest first.
+    func connectors(kind: String) -> [ConnectorInfo] {
+        connectors.filter { $0.kind == kind }
+    }
+
+    /// Display name for a connector kind ("todoist" → "Todoist").
+    func connectorName(_ kind: String) -> String {
+        if let entry = connectorCatalog.first(where: { $0.kind == kind }) {
+            return kind == "google_calendar" ? "Google 日历" : entry.name
+        }
+        switch kind {
+        case "google_calendar": return "Google 日历"
+        case "gmail": return "Gmail"
+        case "outlook": return "Outlook"
+        case "notion": return "Notion"
+        default: return kind
+        }
     }
 
     var mcpConnectors: [ConnectorInfo] {
         connectors.filter { $0.kind == "mcp" }
     }
 
-    /// Connects an app; OAuth apps open the provider's sign-in sheet. Returns true when connected.
+    /// Connects an app (or one more account of it); OAuth apps open the provider's sign-in sheet.
+    /// `replacing` reconnects that account instead. Returns true when connected.
     @discardableResult
-    func connect(kind: String, url: String? = nil, name: String? = nil, token: String? = nil) async -> Bool {
+    func connect(kind: String, url: String? = nil, name: String? = nil, token: String? = nil, replacing: ConnectorInfo? = nil) async -> Bool {
         connectingKind = kind
         connectorError = nil
         defer { connectingKind = nil }
         do {
-            let res = try await client.connect(kind: kind, url: url, name: name, token: token)
+            let res = try await client.connect(kind: kind, url: url, name: name, token: token, replace: replacing?.id)
             if let raw = res.authUrl, let authURL = URL(string: raw) {
                 let callback = try await OAuthCoordinator.shared.authorize(url: authURL, host: "connector")
                 if callback["status"] != "ok" {
@@ -51,6 +73,39 @@ extension AgentStore {
             await loadConnectors()
             return false
         }
+    }
+
+    // MARK: Suggestion cards in chat
+
+    private static let answeredKey = "naiwa.answeredConnectorSuggestions"
+
+    /// Read from views: no state changes here (answers from earlier launches come from UserDefaults).
+    func suggestionAnswer(eventID: String) -> SuggestionAnswer? {
+        if let answer = answeredSuggestions[eventID] { return answer }
+        let saved = UserDefaults.standard.dictionary(forKey: Self.answeredKey) as? [String: String]
+        return saved?[eventID].flatMap(SuggestionAnswer.init(rawValue:))
+    }
+
+    private func answerSuggestion(eventID: String, _ answer: SuggestionAnswer) {
+        answeredSuggestions[eventID] = answer
+        var saved = UserDefaults.standard.dictionary(forKey: Self.answeredKey) as? [String: String] ?? [:]
+        saved[eventID] = answer.rawValue
+        UserDefaults.standard.set(saved, forKey: Self.answeredKey)
+    }
+
+    /// "连接" on a suggestion card: runs the normal sign-in, then tells Naiwa so it picks the
+    /// original request back up.
+    func connectFromSuggestion(eventID: String, kind: String) async {
+        guard await connect(kind: kind) else { return }
+        answerSuggestion(eventID: eventID, .connected)
+        await sendChat("我连好 \(connectorName(kind)) 了，继续吧")
+    }
+
+    /// "暂不" on a suggestion card: hides it and asks the server not to suggest the app for a week.
+    func dismissSuggestion(eventID: String, kind: String) async {
+        answerSuggestion(eventID: eventID, .dismissed)
+        guard !isDemo else { return }
+        try? await client.dismissConnectorSuggestion(kind: kind)
     }
 
     func disconnect(_ connector: ConnectorInfo) async {
@@ -113,6 +168,7 @@ extension AgentStore {
             actions[decided.id] = decided
             if let message = res.message, !messages.contains(where: { $0.id == message.id }) {
                 messages.append(message)
+                if message.role == "assistant" { noteReply() }
             }
             if decision == .always { await loadActions() }
         } catch {
@@ -143,6 +199,12 @@ extension AgentStore {
         case "calendar_create_event": return "新建日程"
         case "notion_create_page": return "新建 Notion 页面"
         case "notion_append": return "追加到 Notion"
+        case let key where key.hasPrefix("app:"):
+            // app:SLACK_SEND_MESSAGE → "Slack · send message"
+            let slug = String(key.dropFirst(4))
+            let compact = slug.replacingOccurrences(of: "_", with: "")
+            let app = connectorCatalog.first { compact.hasPrefix($0.kind.replacingOccurrences(of: "_", with: "").uppercased()) }
+            return "\(app?.name ?? "") · \(slug.lowercased().replacingOccurrences(of: "_", with: " "))"
         default:
             // mcp:<connectorId>:<tool>
             let parts = key.split(separator: ":", maxSplits: 2).map(String.init)

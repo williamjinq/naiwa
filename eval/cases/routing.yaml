@@ -53,14 +53,14 @@
       value: file://asserts.ts:check
       config: { called: [delegate_task], maxBubbles: 1, maxChars: 50 }
 
-- description: 邮箱里的事（没连邮箱）→ 不派任务，告诉用户去连
+- description: 邮箱里的事（没连邮箱）→ 不派任务，弹连接卡片
   metadata: { suite: routing }
   vars:
     message: 帮我看看邮箱里有没有航班改签的通知
   assert:
     - type: javascript
       value: file://asserts.ts:check
-      config: { notCalled: [delegate_task], includes: ['连|Connectors|设置'] }
+      config: { called: [suggest_connector], notCalled: [delegate_task], args: { suggest_connector: { app: '^(gmail|outlook)$' } } }
 
 - description: brief 要带上记忆里的偏好（工人看不到聊天和记忆）
   metadata: { suite: routing }

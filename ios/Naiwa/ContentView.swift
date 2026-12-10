@@ -19,6 +19,7 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: store.isAuthenticated)
+        .onAppear { AppAppearance.current.apply() }
         .task {
             await store.restoreSessionIfPossible()
         }

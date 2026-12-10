@@ -312,6 +312,34 @@ struct CloudAgentClient {
         return try await send(req)
     }
 
+    /// 自带模型: what the model form would make, before saving. `apiKey` nil = the saved key.
+    struct BrainDraft: Encodable {
+        let provider: LLMProvider
+        let baseUrl: String
+        let model: String
+        let apiKey: String?
+    }
+
+    struct BrainTestResult: Decodable {
+        let ok: Bool
+        let toolsOk: Bool?
+        let latencyMs: Int?
+        let error: String?
+    }
+
+    func testBrain(_ draft: BrainDraft) async throws -> BrainTestResult {
+        var req = try makeRequest(path: "/api/settings/test", method: "POST", body: try JSONEncoder().encode(draft))
+        req.timeoutInterval = 40
+        return try await send(req)
+    }
+
+    func listModels(_ draft: BrainDraft) async throws -> (models: [String], error: String?) {
+        struct Response: Decodable { let models: [String]; let error: String? }
+        let req = try makeRequest(path: "/api/settings/models", method: "POST", body: try JSONEncoder().encode(draft))
+        let res: Response = try await send(req)
+        return (res.models, res.error)
+    }
+
     func updateTimezone(_ timezone: String) async throws -> PublicAgentSettings {
         let body = try JSONEncoder().encode(["timezone": timezone])
         let req = try makeRequest(path: "/api/settings", method: "PUT", body: body)

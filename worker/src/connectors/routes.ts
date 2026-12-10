@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { D1AgentStore } from '../d1Store';
 import type { UserProfile, WorkerEnv } from '../types';
+import { CONNECTOR_CATALOG, connectorAvailability, connectorName, SUGGEST_DISMISSED_KEY } from './catalog';
 import { COMPOSIO_TOOLKIT, composioConfigured, deleteAccount, getAccount, proxyFetch, startLink } from './composio';
 import { discoverMcpAuth, McpAuthRequired, McpSession, registerMcpClient } from './mcp';
 import {
@@ -8,8 +9,6 @@ import {
   exchangeMcpCode,
   exchangeProviderCode,
   getAccessToken,
-  googleConfigured,
-  outlookConfigured,
   pkce,
   providerAuthUrl,
 } from './oauth';
@@ -33,15 +32,7 @@ export const connectorRoutes = new Hono<Env>();
 
 const cs = (env: WorkerEnv) => new ConnectorStore(env.DB, env);
 
-function availability(env: WorkerEnv) {
-  return {
-    google_calendar: composioConfigured(env) || googleConfigured(env),
-    gmail: composioConfigured(env),
-    outlook: composioConfigured(env) || outlookConfigured(env),
-    notion: composioConfigured(env),
-    mcp: true,
-  };
-}
+const availability = connectorAvailability;
 
 connectorRoutes.get('/connectors', async (c) => {
   const user = c.get('user');
@@ -56,6 +47,8 @@ connectorRoutes.get('/connectors', async (c) => {
   return c.json({
     connectors: connectors.filter((x) => x.status !== 'pending').map(publicConnector),
     available: availability(c.env),
+    // Every one-tap app, so the app can list new ones without an update.
+    catalog: CONNECTOR_CATALOG.map(({ useFor: _useFor, ...entry }) => entry),
     secretsReady: cs(c.env).canStoreSecrets,
     device: device
       ? {
@@ -85,17 +78,18 @@ connectorRoutes.post('/connectors/:kind/connect', async (c) => {
 
   try {
     if (kind in COMPOSIO_TOOLKIT) {
-      // One account per app, like Muse: reconnecting replaces the old one.
-      for (const old of (await store.list(user.id)).filter((x) => x.kind === kind)) {
-        if (old.config.composioAccountId) await deleteAccount(c.env, old.config.composioAccountId);
-        await store.remove(user.id, old.id);
-      }
-      const label = { outlook: 'Outlook', gmail: 'Gmail', notion: 'Notion' }[kind as string] ?? 'Google Calendar';
-      const connector = await store.create(user.id, { kind, label, config: {} });
+      // Several accounts per app (work + personal Gmail, …): each sign-in adds one. `replace` names
+      // the account being reconnected; it's dropped once the new sign-in succeeds, as is any
+      // existing connection to the same address (see finishConnect).
+      const body = (await c.req.json().catch(() => ({}))) as { replace?: string };
+      const replace = body.replace ? await store.get(user.id, body.replace) : null;
+      const replaces = replace && replace.kind === kind ? replace.id : undefined;
+      const label = connectorName(kind);
+      const connector = await store.create(user.id, { kind, label, config: { replaces } });
       if (composioConfigured(c.env)) {
         const state = await store.createState(user.id, connector.id, '-');
         const link = await startLink(c.env, kind, user.id, `${origin}${CALLBACK_PATH}?state=${encodeURIComponent(state)}`);
-        await store.update(user.id, connector.id, { config: { composioAccountId: link.accountId } });
+        await store.update(user.id, connector.id, { config: { composioAccountId: link.accountId, replaces } });
         return c.json({ connector: publicConnector(connector), authUrl: link.redirectUrl });
       }
       // Fallback without Composio: our own Google / Microsoft OAuth client.
@@ -144,6 +138,19 @@ connectorRoutes.post('/connectors/:kind/connect', async (c) => {
   }
 });
 
+/** "Not now" on a suggestion card: Naiwa doesn't suggest this app again for a week. */
+connectorRoutes.post('/connectors/:kind/dismiss-suggestion', async (c) => {
+  const user = c.get('user');
+  const store = c.get('store');
+  let dismissed: Record<string, string> = {};
+  try {
+    dismissed = JSON.parse((await store.getUserValue(user.id, SUGGEST_DISMISSED_KEY)) || '{}') as Record<string, string>;
+  } catch {}
+  dismissed[c.req.param('kind')] = new Date().toISOString();
+  await store.setUserValue(user.id, SUGGEST_DISMISSED_KEY, JSON.stringify(dismissed));
+  return c.json({ ok: true });
+});
+
 connectorRoutes.get('/connectors/oauth/callback', async (c) => {
   const store = cs(c.env);
   const origin = new URL(c.req.url).origin;
@@ -177,6 +184,7 @@ connectorRoutes.get('/connectors/oauth/callback', async (c) => {
     } else {
       const { secrets, label } = await exchangeProviderCode(c.env, connector, code, saved.codeVerifier, origin);
       await store.update(saved.userId, connector.id, { status: 'active', label, secrets, config: {} });
+      await finishConnect(c.env, store, { ...connector, label });
     }
     return back({ status: 'ok', kind: connector.kind });
   } catch (err) {
@@ -197,7 +205,8 @@ async function finishComposio(
     const account = await getAccount(env, accountId);
     if (account.status === 'ACTIVE') {
       const label = account.email || (await accountEmail(env, connector, accountId)) || connector.label;
-      await store.update(connector.userId, connector.id, { status: 'active', label });
+      await store.update(connector.userId, connector.id, { status: 'active', label, config: { composioAccountId: accountId } });
+      await finishConnect(env, store, { ...connector, label });
       return back({ status: 'ok', kind: connector.kind });
     }
     if (account.status === 'FAILED' || account.status === 'EXPIRED') break;
@@ -205,6 +214,26 @@ async function finishComposio(
   }
   await deleteAccount(env, accountId);
   return fail('Sign-in did not complete.');
+}
+
+/**
+ * After a successful sign-in: drops the account it was reconnecting, and any other connection of
+ * the same kind to the same account (signing in to a@gmail.com twice keeps one). Labels that are
+ * just the app's name ("Slack" when the address is unknown) can't tell accounts apart, so those
+ * are only replaced explicitly.
+ */
+async function finishConnect(env: WorkerEnv, store: ConnectorStore, connector: Connector): Promise<void> {
+  const known = connector.label !== connectorName(connector.kind);
+  const stale = (await store.list(connector.userId)).filter(
+    (x) =>
+      x.id !== connector.id &&
+      x.kind === connector.kind &&
+      (x.id === connector.config.replaces || (known && x.status !== 'pending' && x.label.toLowerCase() === connector.label.toLowerCase())),
+  );
+  for (const old of stale) {
+    if (old.config.composioAccountId) await deleteAccount(env, old.config.composioAccountId);
+    await store.remove(connector.userId, old.id);
+  }
 }
 
 /** The account's address, for the label in the app (best effort). */
@@ -225,7 +254,51 @@ async function accountEmail(env: WorkerEnv, connector: Connector, accountId: str
       return (data as { emailAddress?: string })?.emailAddress || null;
     }
     if (connector.kind === 'notion') return await notionWorkspaceLabel(auth);
+    return await appAccountLabel(auth, connector.kind);
   } catch {}
+  return null;
+}
+
+/**
+ * Apps from apps.ts: who signed in, so two accounts of one app don't both read "Slack". Each
+ * lookup is best effort (the app's granted scopes may not allow it); null keeps the app's name.
+ */
+async function appAccountLabel(auth: { env: WorkerEnv; accountId: string }, kind: string): Promise<string | null> {
+  const get = async (url: string, init: { method?: string; body?: string } = {}) =>
+    (await proxyFetch(auth, url, { ...init, headers: init.body ? { 'Content-Type': 'application/json' } : {} })).data as Record<string, any> | null;
+  const first = async (...tries: Array<() => Promise<unknown>>) => {
+    for (const t of tries) {
+      const v = await t().catch(() => null);
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    return null;
+  };
+  if (kind.startsWith('google_')) {
+    return first(
+      async () => (await get('https://www.googleapis.com/oauth2/v3/userinfo'))?.email,
+      async () => (await get('https://www.googleapis.com/drive/v3/about?fields=user'))?.user?.emailAddress,
+    );
+  }
+  if (kind === 'microsoft_todo' || kind === 'onedrive' || kind === 'onenote') {
+    return first(async () => {
+      const me = await get('https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName');
+      return me?.mail || me?.userPrincipalName;
+    });
+  }
+  if (kind === 'slack') {
+    return first(async () => {
+      const r = await get('https://slack.com/api/auth.test');
+      return r?.team && r?.user ? `${r.user} · ${r.team}` : r?.team;
+    });
+  }
+  if (kind === 'github') return first(async () => (await get('https://api.github.com/user'))?.login);
+  if (kind === 'linear') {
+    return first(async () => (await get('https://api.linear.app/graphql', { method: 'POST', body: JSON.stringify({ query: '{ viewer { email } }' }) }))?.data?.viewer?.email);
+  }
+  if (kind === 'zoom') return first(async () => (await get('https://api.zoom.us/v2/users/me'))?.email);
+  if (kind === 'dropbox') {
+    return first(async () => (await get('https://api.dropboxapi.com/2/users/get_current_account', { method: 'POST', body: 'null' }))?.email);
+  }
   return null;
 }
 

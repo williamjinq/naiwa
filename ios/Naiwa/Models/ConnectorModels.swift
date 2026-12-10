@@ -20,6 +20,10 @@ struct ConnectorAvailability: Codable, Hashable {
     var outlook: Bool
     var notion: Bool
     var mcp: Bool
+    /// Every kind the server reported, including apps added after this build (todoist, slack, …).
+    var all: [String: Bool] = [:]
+
+    func isAvailable(_ kind: String) -> Bool { all[kind] ?? false }
 
     enum CodingKeys: String, CodingKey {
         case googleCalendar = "google_calendar"
@@ -42,9 +46,38 @@ struct ConnectorAvailability: Codable, Hashable {
         outlook = try c.decodeIfPresent(Bool.self, forKey: .outlook) ?? false
         notion = try c.decodeIfPresent(Bool.self, forKey: .notion) ?? false
         mcp = try c.decodeIfPresent(Bool.self, forKey: .mcp) ?? true
+        all = (try? decoder.singleValueContainer().decode([String: Bool].self)) ?? [:]
     }
 
     static let none = ConnectorAvailability(googleCalendar: false, gmail: false, outlook: false, notion: false, mcp: true)
+}
+
+/// An app the server can connect in one tap (OAuth through Composio), as listed by the worker.
+struct ConnectorCatalogEntry: Codable, Hashable, Identifiable {
+    let kind: String
+    let name: String
+    let blurb: String
+    let category: String
+    /// Gmail, Outlook, Google Calendar, Notion: shown in the 账号 section.
+    let builtin: Bool
+
+    var id: String { kind }
+
+    /// SF Symbol for the app's category (Composio's logos are SVG, which SwiftUI can't load remotely).
+    var icon: String {
+        switch category {
+        case "mail": return "envelope"
+        case "calendar": return "calendar"
+        case "files": return "folder"
+        case "docs": return "doc.richtext"
+        case "tasks": return "checklist"
+        case "chat": return "bubble.left.and.bubble.right"
+        case "dev": return "chevron.left.forwardslash.chevron.right"
+        case "meetings": return "video"
+        case "notes": return "note.text"
+        default: return "app.connected.to.app.below.fill"
+        }
+    }
 }
 
 struct DeviceSyncInfo: Codable, Hashable {
@@ -57,6 +90,8 @@ struct DeviceSyncInfo: Codable, Hashable {
 struct ConnectorsPayload: Codable {
     let connectors: [ConnectorInfo]
     let available: ConnectorAvailability
+    /// Missing from older workers.
+    let catalog: [ConnectorCatalogEntry]?
     let secretsReady: Bool
     let device: DeviceSyncInfo?
 }
@@ -97,6 +132,11 @@ struct ActionsPayload: Codable {
 struct ActionDecisionResponse: Codable {
     let action: PendingAction
     let message: ChatMessage?
+}
+
+/// How the user answered a "connect this app" card in chat.
+enum SuggestionAnswer: String, Codable {
+    case connected, dismissed
 }
 
 enum ActionDecision: String {

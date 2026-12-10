@@ -1,7 +1,8 @@
 import { shortId } from '../auth';
 import type { WorkerEnv } from '../types';
 
-export type ConnectorKind = 'google_calendar' | 'gmail' | 'outlook' | 'notion' | 'mcp';
+/** The hand-written ones, plus any app kind from apps.ts (e.g. 'todoist'). */
+export type ConnectorKind = 'google_calendar' | 'gmail' | 'outlook' | 'notion' | 'mcp' | (string & {});
 export type ConnectorStatus = 'pending' | 'active' | 'error';
 
 /** Non-secret connector settings, safe to show to the app. */
@@ -13,8 +14,10 @@ export interface ConnectorConfig {
   /** mcp: OAuth endpoints discovered for this server. */
   tokenEndpoint?: string;
   resource?: string;
-  /** Composio-backed kinds (gmail, google_calendar, outlook, notion): connected account id. */
+  /** Composio-backed kinds (gmail, google_calendar, outlook, notion, apps.ts): connected account id. */
   composioAccountId?: string;
+  /** While signing in: the connector this sign-in reconnects (removed once it succeeds). */
+  replaces?: string;
   /** Last error shown to the user, e.g. "reconnect needed". */
   error?: string;
 }

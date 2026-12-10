@@ -26,6 +26,11 @@ final class AgentStore {
     /// Which turn is live (each send takes over), and whether the worker has saved its message yet.
     @ObservationIgnored private var liveTurn = 0
     @ObservationIgnored private var liveTurnSaved = false
+    /// Bumped once per reply from Naiwa that lands while the app is open, however many bubbles
+    /// (or stream events) it takes; the chat plays one haptic per bump.
+    var replyLandings = 0
+    /// Turns whose reply was already counted in `replyLandings`.
+    @ObservationIgnored private var answeredTurns: Set<Int> = []
     /// Approvals the user just decided, shown as decided while the server runs (or skips) the action.
     var decidingActions: [String: ActionDecision] = [:]
     /// Bumped whenever the feed changes locally, so a refresh that started earlier doesn't overwrite it.
@@ -78,6 +83,9 @@ final class AgentStore {
     // Connectors & approvals (see AgentStore+Connectors.swift)
     var connectors: [ConnectorInfo] = []
     var connectorAvailability = ConnectorAvailability.none
+    var connectorCatalog: [ConnectorCatalogEntry] = []
+    /// Suggestion cards the user answered this session (connected or "not now"), by event id.
+    var answeredSuggestions: [String: SuggestionAnswer] = [:]
     var connectorSecretsReady = true
     var deviceSync: DeviceSyncInfo?
     var actions: [String: PendingAction] = [:]
@@ -132,7 +140,7 @@ final class AgentStore {
             messages = cached.messages
             isRestoringSession = false
         }
-        await refresh()
+        await refresh(announce: false)
     }
 
     private static var bootstrapCacheURL: URL {
@@ -152,7 +160,7 @@ final class AgentStore {
                 displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines)
             )
             persistSession(token: res.token, user: res.user)
-            await refresh()
+            await refresh(announce: false)
         } catch {
             authError = error.localizedDescription
         }
@@ -169,7 +177,7 @@ final class AgentStore {
                 password: password
             )
             persistSession(token: res.token, user: res.user)
-            await refresh()
+            await refresh(announce: false)
         } catch {
             authError = error.localizedDescription
         }
@@ -183,7 +191,7 @@ final class AgentStore {
         do {
             let res = try await client.loginWithApple(identityToken: identityToken, fullName: fullName, email: email)
             persistSession(token: res.token, user: res.user)
-            await refresh()
+            await refresh(announce: false)
         } catch {
             authError = error.localizedDescription
         }
@@ -204,7 +212,7 @@ final class AgentStore {
             let token = try await OAuthCoordinator.shared.startGoogleSignIn(serverURL: serverURL)
             sessionToken = token
             KeychainHelper.save(token, account: Self.sessionAccount)
-            await refresh()
+            await refresh(announce: false)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return
         } catch {
@@ -252,7 +260,9 @@ final class AgentStore {
         KeychainHelper.delete(account: Self.sessionAccount)
     }
 
-    func refresh() async {
+    /// `announce: false` for loads that only catch up (launch, sign-in, back from background): replies
+    /// they bring in were missed, not arriving now, so they don't count as landing.
+    func refresh(announce: Bool = true) async {
         guard !sessionToken.isEmpty, !isDemo else { return }
         isSyncing = true
         defer { isSyncing = false }
@@ -265,7 +275,13 @@ final class AgentStore {
             apply(boot)
             // A message sent while this was loading is newer than the snapshot: keep the feed as is.
             if localFeedEdits == editsBefore {
+                let known = Set(messages.map(\.id))
                 messages = boot.messages + messages.filter { $0.id == transcribingMessageID }
+                if announce, !known.isEmpty,
+                   boot.messages.contains(where: { $0.role == "assistant" && !$0.content.isEmpty && !known.contains($0.id) }) {
+                    // While a turn is live, what a refresh brings in is (most likely) its reply.
+                    noteReply(turn: isStreaming ? liveTurn : nil)
+                }
             }
             try? data.write(to: Self.bootstrapCacheURL, options: .atomic)
             connectLiveEvents()
@@ -324,7 +340,7 @@ final class AgentStore {
     /// Called when the app comes back to the foreground: pick up replies that finished while it was away.
     func resumeFromBackground() async {
         guard isAuthenticated, !isStreaming else { return }
-        await refresh()
+        await refresh(announce: false)
     }
 
     /// After the stream broke (usually because the user switched apps), wait for the worker to save the
@@ -396,6 +412,15 @@ final class AgentStore {
         return liveTurn
     }
 
+    /// Counts a reply landing: once per turn when it belongs to one, otherwise once per call
+    /// (a task's report, a routine's run, ...).
+    func noteReply(turn: Int? = nil) {
+        if let turn {
+            guard answeredTurns.insert(turn).inserted else { return }
+        }
+        replyLandings += 1
+    }
+
     /// Ends a turn, unless a newer one has taken over the chat.
     private func endTurn(_ turn: Int) {
         guard turn == liveTurn else { return }
@@ -458,6 +483,7 @@ final class AgentStore {
                 case .token(let chunk):
                     if let idx = replyBubble() {
                         messages[idx].content += chunk
+                        if !chunk.isEmpty { noteReply(turn: turn) }
                     }
                 case .tool(let toolEvent):
                     if let idx = replyBubble() {
@@ -467,6 +493,7 @@ final class AgentStore {
                     if let idx = messages.firstIndex(where: { $0.id == messageID }) {
                         if !messages[idx].reactions.contains(emoji) { messages[idx].reactions.append(emoji) }
                     }
+                    noteReply(turn: turn)
                     // Keep the typing bubble: after reacting, the worker still runs a whole model round
                     // to decide whether to also write, and removing it here left seconds of dead air
                     // before the text. A reaction-only turn drops it at `done`.
@@ -474,6 +501,7 @@ final class AgentStore {
                     receivedDone = true
                     if let serverAssistant {
                         if let idx = replyBubble() { messages[idx] = serverAssistant }
+                        noteReply(turn: turn)
                     } else {
                         // Reaction-only (or interrupted before saying anything): no reply bubble.
                         messages.removeAll { $0.id == tempAssistantID }
@@ -499,7 +527,7 @@ final class AgentStore {
                         messages[idx] = fallback.userMessage
                     }
                     if let idx = replyBubble() {
-                        if let reply = fallback.message { messages[idx] = reply } else { messages.remove(at: idx) }
+                        if let reply = fallback.message { messages[idx] = reply; noteReply(turn: turn) } else { messages.remove(at: idx) }
                     }
                     await refresh()
                 }
@@ -525,7 +553,7 @@ final class AgentStore {
                         messages[idx] = fallback.userMessage
                     }
                     if let idx = replyBubble() {
-                        if let reply = fallback.message { messages[idx] = reply } else { messages.remove(at: idx) }
+                        if let reply = fallback.message { messages[idx] = reply; noteReply(turn: turn) } else { messages.remove(at: idx) }
                     }
                     await refresh()
                     return
@@ -617,13 +645,16 @@ final class AgentStore {
             for try await event in client.streamReactionTurn(messageID: messageID, reactions: reactions, added: added) {
                 switch event {
                 case .token(let chunk):
-                    if let idx = ensureBubble() { messages[idx].content += chunk }
+                    if let idx = ensureBubble() {
+                        messages[idx].content += chunk
+                        if !chunk.isEmpty { noteReply(turn: turn) }
+                    }
                 case .tool(let toolEvent):
                     if let idx = ensureBubble() { messages[idx].toolEvents.append(toolEvent) }
                 case .done(let reply):
                     receivedDone = true
                     if let reply {
-                        if let idx = ensureBubble() { messages[idx] = reply }
+                        if let idx = ensureBubble() { messages[idx] = reply; noteReply(turn: turn) }
                     } else {
                         messages.removeAll { $0.id == tempAssistantID }
                     }
@@ -760,6 +791,20 @@ final class AgentStore {
                 if let fresh = try? await client.fetchBootstrap() { routines = fresh.routines }
             }
         }
+    }
+
+    /// 设置 → 模型. Throws so the form can show the error in place. `apiKey` nil keeps the saved key.
+    func saveBrain(provider: LLMProvider, baseUrl: String, model: String, apiKey: String?) async throws {
+        let updated = try await client.updateSettings(
+            provider: provider,
+            baseUrl: baseUrl,
+            model: model,
+            apiKey: apiKey,
+            personaName: settings.personaName,
+            timezone: settings.timezone
+        )
+        settings = updated
+        agentMode = updated.provider
     }
 
     func saveCloudSettings(

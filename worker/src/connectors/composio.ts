@@ -1,4 +1,5 @@
 import type { WorkerEnv } from '../types';
+import { COMPOSIO_APPS } from './apps';
 import type { ConnectorKind } from './store';
 
 /**
@@ -18,6 +19,8 @@ export const COMPOSIO_TOOLKIT: Partial<Record<ConnectorKind, string>> = {
   google_calendar: 'googlecalendar',
   outlook: 'outlook',
   notion: 'notion',
+  // Apps with no app-specific code (apps.ts).
+  ...Object.fromEntries(COMPOSIO_APPS.map((a) => [a.kind, a.toolkit])),
 };
 
 export function composioConfigured(env: WorkerEnv): boolean {
@@ -104,12 +107,14 @@ export async function runTool(
   accountId: string,
   slug: string,
   args: Record<string, unknown>,
+  /** Toolkit version the caller's schema came from; 'latest' for hand-written calls. */
+  version = 'latest',
 ): Promise<unknown> {
   const res = await call<{ data: unknown; successful: boolean; error: string | null }>(
     env,
     'POST',
     `/tools/execute/${slug}`,
-    { connected_account_id: accountId, user_id: userId, arguments: args, version: 'latest' },
+    { connected_account_id: accountId, user_id: userId, arguments: args, version },
   );
   if (!res.successful) throw new Error(res.error || `${slug} failed`);
   return res.data;

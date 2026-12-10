@@ -94,7 +94,8 @@ struct ChatView: View {
 
             messageActionOverlay
         }
-        .agentEventHaptics(store)
+        .agentEventHaptics(store, chatInFront: profileSheet == nil && !showInspirationSheet
+            && reactionPickerTarget == nil && openTask == nil && selectTextTarget == nil)
         .sheet(item: $profileSheet) { initialTab in
             NaiwaProfileSheet(store: store, initialTab: initialTab)
                 .presentationDetents([.large])
@@ -137,6 +138,7 @@ struct ChatView: View {
                 case "tasks", "devices": profileSheet = .tasks
                 case let tab? where tab == "about" || tab.hasPrefix("doc:"): profileSheet = .about
                 case "approvals": profileSheet = .approvals
+                case "connectors": profileSheet = .connectors
                 case let tab? where tab.hasPrefix("task:"): openTask = TaskSheetTarget(id: String(tab.dropFirst(5)))
                 default: break
                 }
@@ -195,18 +197,19 @@ struct ChatView: View {
             .allowsHitTesting(false)
 
             ZStack(alignment: .top) {
-                // Dead-center circular Naiwa avatar + overlapping glass name pill → opens Profile
+                // Dead-center Naiwa avatar (app-icon squircle) + glass name pill below → opens Profile.
+                // The pill must not overlap: the logo's eyes sit at the bottom edge.
                 Button {
                     isInputFocused = false
                     profileSheet = .about
                 } label: {
-                VStack(spacing: -12) {
+                VStack(spacing: 6) {
                     Image("NaiwaLogo")
                         .resizable()
                         .scaledToFill()
                         .frame(width: 56, height: 56)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(cardStroke, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(cardStroke, lineWidth: 1))
                         .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.55 : 0.14), radius: 10, x: 0, y: 4)
 
                     Text(store.agentName)
@@ -464,12 +467,12 @@ struct ChatView: View {
                             .transition(.scale(scale: 0.2, anchor: isUser ? .leading : .trailing).combined(with: .opacity))
                     }
                 }
-                .modifier(MessageLongPress(isEnabled: canShowActions(msg)) { frame in
+                .modifier(MessageLongPress(isEnabled: canShowActions(msg) && !isSplitReply(msg)) { frame in
                     isInputFocused = false
                     pressedMessage = PressedMessage(id: msg.id, frame: frame)
                 })
                 // The lifted copy in the overlay stands in for it meanwhile.
-                .opacity(pressedMessage?.id == msg.id ? 0 : 1)
+                .opacity(pressedMessage?.id == msg.id && pressedMessage?.part == nil ? 0 : 1)
 
             if !isUser { Spacer(minLength: 28) }
         }
@@ -477,24 +480,42 @@ struct ChatView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.7), value: msg.reactions.isEmpty)
     }
 
+    private func replyBubbles(_ msg: ChatMessage) -> [String] {
+        msg.isUser ? [] : ReplyParts.parse(msg.content).bubbles
+    }
+
+    private func isSplitReply(_ msg: ChatMessage) -> Bool {
+        replyBubbles(msg).count > 1
+    }
+
     /// Naiwa's reply as one or more bubbles (one per paragraph); yours is always one.
+    /// A split reply's bubbles are long-pressed one at a time, like separate texts.
     @ViewBuilder
     private func messageBubble(_ msg: ChatMessage) -> some View {
-        let bubbles = msg.isUser ? [] : ReplyParts.parse(msg.content).bubbles
+        let bubbles = replyBubbles(msg)
         if bubbles.count > 1 {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(bubbles.enumerated()), id: \.offset) { index, text in
-                    bubbleChrome(isUser: false) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            MarkdownMessageView(raw: text, baseSize: 16.5, textColor: primaryText, secondaryColor: secondaryText)
-                                .tint(Color(hex: 0x5AC8FA))
-                            if index == bubbles.count - 1 { replyCards(msg) }
-                        }
-                    }
+                    splitBubble(msg, text: text, isLast: index == bubbles.count - 1)
+                        .modifier(MessageLongPress(isEnabled: canShowActions(msg)) { frame in
+                            isInputFocused = false
+                            pressedMessage = PressedMessage(id: msg.id, frame: frame, part: index)
+                        })
+                        .opacity(pressedMessage?.id == msg.id && pressedMessage?.part == index ? 0 : 1)
                 }
             }
         } else {
             bubbleChrome(isUser: msg.isUser) { singleBubbleContent(msg, text: msg.isUser ? msg.content : (bubbles.first ?? "")) }
+        }
+    }
+
+    private func splitBubble(_ msg: ChatMessage, text: String, isLast: Bool) -> some View {
+        bubbleChrome(isUser: false) {
+            VStack(alignment: .leading, spacing: 10) {
+                MarkdownMessageView(raw: text, baseSize: 16.5, textColor: primaryText, secondaryColor: secondaryText)
+                    .tint(Color(hex: 0x5AC8FA))
+                if isLast { replyCards(msg) }
+            }
         }
     }
 
@@ -504,6 +525,7 @@ struct ChatView: View {
             isInputFocused = false
             openTask = TaskSheetTarget(id: id)
         }
+        ConnectorSuggestionCards(store: store, events: msg.toolEvents)
         ApprovalCards(store: store, events: msg.toolEvents)
         AttachmentCards(store: store, message: msg)
     }
@@ -541,7 +563,8 @@ struct ChatView: View {
                     .foregroundStyle(secondaryText)
             } else if isUser && msg.id == store.transcribingMessageID {
                 VoiceTranscribingIndicator(color: palette.onUserBubble.opacity(0.55))
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 2)
             } else if isUser && msg.id == store.unheardMessageID {
                 Label("没听清，再说一次？", systemImage: "waveform.slash")
                     .font(.system(size: 15))
@@ -596,22 +619,36 @@ struct ChatView: View {
                 currentReactions: msg.reactions,
                 // Reactions go on Naiwa's saved replies; your own messages get Naiwa's reactions.
                 showsReactions: !isUser && !msg.id.hasPrefix("tmp_"),
-                actions: actions(for: msg),
+                actions: actions(for: msg, part: pressed.part),
                 onReact: { emoji in store.toggleReaction(emoji, on: msg.id) },
                 onMoreReactions: { reactionPickerTarget = SheetTarget(id: msg.id, text: "") },
                 onDismiss: { pressedMessage = nil }
             ) {
-                messageBubble(msg)
+                let bubbles = replyBubbles(msg)
+                if let part = pressed.part, bubbles.indices.contains(part) {
+                    splitBubble(msg, text: bubbles[part], isLast: part == bubbles.count - 1)
+                } else {
+                    messageBubble(msg)
+                }
             }
             .zIndex(10)
         }
     }
 
-    private func actions(for msg: ChatMessage) -> [MessageAction] {
-        let body = msg.role == "user" ? MessageQuote.split(msg.content).body : ReplyParts.parse(msg.content).plainText
+    /// `part` narrows copy/select/share/reply to one bubble of a split reply.
+    private func actions(for msg: ChatMessage, part: Int? = nil) -> [MessageAction] {
+        let bubbles = replyBubbles(msg)
+        let body: String
+        if let part, bubbles.indices.contains(part) {
+            body = bubbles[part]
+        } else {
+            body = msg.role == "user" ? MessageQuote.split(msg.content).body : ReplyParts.parse(msg.content).plainText
+        }
+        var quoted = msg
+        if part != nil { quoted.content = body }
         var list = [
             MessageAction(title: "回复", systemImage: "arrowshape.turn.up.left") {
-                replyTarget = msg
+                replyTarget = quoted
                 voiceMode = false
                 isInputFocused = true
             },
@@ -983,20 +1020,15 @@ private struct TypingDotsView: View {
     }
 }
 
-/// Loading state inside a just-sent voice bubble while its clip is being recognized.
+/// Loading state inside a just-sent voice bubble while its clip is being recognized: the same
+/// three dots as a reply loading, no voice-specific animation.
 private struct VoiceTranscribingIndicator: View {
     let color: Color
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "waveform")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(color)
-                .symbolEffect(.variableColor.iterative.dimInactiveLayers, options: .repeating)
-            TypingDotsView(color: color)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("正在识别语音")
+        TypingDotsView(color: color)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("正在识别语音")
     }
 }
 
@@ -1178,8 +1210,11 @@ private struct NaiwaProfileSheet: View {
     @State private var memoryEditor: MemoryEditorTarget?
     @State private var openTask: TaskSheetTarget?
     @State private var showAllFinished = false
+    @State private var showAllFinishedRoutines = false
     @State private var showAllDecisions = false
     @State private var aboutSub: ProfileSubTab = .profile
+    @State private var showModelSettings = false
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system.rawValue
     @State private var tasksSub: ProfileSubTab = .tasks
     @State private var approvalsSub: ProfileSubTab = .pending
 
@@ -1223,7 +1258,7 @@ private struct NaiwaProfileSheet: View {
 
             subTabPage(selection: $tasksSub, tabs: [
                 SubTab(.tasks, "任务", count: activeTasks.isEmpty ? nil : activeTasks.count),
-                SubTab(.routines, "定时", count: store.routines.isEmpty ? nil : store.routines.count),
+                SubTab(.routines, "定时", count: upcomingRoutines.isEmpty ? nil : upcomingRoutines.count),
                 SubTab(.files, "文件"),
                 SubTab(.devices, "设备"),
             ]) {
@@ -1314,6 +1349,7 @@ private struct NaiwaProfileSheet: View {
             MemoryEditorSheet(store: store, target: target)
                 .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showModelSettings) { ModelSettingsSheet(store: store) }
         .confirmationDialog("清空所有对话记录？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清空对话", role: .destructive) { Haptics.thud(); Task { await store.clearChat() } }
         }
@@ -1420,8 +1456,8 @@ private struct NaiwaProfileSheet: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: 80, height: 80)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(cardStroke, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(cardStroke, lineWidth: 1))
                 .shadow(color: .black.opacity(isDark ? 0.55 : 0.14), radius: 10, x: 0, y: 4)
 
             Text(store.agentName)
@@ -1522,19 +1558,120 @@ private struct NaiwaProfileSheet: View {
 
     // MARK: Routines
 
+    /// Routines that will still run (recurring, or one-time not yet fired).
+    private var upcomingRoutines: [Routine] {
+        store.routines.filter { !$0.isFinished }.sorted { $0.nextRunAt < $1.nextRunAt }
+    }
+
+    /// One-time routines that already ran, newest first.
+    private var finishedRoutines: [Routine] {
+        store.routines.filter(\.isFinished).sorted { ($0.lastRunAt ?? "") > ($1.lastRunAt ?? "") }
+    }
+
     private var routinesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle("定时任务", count: nil)
 
-            if store.routines.isEmpty {
-                emptyCard("还没有定时任务", hint: "说「每天早上 8 点帮我整理今日要事」或「明天 9 点帮我看看票开售没」就能创建")
+            if upcomingRoutines.isEmpty {
+                emptyCard(
+                    finishedRoutines.isEmpty ? "还没有定时任务" : "没有待运行的定时任务",
+                    hint: "说「每天早上 8 点帮我整理今日要事」或「明天 9 点帮我看看票开售没」就能创建"
+                )
             } else {
-                // Upcoming first; finished one-time tasks sink to the bottom.
-                ForEach(store.routines.sorted { ($0.isFinished ? 1 : 0, $0.nextRunAt) < ($1.isFinished ? 1 : 0, $1.nextRunAt) }) { routine in
+                ForEach(upcomingRoutines) { routine in
                     routineCard(routine)
                 }
             }
+
+            if !finishedRoutines.isEmpty {
+                finishedRoutinesSection
+                    .padding(.top, 8)
+            }
         }
+        .animation(.snappy, value: showAllFinishedRoutines)
+    }
+
+    private var finishedRoutinesSection: some View {
+        let visible = showAllFinishedRoutines ? finishedRoutines : Array(finishedRoutines.prefix(3))
+        return VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("已完成", count: nil)
+            VStack(spacing: 0) {
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, routine in
+                    if index > 0 { Divider() }
+                    finishedRoutineRow(routine)
+                }
+                if finishedRoutines.count > 3 {
+                    Divider()
+                    Button {
+                        showAllFinishedRoutines.toggle()
+                    } label: {
+                        Text(showAllFinishedRoutines ? "收起" : "查看全部 \(finishedRoutines.count) 条")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(softInk)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 2)
+            .background(card)
+        }
+    }
+
+    private func finishedRoutineRow(_ routine: Routine) -> some View {
+        let isRunning = store.runningRoutineID == routine.id
+        return HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(softInk.opacity(0.7))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(routine.name)
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(ink.opacity(0.7))
+                    .lineLimit(1)
+                Text(finishedRoutineSubtitle(routine))
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(softInk)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            if isRunning {
+                ProgressView().controlSize(.mini).tint(softInk)
+            }
+
+            Menu {
+                Button {
+                    Haptics.tap()
+                    Task { await store.runRoutineNow(routine) }
+                } label: {
+                    Label("再运行一次", systemImage: "play")
+                }
+                .disabled(isRunning)
+                Button(role: .destructive) {
+                    Haptics.thud()
+                    Task { await store.deleteRoutine(routine.id) }
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(softInk)
+                    .frame(width: 30, height: 28)
+            }
+        }
+        .padding(.vertical, 11)
+    }
+
+    private func finishedRoutineSubtitle(_ routine: Routine) -> String {
+        let when = routine.lastRunAt.map { "完成于 \(dateLabel($0))" } ?? "已完成"
+        guard let output = routine.lastOutput?.trimmingCharacters(in: .whitespacesAndNewlines), !output.isEmpty else { return when }
+        return "\(when) · \(output.replacingOccurrences(of: "\n", with: " "))"
     }
 
     private func routineCard(_ routine: Routine) -> some View {
@@ -1555,21 +1692,12 @@ private struct NaiwaProfileSheet: View {
 
                 Spacer(minLength: 4)
 
-                if routine.isFinished {
-                    Text("已完成")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(softInk)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)))
-                } else {
-                    Toggle("", isOn: Binding(
-                        get: { routine.enabled },
-                        set: { _ in Haptics.select(); Task { await store.toggleRoutine(routine) } }
-                    ))
-                    .labelsHidden()
-                    .tint(palette.accent)
-                }
+                Toggle("", isOn: Binding(
+                    get: { routine.enabled },
+                    set: { _ in Haptics.select(); Task { await store.toggleRoutine(routine) } }
+                ))
+                .labelsHidden()
+                .tint(palette.accent)
             }
 
             Text(routine.prompt)
@@ -1637,12 +1765,11 @@ private struct NaiwaProfileSheet: View {
         }
         .padding(16)
         .background(card)
-        .opacity(routine.enabled || routine.isFinished ? 1 : 0.65)
+        .opacity(routine.enabled ? 1 : 0.65)
     }
 
     private func routineStatus(_ routine: Routine) -> String {
         let kind = routine.isOneTime ? "单次" : routine.scheduleLabel
-        if routine.isFinished { return "单次 · \(routine.lastRunAt.map(dateLabel) ?? "")" }
         if !routine.enabled { return "\(kind) · 已暂停" }
         if routine.isOneTime { return "单次 · \(dateLabel(routine.nextRunAt)) · \(relativeFuture(routine.minutesUntilNextRun))" }
         return "\(routine.scheduleLabel) · \(relativeFuture(routine.minutesUntilNextRun))"
@@ -1999,15 +2126,72 @@ private struct NaiwaProfileSheet: View {
                     infoRow("邮箱", email)
                 }
                 Divider()
-                infoRow("大脑", store.agentMode.displayName)
-                Divider()
-                infoRow("模型", store.settings.model)
+                Button { showModelSettings = true } label: {
+                    HStack(spacing: 8) {
+                        infoRow("模型", modelSummary)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(softInk)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 Divider()
                 infoRow("时区", store.settings.timezone)
             }
             .padding(.horizontal, 16)
             .background(card)
+
+            sectionTitle("外观", count: nil)
+                .padding(.top, 8)
+
+            appearancePicker
         }
+    }
+
+    /// "Naiwa 云端" or "自带 · <model>".
+    private var modelSummary: String {
+        switch store.agentMode {
+        case .openai, .anthropic, .gemini: return "自带 · \(store.settings.model)"
+        case .demo: return "演示模式"
+        case .cloud: return "Naiwa 云端"
+        }
+    }
+
+    private var appearancePicker: some View {
+        HStack(spacing: 8) {
+            ForEach(AppAppearance.allCases) { option in
+                let selected = appearance == option.rawValue
+                Button {
+                    appearance = option.rawValue
+                    option.apply()
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: option.symbol)
+                            .font(.system(size: 17, weight: .semibold))
+                        Text(option.title)
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(selected ? ink : softInk)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 64)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(selected ? ink.opacity(0.08) : Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(selected ? ink.opacity(0.35) : Color.clear, lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(8)
+        .background(card)
+        .sensoryFeedback(.selection, trigger: appearance)
     }
 
     private var accountActions: some View {
