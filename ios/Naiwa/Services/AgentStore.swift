@@ -239,6 +239,10 @@ final class AgentStore {
     private func clearLocalSession() {
         sessionToken = ""
         currentUser = nil
+        actions = [:]
+        alwaysAllowed = []
+        connectors = []
+        deviceSync = nil
         isConnected = false
         memories = []
         memoryProfile = nil
@@ -731,15 +735,22 @@ final class AgentStore {
         if let idx = routines.firstIndex(where: { $0.id == routine.id }) {
             routines[idx].enabled = nextEnabled
         }
-        if let updated = try? await client.toggleRoutine(id: routine.id, enabled: nextEnabled),
-           let idx = routines.firstIndex(where: { $0.id == routine.id }) {
-            routines[idx] = updated
+        do {
+            let updated = try await client.toggleRoutine(id: routine.id, enabled: nextEnabled)
+            if let idx = routines.firstIndex(where: { $0.id == routine.id }) { routines[idx] = updated }
+        } catch {
+            if let idx = routines.firstIndex(where: { $0.id == routine.id }) { routines[idx].enabled = routine.enabled }
+            bannerNotice = error.localizedDescription
         }
     }
 
     func deleteRoutine(_ id: String) async {
-        routines.removeAll { $0.id == id }
-        try? await client.deleteRoutine(id: id)
+        do {
+            try await client.deleteRoutine(id: id)
+            routines.removeAll { $0.id == id }
+        } catch {
+            bannerNotice = error.localizedDescription
+        }
     }
 
     func runRoutineNow(_ routine: Routine) async {

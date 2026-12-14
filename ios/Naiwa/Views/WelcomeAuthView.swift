@@ -21,38 +21,50 @@ struct WelcomeAuthView: View {
     private var fieldBg: Color { palette.card }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Spacer()
-            header
-            Spacer()
+        GeometryReader { geo in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Spacer()
+                    if step == .options {
+                        header
+                    } else {
+                        Text(isCreatingAccount ? "创建奶蛙账号" : "欢迎回来")
+                            .font(.largeTitle.bold())
+                            .padding(.bottom, 24)
+                    }
+                    Spacer(minLength: 10)
 
-            VStack(spacing: 12) {
-                switch step {
-                case .options:
-                    optionsStep
-                case .email:
-                    emailStep
-                }
+                    VStack(spacing: 12) {
+                        switch step {
+                        case .options:
+                            optionsStep
+                        case .email:
+                            emailStep
+                        }
 
-                if let error = store.authError, !error.isEmpty {
-                    Text(error)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Color.red)
+                        if let error = store.authError, !error.isEmpty {
+                            Text(error)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(Color.red)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .transition(.opacity)
+                        }
+                    }
+                    .disabled(store.isAuthenticating)
+
+                    Text("继续即表示同意 Naiwa 的条款和隐私政策。")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(secondaryInk)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
-                        .transition(.opacity)
+                        .padding(.top, 20)
                 }
+                .padding(24)
+                .frame(minHeight: geo.size.height)
             }
-            .disabled(store.isAuthenticating)
-
-            Text("By continuing you agree to Naiwa's Terms and Privacy Policy.")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(secondaryInk)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 20)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(24)
         .background { palette.canvas.ignoresSafeArea() }
         .animation(.snappy, value: step)
         .animation(.snappy, value: isCreatingAccount)
@@ -70,12 +82,12 @@ struct WelcomeAuthView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.5 : 0.12), radius: 12, x: 0, y: 5)
 
-            Text("Your cloud\nnaiwa.")
+            Text("你好，我是奶蛙。")
                 .font(.system(size: 36, weight: .bold))
                 .foregroundStyle(primaryInk)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("Chat, save links, remember preferences, and let Naiwa run routines in the background.")
+            Text("把想做的事先放在这里。等你有空，我们一起挑一件。")
                 .font(.system(size: 16.5, weight: .regular))
                 .foregroundStyle(secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
@@ -93,12 +105,12 @@ struct WelcomeAuthView: View {
             }
 
             if store.authProviders.google {
-                AuthOptionButton(title: "Continue with Google", symbol: "g.circle.fill") {
+                AuthOptionButton(title: "使用 Google 继续", symbol: "g.circle.fill") {
                     Task { await store.signInWithGoogle() }
                 }
             }
 
-            AuthOptionButton(title: "Continue with email", symbol: "envelope.fill") {
+            AuthOptionButton(title: "使用邮箱继续", symbol: "envelope.fill") {
                 store.authError = nil
                 step = .email
             }
@@ -108,7 +120,7 @@ struct WelcomeAuthView: View {
     private var emailStep: some View {
         VStack(spacing: 12) {
             if isCreatingAccount {
-                capsuleTextField("Your name", text: $displayName)
+                capsuleTextField("你的名字", text: $displayName)
                     .textContentType(.name)
                     .textInputAutocapitalization(.words)
             }
@@ -118,10 +130,12 @@ struct WelcomeAuthView: View {
                 .textContentType(.emailAddress)
                 .textInputAutocapitalization(.never)
 
-            SecureField("Password", text: $password)
+            SecureField("密码（至少 6 位）", text: $password)
                 .font(.system(size: 16.5, weight: .regular))
                 .foregroundStyle(primaryInk)
+            #if !LIFE_FIXTURE
                 .textContentType(isCreatingAccount ? .newPassword : .password)
+            #endif
                 .submitLabel(.go)
                 .onSubmit(submitEmailAuth)
                 .padding(.horizontal, 20)
@@ -133,7 +147,7 @@ struct WelcomeAuthView: View {
                     if store.isAuthenticating {
                         ProgressView().tint(palette.onInk)
                     } else {
-                        Text(isCreatingAccount ? "Create account" : "Sign in")
+                        Text(isCreatingAccount ? "创建账号" : "登录")
                     }
                 }
                 .font(.system(size: 17, weight: .semibold))
@@ -148,7 +162,7 @@ struct WelcomeAuthView: View {
             .buttonStyle(.plain)
             .disabled(!canSubmitEmail || store.isAuthenticating)
 
-            Button(isCreatingAccount ? "Already have an account? Sign in" : "New here? Create an account") {
+            Button(isCreatingAccount ? "已有账号？登录" : "第一次来？创建账号") {
                 store.authError = nil
                 isCreatingAccount.toggle()
             }
@@ -156,7 +170,7 @@ struct WelcomeAuthView: View {
             .foregroundStyle(primaryInk)
             .padding(.top, 2)
 
-            Button("Other ways to sign in") {
+            Button("其他登录方式") {
                 store.authError = nil
                 step = .options
             }
@@ -199,7 +213,7 @@ struct WelcomeAuthView: View {
                   let tokenData = credential.identityToken,
                   let identityToken = String(data: tokenData, encoding: .utf8)
             else {
-                store.authError = "Could not read Apple identity token."
+                store.authError = "无法读取 Apple 身份信息。"
                 return
             }
             let formatter = PersonNameComponentsFormatter()
@@ -233,7 +247,7 @@ private struct AppleSignInCapsuleButton: View {
             HStack(spacing: 8) {
                 Image(systemName: "apple.logo")
                     .font(.system(size: 18, weight: .semibold))
-                Text("Continue with Apple")
+                Text("使用 Apple 继续")
                     .font(.system(size: 17, weight: .semibold))
             }
             .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
@@ -246,7 +260,9 @@ private struct AppleSignInCapsuleButton: View {
 }
 
 @MainActor
-private final class AppleSignInFlow: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+private final class AppleSignInFlow: NSObject, ASAuthorizationControllerDelegate,
+    ASAuthorizationControllerPresentationContextProviding
+{
     private var controller: ASAuthorizationController?
     private var completion: ((Result<ASAuthorization, Error>) -> Void)?
 
@@ -265,15 +281,18 @@ private final class AppleSignInFlow: NSObject, ASAuthorizationControllerDelegate
         controller = nil
     }
 
-    nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+    nonisolated func authorizationController(
+        controller _: ASAuthorizationController,
+        didCompleteWithAuthorization authorization: ASAuthorization
+    ) {
         MainActor.assumeIsolated { finish(.success(authorization)) }
     }
 
-    nonisolated func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+    nonisolated func authorizationController(controller _: ASAuthorizationController, didCompleteWithError error: Error) {
         MainActor.assumeIsolated { finish(.failure(error)) }
     }
 
-    nonisolated func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+    nonisolated func presentationAnchor(for _: ASAuthorizationController) -> ASPresentationAnchor {
         MainActor.assumeIsolated {
             UIApplication.shared.connectedScenes
                 .compactMap { $0 as? UIWindowScene }

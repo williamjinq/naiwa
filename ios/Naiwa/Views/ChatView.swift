@@ -4,9 +4,11 @@ import UIKit
 /// Muse-inspired focused single-screen chat with floating Liquid Glass header,
 /// dashed-border suggestion rows, live SSE streaming, and hold-to-talk voice input.
 struct ChatView: View {
+    @Environment(LifeStore.self) private var life
     @Bindable var store: AgentStore
     @State private var voice = VoiceInput()
     @State private var draft = ""
+    @State private var spaceText: SheetTarget?
     /// Set when the newline comes from the send button's long-press menu, so the return-key interception lets it through.
     @State private var allowNextNewline = false
     @State private var voiceMode = false
@@ -56,6 +58,11 @@ struct ChatView: View {
     private var cardStroke: Color { palette.stroke }
     private var dashedStroke: Color { palette.dashed }
 
+    private func acceptDraft() {
+        guard !life.draft.isEmpty else { return }
+        draft += (draft.isEmpty ? "" : "\n") + life.draft
+        life.draft = ""
+    }
     private var isHoldingVoice: Bool {
         voice.isListening
     }
@@ -96,6 +103,12 @@ struct ChatView: View {
         }
         .agentEventHaptics(store, chatInFront: profileSheet == nil && !showInspirationSheet
             && reactionPickerTarget == nil && openTask == nil && selectTextTarget == nil)
+        .sheet(item: $spaceText) { target in
+            SpaceComposer(input: target.text) { room in
+                life.addRoom(room)
+                life.notice = "已保存到「我的 → 空间」。"
+            }
+        }
         .sheet(item: $profileSheet) { initialTab in
             NaiwaProfileSheet(store: store, initialTab: initialTab)
                 .presentationDetents([.large])
@@ -145,6 +158,8 @@ struct ChatView: View {
             }
             #endif
         }
+        .onAppear { acceptDraft() }
+        .onChange(of: life.draft) { _, _ in acceptDraft() }
         .onChange(of: isInputFocused) { _, focused in
             if focused { voiceMode = false }
         }
@@ -667,6 +682,9 @@ struct ChatView: View {
                 selectTextTarget = SheetTarget(id: msg.id, text: body)
             })
         }
+        list.append(MessageAction(title: "整理成空间", systemImage: "square.grid.2x2") {
+            spaceText = SheetTarget(id: msg.id, text: body)
+        })
         list.append(MessageAction(title: "分享", systemImage: "square.and.arrow.up") {
             ShareSheet.present(body)
         })
@@ -1197,7 +1215,7 @@ enum ProfileTab: Hashable, Identifiable {
 
 /// The single Naiwa home for everything the agent owns, split into bottom tabs:
 /// 关于你 (profile + memories) · 任务 (background tasks + routines) · 审批 (write actions) · 连接器 · 设置.
-private struct NaiwaProfileSheet: View {
+struct NaiwaProfileSheet: View {
     @Bindable var store: AgentStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme

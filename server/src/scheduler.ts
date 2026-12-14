@@ -1,3 +1,4 @@
+import { nextSlot } from './wallTime.js';
 import type { AgentStore } from './db.js';
 import type { CloudEventBus } from './events.js';
 import { runAgentTurn } from './llm.js';
@@ -75,7 +76,7 @@ export class CloudRoutineScheduler {
         finishedAt,
       });
 
-      const nextRunAt = new Date(Date.now() + routine.intervalMinutes * 60_000).toISOString();
+      const nextRunAt = nextSlot(routine.scheduleLabel, routine.intervalMinutes, this.store.getSettings(userId).timezone);
       const updated = this.store.updateRoutine(userId, routine.id, {
         lastRunAt: finishedAt,
         lastOutput: summary,
@@ -87,6 +88,9 @@ export class CloudRoutineScheduler {
       return run;
     } catch (err) {
       const finishedAt = new Date().toISOString();
+      this.store.updateRoutine(userId, routine.id, {
+        nextRunAt: nextSlot(routine.scheduleLabel, routine.intervalMinutes, this.store.getSettings(userId).timezone),
+      });
       const message = err instanceof Error ? err.message : String(err);
       const run = this.store.addRoutineRun(userId, {
         routineId: routine.id,

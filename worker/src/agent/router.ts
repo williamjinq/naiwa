@@ -213,6 +213,8 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       const store = this.store;
       const task = await new TaskStore(this.env.DB).get(userId, taskId);
       if (!task) return;
+      // Recurring routine reports are read in Discover, not chat. One-time reminders and questions still come here.
+      if (kind !== 'question' && task.origin === 'routine' && task.routineId && !(await store.getRoutine(userId, task.routineId))?.runOnce) return;
       const what = task.origin === 'routine' ? `定时任务「${task.title}」` : `「${task.title}」`;
       const input =
         kind === 'done'

@@ -14,6 +14,10 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Naiwa
+      - path: Shared
+      - path: ../assets/stickers/naiwa_sleeping.png
+      - path: ../assets/stickers/naiwa_mail.png
+      - path: ../assets/stickers/naiwa_memory.png
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(NAIWA_BUNDLE_ID)
@@ -50,3 +54,52 @@ targets:
               - naiwa
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+    dependencies:
+      - target: NaiwaShare
+        embed: true
+  NaiwaShare:
+    type: app-extension
+    platform: iOS
+    sources: [NaiwaShare, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(NAIWA_BUNDLE_ID).Share
+        DEVELOPMENT_TEAM: $(NAIWA_TEAM_ID)
+        SWIFT_VERSION: "5.9"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "2"
+        CODE_SIGN_ENTITLEMENTS: NaiwaShare/Share.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    info:
+      path: NaiwaShare/Info.plist
+      properties:
+        CFBundleDisplayName: 奶蛙
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 1
+  NaiwaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [NaiwaUITests]
+    dependencies:
+      - target: Naiwa
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(NAIWA_BUNDLE_ID).UITests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.9"
+schemes:
+  Naiwa:
+    build:
+      targets:
+        Naiwa: all
+    test:
+      targets: [NaiwaUITests]

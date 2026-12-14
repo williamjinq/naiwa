@@ -1,3 +1,4 @@
+import { spacePlan } from './spacePlan';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
@@ -690,6 +691,21 @@ app.get('/api/memory/profile', async (c) => {
   return c.json({ profile, lastDreamAt, lastDream: log ? JSON.parse(log) : null });
 });
 
+// Generate a preview only. Nothing is saved or executed on the server.
+app.post('/api/spaces/preview', async (c) => {
+  const body = await c.req.json<{ input?: string }>().catch(() => null);
+  if (typeof body?.input !== 'string' || !body.input.trim() || body.input.length > 12000) {
+    return c.json({ error: '请提供不超过 12000 字的内容。' }, 400);
+  }
+  const brain = await resolveEffectiveBrain(c.get('user').id, c.get('store'), c.env, 'chat');
+  if (brain.provider === 'demo' || !brain.apiKey) return c.json({ error: '请先配置模型，或使用本机整理。' }, 409);
+  try {
+    return c.json(await spacePlan(brain, body.input));
+  } catch {
+    return c.json({ error: '暂时不能生成有效的空间，请重试或使用本机整理。' }, 502);
+  }
+});
+
 // Routines
 app.get('/api/routines', async (c) => c.json({ routines: await c.get('store').listRoutines(c.get('user').id) }));
 
@@ -806,8 +822,8 @@ app.post('/api/settings/models', async (c) => {
 });
 
 /**
- * A routine run is a background task: it gets a worker's full toolkit and budget, and its result is
- * relayed into the chat in Naiwa's voice (and pushed). The run row starts as running and is
+ * A routine run is a background task: it gets a worker's full toolkit and budget, and its result goes
+ * to Discover. Only one-time reminders are relayed into chat and pushed. The run row starts as running and is
  * completed by the task when it ends.
  */
 async function executeRoutine(
@@ -836,7 +852,7 @@ async function executeRoutine(
     const summary = `Failed: ${(task.error ?? '').slice(0, 60)}`;
     await store.updateRoutineRun(userId, run.id, { status: 'failed', summary, output: task.error ?? '', finishedAt });
     await store.updateRoutine(userId, routine.id, { lastRunAt: finishedAt, lastOutput: summary }).catch(() => {});
-    await pushToUser(store, env, userId, {
+    if (routine.runOnce) await pushToUser(store, env, userId, {
       title: routine.name,
       body: '这次定时任务没跑成，回来看看怎么回事。',
       threadId: 'routine',

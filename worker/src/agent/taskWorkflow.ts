@@ -168,6 +168,12 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
         await step.sleep(`slot-wait-${i}`, '1 minute');
       }
 
+      const ready = await step.do('check-brain', async () => {
+        const brain = await resolveEffectiveBrain(userId, new D1AgentStore(env.DB, env), env, 'task');
+        return brain.provider !== 'demo' && !!brain.apiKey;
+      });
+      if (!ready) throw new Error('后台任务需要模型。请在「我的 → 模型与账号设置」里配置模型。');
+
       const transcript: Turn[] = [{ role: 'user', text: meta.brief }];
       let spawned = 0;
       let report = '';
@@ -248,8 +254,8 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
         const summary = summarize(body);
         const ok = await tasks.finish(userId, taskId, { status: 'done', resultSummary: summary, result: body });
         if (ok) {
-          await emitTask();
           await afterFinish(env, userId, meta, { status: 'completed', summary, output: body });
+          await emitTask();
         }
         return ok;
       });
@@ -264,8 +270,8 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
       const changed = await step.do('fail', async () => {
         const ok = await tasks.finish(userId, taskId, { status: 'failed', error: error.slice(0, 500) });
         if (ok) {
-          await emitTask();
           await afterFinish(env, userId, meta, { status: 'failed', summary: `Failed: ${error.slice(0, 60)}`, output: error });
+          await emitTask();
         }
         return ok;
       });

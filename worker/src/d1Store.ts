@@ -940,6 +940,14 @@ export function nextRoutineRun(
     const hhmm = `${wall[1].padStart(2, '0')}:${wall[2]}`;
     let t = parseLocalTime(`${day} ${hhmm}`, timeZone);
     if (t !== null) {
+      // Anchor weekly Friday editions to the local calendar, including across DST.
+      if (days === 7 && /^周五/.test(routine.scheduleLabel)) {
+        const date = new Date(day + 'T00:00:00Z');
+        const delta = (5 - date.getUTCDay() + 7) % 7;
+        date.setUTCDate(date.getUTCDate() + (delta || (t <= after ? 7 : 0)));
+        const slot = parseLocalTime(date.toISOString().slice(0, 10) + ' ' + hhmm, timeZone);
+        if (slot !== null && slot > after) return new Date(slot).toISOString();
+      }
       // Today's slot if it's still ahead, otherwise the next one; a multi-day interval keeps its phase from the old slot.
       while (t <= after) t += 86_400_000;
       if (days > 1) {

@@ -14,7 +14,8 @@ struct ContentView: View {
                 WelcomeAuthView(store: store)
                     .transition(.opacity)
             } else {
-                ChatView(store: store)
+                LifeHome(store: store, account: store.currentUser?.id ?? "local")
+                    .id(store.currentUser?.id)
                     .transition(.opacity)
             }
         }

@@ -138,7 +138,12 @@ extension AgentStore {
         guard let event = try? JSONDecoder().decode(RouterEventEnvelope.self, from: data) else { return }
         switch event.type {
         case "task":
-            if let task = event.task { upsertTask(task) }
+            if let task = event.task {
+                upsertTask(task)
+                if task.origin == "routine", !task.isActive {
+                    Task { await refresh(announce: false) }
+                }
+            }
         case "task_step":
             if let step = event.step { appendStep(step) }
         case "message":
@@ -315,6 +320,11 @@ extension AgentStore {
                     enabled: true, emoji: "✈️", color: .sky, createdAt: Self.iso(-86400)),
         ]
         if scenario == "history" { routines = [] }
+        runs = [
+            RoutineRun(id: "run1", routineId: "r1", routineName: "早间简报", emoji: "☀️", status: "completed",
+                       summary: "今天 3 个会议，下午有雨", output: "## 今天\n- **10:00** 产品周会（线上）\n- **14:30** 和 Lisa 1:1\n- **16:00** 牙医复诊\n\n下午 3 点后有雨，出门带伞。Gmail 里有一封房东的邮件等你回复。",
+                       startedAt: Self.iso(-3600 * 15), finishedAt: Self.iso(-3600 * 15 + 90)),
+        ]
         let doc = { (id: String, type: PersonalInfoType, label: String, fields: [String: String], summary: String) in
             PersonalInfoItem(id: id, type: type, label: label, fields: fields, summary: summary, expiresOn: fields["expiryDate"],
                              createdAt: Self.iso(-86400), updatedAt: Self.iso(-86400))

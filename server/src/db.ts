@@ -1,3 +1,4 @@
+import { nextSlot } from './wallTime.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -459,7 +460,7 @@ export class AgentStore {
       prompt: input.prompt.trim(),
       intervalMinutes,
       scheduleLabel: input.scheduleLabel || formatIntervalLabel(intervalMinutes),
-      nextRunAt: input.nextRunAt || new Date(now.getTime() + intervalMinutes * 60_000).toISOString(),
+      nextRunAt: input.nextRunAt || nextSlot(input.scheduleLabel, intervalMinutes, this.getSettings(userId).timezone, now),
       lastRunAt: null,
       lastOutput: null,
       enabled: input.enabled ?? true,
