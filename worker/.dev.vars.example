@@ -1,9 +1,12 @@
-# Local secrets for `wrangler dev`. Copy to .dev.vars (git-ignored).
-# In production set each one with: npx wrangler secret put <NAME>
+# Every key Naiwa knows. On your Mac they go in ~/.naiwa/.env (then: naiwa restart).
+# On Cloudflare set each one with: npx wrangler secret put <NAME>
 # Everything except LLM_API_KEY is optional; the matching feature just stays off.
 
-# Model (provider / base URL / model name live in wrangler.toml [vars]).
+# Model (`naiwa setup` fills these in; on Cloudflare the first three live in wrangler.toml [vars]).
 # Without a key the worker answers in a built-in demo mode.
+# LLM_PROVIDER=openai | anthropic | gemini
+# LLM_BASE_URL=
+# LLM_MODEL=
 LLM_API_KEY=
 
 # Sign in with Google (also used by the Google Calendar connector).
@@ -29,10 +32,6 @@ MS_CLIENT_SECRET=
 COMPOSIO_API_KEY=
 COMPOSIO_GMAIL_AUTH_CONFIG_ID=
 COMPOSIO_NOTION_AUTH_CONFIG_ID=
-
-# Cloud computers for background tasks (E2B). See computer-template/.
-E2B_API_KEY=
-SANDBOX_API_KEY=
 
 # Langfuse tracing (optional): every chat turn as a trace. LANGFUSE_BASE_URL defaults to
 # https://cloud.langfuse.com (EU); set it as a [vars] entry for US or self-hosted.

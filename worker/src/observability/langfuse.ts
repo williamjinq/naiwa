@@ -10,6 +10,9 @@
  *     round 1 (generation)
  */
 
+import { dataUrlBytes, imagePlaceholder } from '../chatImages';
+import { redactFileBlocks } from '../chatFiles';
+
 export interface LangfuseEnv {
   LANGFUSE_PUBLIC_KEY?: string;
   LANGFUSE_SECRET_KEY?: string;
@@ -49,8 +52,16 @@ interface SpanRecord {
 /** Longest string kept per input/output, so a huge tool result can't blow up the request. */
 const MAX_FIELD = 40_000;
 
+/** Inline image data (data:image/...;base64,...) anywhere in a traced value. */
+const DATA_IMAGE = /data:image\/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/g;
+
 function json(value: unknown): string {
-  const s = typeof value === 'string' ? value : JSON.stringify(value);
+  // Never send image bytes to Langfuse: each becomes 「[image 312 KB]」. A document's text (<file> blocks in
+  // a user turn) keeps its first ~300 characters, the rest becomes 「[… N 字]」.
+  const s = (typeof value === 'string' ? redactFileBlocks(value) : JSON.stringify(value, (_, v) => (typeof v === 'string' ? redactFileBlocks(v) : v))).replace(
+    DATA_IMAGE,
+    (m) => imagePlaceholder(dataUrlBytes(m)),
+  );
   return s.length > MAX_FIELD ? `${s.slice(0, MAX_FIELD)}…[truncated ${s.length - MAX_FIELD} chars]` : s;
 }
 

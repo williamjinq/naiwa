@@ -1,3 +1,5 @@
+# Naiwa normally runs on your own Mac (../mac, wrangler.mac.toml). This is for running the backend on Cloudflare
+# instead: chat, routines and connectors work there, but there is no Mac, so no shell and no browser.
 # Copy to wrangler.toml (git-ignored) and fill in your own values: cp wrangler.example.toml wrangler.toml
 name = "naiwa-cloud"
 main = "src/index.ts"
@@ -21,8 +23,6 @@ LLM_THINKING_LEVEL = "low"
 TASK_THINKING_LEVEL = "high"
 # Must match the iOS app's bundle ID (ios/Config/Local.xcconfig) for Sign in with Apple and push.
 APPLE_BUNDLE_ID = "com.example.naiwa"
-# E2B template each task's cloud computer starts from (computer-template/). Secrets: E2B_API_KEY, SANDBOX_API_KEY.
-COMPUTER_TEMPLATE = "naiwa-computer"
 
 [[d1_databases]]
 binding = "DB"
@@ -52,7 +52,7 @@ binding = "TASK_RUNNER"
 service = "naiwa-cloud"
 entrypoint = "TaskRunner"
 
-# Shared workspace: files tasks save from their cloud computers (index in D1 workspace_files).
+# Files tasks make for the user (index in D1 workspace_files).
 [[r2_buckets]]
 binding = "WORKSPACE"
 bucket_name = "naiwa-workspace"

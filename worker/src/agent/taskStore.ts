@@ -26,7 +26,7 @@ export interface AgentTask {
   /** Set when a routine run is executed as this task. */
   routineId: string | null;
   runId: string | null;
-  /** The task's cloud computer, if it started one: active | takeover (waiting for the user) | closed. */
+  /** The task's use of the Mac, if it needed it: active | takeover (waiting for the user) | closed. */
   computer: { status: string; takeoverReason: string | null } | null;
 }
 

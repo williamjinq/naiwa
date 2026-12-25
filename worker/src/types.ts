@@ -16,6 +16,8 @@ export interface WorkerEnv {
   LLM_API_KEY?: string;
   /** Gemini 4 thinking level: low | medium | high | xhigh (minimal is rejected). Defaults to low. */
   LLM_THINKING_LEVEL?: string;
+  /** OpenAI-compatible endpoints: reasoning_effort (low | high | …), or off for DeepSeek's non-thinking mode. Unset: not sent. */
+  LLM_REASONING_EFFORT?: string;
   AGENT_NAME?: string;
   TZ?: string;
   APPLE_BUNDLE_ID?: string;
@@ -38,12 +40,12 @@ export interface WorkerEnv {
   COMPOSIO_GMAIL_AUTH_CONFIG_ID?: string;
   /** Optional: pin Notion to a specific Composio auth config (otherwise the managed one is used). */
   COMPOSIO_NOTION_AUTH_CONFIG_ID?: string;
-  /** E2B cloud: each background task can get a disposable Linux computer (computer/). */
-  E2B_API_KEY?: string;
-  /** The AIO Sandbox API key baked into the computer template (computer-template/). */
-  SANDBOX_API_KEY?: string;
-  /** E2B template name; default naiwa-computer. */
-  COMPUTER_TEMPLATE?: string;
+  /** Set when running on a Mac (../mac): its loopback bridge for shell, files and Chrome (computer/). */
+  MAC_BRIDGE_URL?: string;
+  /** The workspace folder on that Mac, for the prompt. */
+  MAC_WORKSPACE?: string;
+  /** Shared with the Mac host process: opens /internal/session and signs calls to the bridge. */
+  NAIWA_HOST_KEY?: string;
   /** Langfuse tracing (observability/langfuse.ts): off unless both keys are set. */
   LANGFUSE_PUBLIC_KEY?: string;
   LANGFUSE_SECRET_KEY?: string;
@@ -139,6 +141,17 @@ export interface ChatMessage {
   createdAt: string;
   /** Emoji reactions, in the order added. On an assistant message: the user's; on a user message: Naiwa's. */
   reactions: string[];
+  /** Photos on a user message: app-relative URLs (/api/chat/images/<messageId>-<n>.jpg). Absent when none. */
+  images?: string[];
+  /** Documents on a user message (metadata only; their text is in the bucket, see chatFiles.ts). Absent when none. */
+  files?: ChatFile[];
+}
+
+/** A document the user sent in chat: its name, type and how many characters of text were kept. */
+export interface ChatFile {
+  name: string;
+  mime: string;
+  chars: number;
 }
 
 export interface AgentSettings {

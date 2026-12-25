@@ -1,7 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { shortId } from '../auth';
+import { loadChatImages } from '../chatImages';
+import { loadChatFiles, type TurnFile } from '../chatFiles';
 import { D1AgentStore } from '../d1Store';
-import { REACT_TOOL_NAME, runAgentTurn } from '../llm';
+import { REACT_TOOL_NAME, runAgentTurn, TURN_FALLBACK, turnErrorText } from '../llm';
 import { filesForTasks, linkFilesToMessage } from '../computer/sessions';
 import { catchphraseSound, pushChatFailure, pushChatReply, pushPreview, pushToUser } from '../push';
 import type { ChatMessage, ToolEvent, WorkerEnv } from '../types';
@@ -12,7 +14,20 @@ import { TaskStore } from './taskStore';
 export interface ChatTurnInput {
   input: string;
   userMsg: ChatMessage | null;
+  /**
+   * The app sent this (already saved) message again: return its saved reply, or wait for the turn
+   * still answering it, or run the turn again when the first attempt died without a reply.
+   */
+  retry?: boolean;
 }
+
+/** A retry waits this long for the first attempt still answering it (under the app's 60 s turn cap). */
+const RETRY_WAIT_MS = 45_000;
+
+/** Photos shown to the model in one turn (the message's own, and any on messages it answers together with). */
+const MAX_TURN_PHOTOS = 8;
+/** Documents whose text one turn reads (same rule as photos; 3 per message, ≤ 20,000 characters each). */
+const MAX_TURN_FILES = 6;
 
 interface TurnSink {
   onToken: (chunk: string) => void;
@@ -31,6 +46,10 @@ export class UserRouter extends DurableObject<WorkerEnv> {
   private chatSeq = 0;
   /** Aborts the chat turn that's running, if any. */
   private chatAbort: AbortController | null = null;
+  /** Bumped when the chat is cleared: a turn that started before it never saves into the fresh chat. */
+  private epoch = 0;
+  /** Turns in flight (queued or running), by the user message they answer. */
+  private inFlight = new Map<string, Promise<{ message: ChatMessage | null; reaction: string | null }>>();
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
@@ -95,9 +114,10 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       this.chatAbort?.abort();
     }
     const seq = this.chatSeq;
-    return this.enqueue(async () => {
+    const epoch = this.epoch;
+    const run = this.enqueue(async () => {
       // A newer message came in while this one waited: that turn answers both.
-      if (seq !== this.chatSeq) return { message: null, reaction: null };
+      if (seq !== this.chatSeq || epoch !== this.epoch) return { message: null, reaction: null };
       const abort = new AbortController();
       this.chatAbort = abort;
       const startedAt = new Date().toISOString();
@@ -109,6 +129,9 @@ export class UserRouter extends DurableObject<WorkerEnv> {
         const history = (await store.listMessages(userId, 30))
           .filter((m) => m.id !== turn.userMsg?.id && !(m.role === 'user' && m.createdAt > cutoff))
           .slice(-20);
+        const [photos, docs] = turn.userMsg
+          ? await Promise.all([this.turnPhotos(userId, turn.userMsg, history), this.turnFiles(userId, turn.userMsg, history)])
+          : [null, null];
         const result = await runAgentTurn(
           userId,
           turn.input,
@@ -117,10 +140,12 @@ export class UserRouter extends DurableObject<WorkerEnv> {
           sink,
           // A reaction turn has no user message to react to, and Naiwa may stay silent.
           turn.userMsg
-            ? { history, mode: 'router', reactTarget: turn.userMsg.id, emit: (ev) => void this.broadcast(ev), signal: abort.signal, trace: { seed: turn.userMsg.id, flush: (p) => this.ctx.waitUntil(p) } }
+            ? { history, mode: 'router', ...(photos?.images.length ? photos : {}), ...(docs?.files.length ? docs : {}), reactTarget: turn.userMsg.id, emit: (ev) => void this.broadcast(ev), signal: abort.signal, trace: { seed: turn.userMsg.id, flush: (p) => this.ctx.waitUntil(p) } }
             : { history, mode: 'router', allowSilent: true, emit: (ev) => void this.broadcast(ev), signal: abort.signal, trace: { tags: ['reaction-turn'], flush: (p) => this.ctx.waitUntil(p) } },
         );
         const reaction = result.reaction ?? null;
+        // The chat was cleared while this turn ran: drop it.
+        if (epoch !== this.epoch) return { message: null, reaction: null };
         // A reaction-only (or silent) turn has no reply to save or push.
         if (!result.content.trim()) return { message: null, reaction };
         // An interrupted reply keeps what it had said (the user saw it, and the next turn should too),
@@ -142,9 +167,89 @@ export class UserRouter extends DurableObject<WorkerEnv> {
         if (this.chatAbort === abort) this.chatAbort = null;
       }
     });
+    const msgId = turn.userMsg?.id;
+    if (msgId) {
+      this.inFlight.set(msgId, run);
+      const clear = () => {
+        if (this.inFlight.get(msgId) === run) this.inFlight.delete(msgId);
+      };
+      run.then(clear, clear);
+    }
+    return run;
+  }
+
+  /**
+   * A resent message (same clientMessageId): its saved reply if there is one; else the turn already
+   * answering it, waited on for up to RETRY_WAIT_MS; else null, meaning the turn has to run again.
+   * `timedOut` is set when the wait ran out (or the earlier turn ended with nothing to show).
+   */
+  private async settledRetry(userId: string, userMsg: ChatMessage): Promise<{ message: ChatMessage | null; reaction: string | null; timedOut?: boolean } | null> {
+    const saved = await this.store.replyTo(userId, userMsg);
+    if (saved) return { message: saved, reaction: null };
+    const running = this.inFlight.get(userMsg.id);
+    if (!running) return null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const outcome = await Promise.race([
+      running.catch(() => null),
+      new Promise<'timeout'>((r) => (timer = setTimeout(() => r('timeout'), RETRY_WAIT_MS))),
+    ]);
+    if (timer) clearTimeout(timer);
+    if (outcome === 'timeout' || !outcome) return { message: null, reaction: null, timedOut: true };
+    if (outcome.message || outcome.reaction) return outcome;
+    // The earlier turn was cut off (a newer message, a reset): whatever got saved, or nothing to show.
+    const late = await this.store.replyTo(userId, userMsg);
+    return late ? { message: late, reaction: null } : { message: null, reaction: null, timedOut: true };
   }
 
   private chatStream(userId: string, turn: ChatTurnInput): Response {
+    if (turn.retry && turn.userMsg) {
+      const userMsg = turn.userMsg;
+      return this.retryStream(userId, turn, userMsg);
+    }
+    return this.liveStream(userId, turn);
+  }
+
+  /** SSE for a resent message: its reply (saved, or from the turn in flight), or the turn run again. */
+  private retryStream(userId: string, turn: ChatTurnInput, userMsg: ChatMessage): Response {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    const enc = new TextEncoder();
+    const send = (event: string, data: unknown) => writer.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)).catch(() => {});
+    const done = (async () => {
+      let rerun: Response | null = null;
+      await send('user_message', userMsg);
+      const beat = setInterval(() => writer.write(enc.encode(': ping\n\n')).catch(() => {}), 3000);
+      try {
+        const settled = await this.settledRetry(userId, userMsg);
+        if (!settled) {
+          rerun = this.liveStream(userId, { ...turn, retry: false }, false);
+        } else if (settled.timedOut) {
+          // Never `done` with no reply here: the app would drop the bubble. An error keeps 重试.
+          await send('error', { error: TURN_FALLBACK });
+        } else {
+          if (settled.reaction) await send('reaction', { messageId: userMsg.id, emoji: settled.reaction });
+          if (settled.message?.content) await send('token', { chunk: settled.message.content });
+          await send('done', { message: settled.message });
+        }
+      } catch (err) {
+        console.error(`chat retry failed: ${err instanceof Error ? err.message : String(err)}`);
+        await send('error', { error: TURN_FALLBACK });
+      } finally {
+        clearInterval(beat);
+      }
+      if (rerun?.body) {
+        // The turn runs again: its events follow the user_message already sent.
+        writer.releaseLock();
+        await rerun.body.pipeTo(writable).catch(() => {});
+        return;
+      }
+      await writer.close().catch(() => {});
+    })();
+    this.ctx.waitUntil(done);
+    return new Response(readable, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' } });
+  }
+
+  private liveStream(userId: string, turn: ChatTurnInput, announce = true): Response {
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const writer = writable.getWriter();
     const encoder = new TextEncoder();
@@ -154,7 +259,7 @@ export class UserRouter extends DurableObject<WorkerEnv> {
     };
     const send = (event: string, data: unknown) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
-    if (turn.userMsg) send('user_message', turn.userMsg);
+    if (turn.userMsg && announce) send('user_message', turn.userMsg);
     // Keeps the connection alive across mobile networks while queued or waiting on the model.
     const heartbeat = setInterval(() => write(': ping\n\n'), 3000);
 
@@ -171,7 +276,11 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       },
     })
       .then(({ message }) => send('done', { message }))
-      .catch((err) => send('error', { error: err instanceof Error ? err.message : String(err) }))
+      .catch((err) => {
+        // The app shows this text in the chat: never the raw error.
+        console.error(`chat turn failed: ${err instanceof Error ? err.message : String(err)}`);
+        send('error', { error: turnErrorText(err) });
+      })
       .finally(async () => {
         clearInterval(heartbeat);
         await chain;
@@ -184,9 +293,59 @@ export class UserRouter extends DurableObject<WorkerEnv> {
     });
   }
 
+  /** The user cleared the chat: stop the reply in flight and drop queued turns, so nothing lands in the fresh one. */
+  async resetChat(): Promise<void> {
+    this.epoch += 1;
+    this.chatSeq += 1;
+    this.chatAbort?.abort();
+    this.chatAbort = null;
+  }
+
   /** Non-streaming fallback for when a proxy drops SSE. */
   async chatOnce(userId: string, turn: ChatTurnInput): Promise<{ message: ChatMessage | null; reaction: string | null }> {
-    return this.runTurn(userId, turn, { onToken: () => {}, onToolEvent: () => {} });
+    if (turn.retry && turn.userMsg) {
+      const settled = await this.settledRetry(userId, turn.userMsg);
+      if (settled?.timedOut) throw new Error('retried turn still has no reply');
+      if (settled) return settled;
+    }
+    return this.runTurn(userId, { ...turn, retry: false }, { onToken: () => {}, onToolEvent: () => {} });
+  }
+
+  /**
+   * The photos this turn shows the model: the message's own, plus those on earlier messages it answers
+   * together with (sent after the last reply). Loaded from R2 as data URLs; at most MAX_TURN_PHOTOS, newest kept.
+   */
+  private async turnPhotos(userId: string, userMsg: ChatMessage, history: ChatMessage[]): Promise<{ images: string[]; imageMessageIds: string[] } | null> {
+    const unanswered: ChatMessage[] = [];
+    for (let i = history.length - 1; i >= 0 && history[i].role === 'user'; i--) unanswered.unshift(history[i]);
+    const withImages = [...unanswered, userMsg].filter((m) => m.images?.length);
+    if (!withImages.length) return null;
+    const urls = withImages.flatMap((m) => m.images ?? []).slice(-MAX_TURN_PHOTOS);
+    try {
+      const images = await loadChatImages(this.env, userId, urls);
+      return { images, imageMessageIds: withImages.map((m) => m.id) };
+    } catch (err) {
+      console.error('load chat images failed', err instanceof Error ? err.message : err);
+      return null;
+    }
+  }
+
+  /**
+   * The documents this turn reads: on the message itself and on earlier messages it answers together with,
+   * like turnPhotos. Their text is reloaded from R2 (so a retried turn reads it too); at most MAX_TURN_FILES, newest kept.
+   */
+  private async turnFiles(userId: string, userMsg: ChatMessage, history: ChatMessage[]): Promise<{ files: TurnFile[]; fileMessageIds: string[] } | null> {
+    const unanswered: ChatMessage[] = [];
+    for (let i = history.length - 1; i >= 0 && history[i].role === 'user'; i--) unanswered.unshift(history[i]);
+    const withFiles = [...unanswered, userMsg].filter((m) => m.files?.length);
+    if (!withFiles.length) return null;
+    try {
+      const files = (await loadChatFiles(this.env, userId, withFiles)).slice(-MAX_TURN_FILES);
+      return { files, fileMessageIds: withFiles.map((m) => m.id) };
+    } catch (err) {
+      console.error('load chat files failed', err instanceof Error ? err.message : err);
+      return null;
+    }
   }
 
   /** Remembers which message delivered each attached file, so the app can jump back to it. */
@@ -240,7 +399,7 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       const card: ToolEvent = {
         id: shortId('tool'),
         name: 'task_result',
-        label: kind === 'done' ? 'Task done' : kind === 'failed' ? 'Task failed' : 'Task question',
+        label: kind === 'done' ? '任务完成' : kind === 'failed' ? '任务没做成' : '任务有个问题',
         status: kind === 'failed' ? 'error' : 'done',
         detail: (kind === 'question' ? task.question : kind === 'done' ? task.resultSummary : task.error) ?? task.title,
         color: kind === 'failed' ? 'blush' : 'sky',
@@ -254,7 +413,7 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       const attachments: ToolEvent[] = files.map((f) => ({
         id: shortId('tool'),
         name: 'task_file',
-        label: 'File',
+        label: '文件',
         status: 'done',
         detail: f.path,
         color: 'mint',

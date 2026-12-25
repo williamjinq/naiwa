@@ -1,5 +1,6 @@
 import type { ToolSpec } from '../tools';
 import type { ResolvedBrain } from '../llm';
+import { createMarkupStreamFilter, extractTextualToolCalls } from './textToolCalls';
 
 /**
  * One provider-neutral conversation, so the same loop can run over Gemini, Anthropic and
@@ -12,7 +13,8 @@ export interface ToolCall {
 }
 
 export type Turn =
-  | { role: 'user'; text: string }
+  /** images: data URLs (data:image/jpeg;base64,...) shown to the model with this message. */
+  | { role: 'user'; text: string; images?: string[] }
   /** raw: the provider's own parts (Gemini thoughtSignature must be echoed back verbatim). */
   | { role: 'assistant'; text: string; calls?: ToolCall[]; raw?: unknown[] }
   | { role: 'tool'; results: Array<{ id: string; name: string; output: unknown }> };
@@ -23,6 +25,11 @@ export interface RoundResult {
   raw?: unknown[];
   /** Tokens billed for this call (input includes the whole transcript; output includes thinking). */
   usage?: { input: number; output: number };
+  /**
+   * The model wrote tool-call markup as text (DeepSeek DSML etc.). It has been stripped from `text`;
+   * any calls it could be parsed into are in `calls`.
+   */
+  textualCalls?: boolean;
 }
 
 export interface RoundOptions {
@@ -35,10 +42,77 @@ export interface RoundOptions {
   onToken?: (chunk: string) => void;
   /** Aborts the request (and its stream) when the user interrupts the turn. */
   signal?: AbortSignal;
+  /**
+   * Gives up on a round when the model sends nothing for this long: no first token, or a stream that
+   * stalled (then retries once if nothing reached the user). Default 45 s. A stream that keeps
+   * producing runs on, up to ROUND_CEILING_MS (or this, if longer).
+   */
+  timeoutMs?: number;
+  /** Internal: called on every chunk of the model's stream, to keep the idle timer from firing. */
+  onActivity?: () => void;
 }
 
 /** One model call: streams text through onToken and returns the text plus any tool calls. */
 export async function runModelRound(brain: ResolvedBrain, opts: RoundOptions): Promise<RoundResult> {
+  // One retry on 429 / 5xx / network errors / a stall, but only while nothing has reached the user yet.
+  for (let attempt = 0; ; attempt++) {
+    let emitted = false;
+    const idleMs = opts.timeoutMs ?? ROUND_TIMEOUT_MS;
+    const timeout = new AbortController();
+    let stalled = false;
+    let idle: ReturnType<typeof setTimeout> | null = null;
+    const arm = () => {
+      if (idle) clearTimeout(idle);
+      idle = setTimeout(() => {
+        stalled = true;
+        timeout.abort(new Error('model stream idle timeout'));
+      }, idleMs);
+    };
+    arm();
+    const ceiling = setTimeout(() => timeout.abort(new Error('model round ceiling')), Math.max(ROUND_CEILING_MS, idleMs));
+    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout.signal]) : timeout.signal;
+    try {
+      return await providerRound(brain, {
+        ...opts,
+        signal,
+        onActivity: arm,
+        onToken: (chunk) => {
+          if (chunk) emitted = true;
+          opts.onToken?.(chunk);
+        },
+      });
+    } catch (err) {
+      if (opts.signal?.aborted) throw err;
+      const timedOut = timeout.signal.aborted;
+      // A stall is worth one more try; a round that hit the ceiling while producing is not.
+      const retryable = stalled || (!timedOut && isRetryable(err));
+      console.warn(`model round failed (attempt ${attempt + 1}${timedOut ? ', timeout' : ''}): ${err instanceof Error ? err.message : String(err)}`);
+      if (attempt === 0 && retryable && !emitted) {
+        await new Promise((r) => setTimeout(r, timedOut ? 0 : 800));
+        continue;
+      }
+      throw new ModelUnavailableError(timedOut ? 'timeout' : err instanceof Error ? err.message : String(err));
+    } finally {
+      if (idle) clearTimeout(idle);
+      clearTimeout(ceiling);
+    }
+  }
+}
+
+/** A model round that ran out of time or retries. Shown to users only as a short, human fallback line. */
+export class ModelUnavailableError extends Error {}
+
+/** Per round: a slow first token or a stream silent this long gives up (then one retry). */
+const ROUND_TIMEOUT_MS = 45_000;
+/** Per round: even a stream still producing stops here. */
+const ROUND_CEILING_MS = 120_000;
+
+function isRetryable(err: unknown): boolean {
+  const m = err instanceof Error ? err.message : String(err);
+  return /\((429|5\d\d)\)|\b(429|5\d\d)\b|network|fetch failed|connection|ECONN|socket|terminated|timed? ?out/i.test(m);
+}
+
+function providerRound(brain: ResolvedBrain, opts: RoundOptions): Promise<RoundResult> {
   if (brain.provider === 'gemini') return geminiRound(brain, opts);
   if (brain.provider === 'anthropic') return anthropicRound(brain, opts);
   return openAIRound(brain, opts);
@@ -59,6 +133,11 @@ function geminiContents(transcript: Turn[]): Array<{ role: string; parts: unknow
   };
   for (const t of transcript) {
     if (t.role === 'user') {
+      const imageParts = (t.images ?? []).map(splitDataUrl).filter((d) => !!d).map((d) => ({ inlineData: { mimeType: d!.mime, data: d!.data } }));
+      if (imageParts.length) {
+        push('user', [...(t.text ? [{ text: t.text }] : []), ...imageParts]);
+        continue;
+      }
       if (!t.text) continue;
       // Gemini rejects a user content that mixes functionResponse and text parts, so a note that follows
       // tool results (sub-task results, approvals, the user's answer) rides on the last function response.
@@ -122,7 +201,7 @@ async function geminiRound(brain: ResolvedBrain, opts: RoundOptions): Promise<Ro
   const calls: ToolCall[] = [];
   let text = '';
   let usage: RoundResult['usage'];
-  for await (const data of readSSEData(res.body)) {
+  for await (const data of readSSEData(res.body, opts.onActivity)) {
     if (!data || data === '[DONE]') continue;
     let parsed: Record<string, unknown>;
     try {
@@ -157,7 +236,11 @@ function anthropicMessages(transcript: Turn[]): Array<{ role: string; content: u
     else out.push({ role, content: [...blocks] });
   };
   for (const t of transcript) {
-    if (t.role === 'user') push('user', t.text ? [{ type: 'text', text: t.text }] : []);
+    if (t.role === 'user')
+      push('user', [
+        ...(t.images ?? []).map(splitDataUrl).filter((d) => !!d).map((d) => ({ type: 'image', source: { type: 'base64', media_type: d!.mime, data: d!.data } })),
+        ...(t.text ? [{ type: 'text', text: t.text }] : []),
+      ]);
     else if (t.role === 'assistant')
       push('assistant', [
         ...(t.text ? [{ type: 'text', text: t.text }] : []),
@@ -197,7 +280,7 @@ async function anthropicRound(brain: ResolvedBrain, opts: RoundOptions): Promise
   const pending = new Map<number, { id: string; name: string; json: string }>();
   let text = '';
   const usage = { input: 0, output: 0 };
-  for await (const data of readSSEData(res.body)) {
+  for await (const data of readSSEData(res.body, opts.onActivity)) {
     let parsed: Record<string, unknown>;
     try {
       parsed = JSON.parse(data) as Record<string, unknown>;
@@ -235,11 +318,19 @@ async function anthropicRound(brain: ResolvedBrain, opts: RoundOptions): Promise
 function openAIMessages(system: string, transcript: Turn[]): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [{ role: 'system', content: system }];
   for (const t of transcript) {
-    if (t.role === 'user') out.push({ role: 'user', content: t.text });
+    if (t.role === 'user')
+      out.push({
+        role: 'user',
+        content: t.images?.length
+          ? [...(t.text ? [{ type: 'text', text: t.text }] : []), ...t.images.map((url) => ({ type: 'image_url', image_url: { url } }))]
+          : t.text,
+      });
     else if (t.role === 'assistant')
       out.push({
         role: 'assistant',
         content: t.text || null,
+        // DeepSeek thinking mode rejects a tool-call turn whose reasoning isn't echoed back.
+        ...(openAIReasoning(t.raw) ? { reasoning_content: openAIReasoning(t.raw) } : {}),
         ...(t.calls?.length
           ? { tool_calls: t.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) }
           : {}),
@@ -249,8 +340,16 @@ function openAIMessages(system: string, transcript: Turn[]): Array<Record<string
   return out;
 }
 
+/** The reasoning an OpenAI-compatible round kept in `raw` (see openAIRound). */
+function openAIReasoning(raw: unknown[] | undefined): string | undefined {
+  const r = (raw?.[0] as { reasoning_content?: unknown } | undefined)?.reasoning_content;
+  return typeof r === 'string' && r ? r : undefined;
+}
+
 async function openAIRound(brain: ResolvedBrain, opts: RoundOptions): Promise<RoundResult> {
   const baseUrl = brain.baseUrl.replace(/\/+$/, '');
+  const roundStart = Date.now();
+  let firstDeltaMs = -1;
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     signal: opts.signal,
@@ -265,6 +364,7 @@ async function openAIRound(brain: ResolvedBrain, opts: RoundOptions): Promise<Ro
           }
         : {}),
       ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
+      ...(brain.thinkingDisabled ? { thinking: { type: 'disabled' } } : brain.reasoningEffort ? { reasoning_effort: brain.reasoningEffort } : {}),
       stream: true,
       stream_options: { include_usage: true },
     }),
@@ -275,9 +375,12 @@ async function openAIRound(brain: ResolvedBrain, opts: RoundOptions): Promise<Ro
   }
 
   let text = '';
+  let reasoning = '';
   let usage: RoundResult['usage'];
   const pending = new Map<number, { id: string; name: string; args: string }>();
-  for await (const data of readSSEData(res.body)) {
+  // Hold back anything that might be textual tool-call markup so it never flashes on the client.
+  const stream = createMarkupStreamFilter((chunk) => opts.onToken?.(chunk));
+  for await (const data of readSSEData(res.body, opts.onActivity)) {
     if (data === '[DONE]') break;
     let parsed: Record<string, unknown>;
     try {
@@ -289,9 +392,11 @@ async function openAIRound(brain: ResolvedBrain, opts: RoundOptions): Promise<Ro
     if (u) usage = { input: u.prompt_tokens ?? 0, output: u.completion_tokens ?? 0 };
     const delta = (parsed.choices as Array<{ delta?: Record<string, unknown> }> | undefined)?.[0]?.delta;
     if (!delta) continue;
+    if (firstDeltaMs < 0 && (delta.content || delta.tool_calls)) firstDeltaMs = Date.now() - roundStart;
+    if (typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
     if (typeof delta.content === 'string' && delta.content.length > 0) {
       text += delta.content;
-      opts.onToken?.(delta.content);
+      stream.push(delta.content);
     }
     const tcList = delta.tool_calls as Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> | undefined;
     for (const tc of tcList ?? []) {
@@ -302,13 +407,29 @@ async function openAIRound(brain: ResolvedBrain, opts: RoundOptions): Promise<Ro
       pending.set(tc.index, cur);
     }
   }
-  const calls = [...pending.entries()]
+  stream.flush();
+  console.log(`openai round ${brain.model}${brain.thinkingDisabled ? ' (no thinking)' : brain.reasoningEffort ? ` (${brain.reasoningEffort})` : ''}: first output ${firstDeltaMs} ms, total ${Date.now() - roundStart} ms, reasoning ${reasoning.length} chars`);
+  const calls: ToolCall[] = [...pending.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([, c]) => ({ id: c.id, name: c.name, args: parseArgs(c.args) }));
-  return { text, calls, usage };
+  const raw = reasoning ? [{ reasoning_content: reasoning }] : undefined;
+  const textual = extractTextualToolCalls(text, opts.tools.map((t) => t.name));
+  if (!textual.found) return { text, calls, raw, usage };
+  console.warn(`openai: stripped textual tool-call markup (${textual.calls.map((c) => c.name).join(', ') || 'unparsed'})`);
+  return { text: textual.text, calls: [...calls, ...textual.calls], raw, usage, textualCalls: true };
 }
 
 // Helpers -----------------------------------------------------------------------
+
+/** A data URL's media type and base64 payload (Gemini / Anthropic take them apart). */
+function splitDataUrl(url: string): { mime: string; data: string } | null {
+  const m = /^data:([^;,]+);base64,/.exec(url);
+  if (!m) {
+    console.warn('model: skipped an image that is not a base64 data URL');
+    return null;
+  }
+  return { mime: m[1], data: url.slice(m[0].length) };
+}
 
 function parseArgs(raw: string): Record<string, unknown> {
   try {
@@ -319,7 +440,7 @@ function parseArgs(raw: string): Record<string, unknown> {
   }
 }
 
-export async function* readSSEData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+export async function* readSSEData(body: ReadableStream<Uint8Array>, onData?: () => void): AsyncGenerator<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -330,7 +451,10 @@ export async function* readSSEData(body: ReadableStream<Uint8Array>): AsyncGener
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop() ?? '';
     for (const line of lines) {
-      if (line.startsWith('data:')) yield line.slice(5).trim();
+      if (line.startsWith('data:')) {
+        onData?.();
+        yield line.slice(5).trim();
+      }
     }
   }
 }

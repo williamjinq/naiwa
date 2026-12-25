@@ -15,6 +15,10 @@ import { TaskStore } from './agent/taskStore';
 import { CONNECTOR_PUBLIC_PATHS, connectorRoutes } from './connectors/routes';
 import { computerRoutes } from './computer/routes';
 import { sweepComputers } from './computer/sessions';
+import { turnErrorText } from './llm';
+import { shortId } from './auth';
+import { deleteAllChatImages, deleteChatImages, getChatImage, parseChatImages, storeChatImages, type ChatImage } from './chatImages';
+import { deleteAllChatFiles, deleteChatFiles, parseChatFiles, storeChatFiles, type ChatFileUpload } from './chatFiles';
 import type {
   ChatMessage,
   LLMProvider,
@@ -39,6 +43,12 @@ const app = new Hono<AppEnv>();
 
 app.use('*', cors());
 
+// Anything that throws: a short human line for the app, the details only in the logs.
+app.onError((err, c) => {
+  console.error(`${c.req.method} ${new URL(c.req.url).pathname} failed`, err);
+  return c.json({ error: '奶蛙这边出了点问题，稍后再试一下' }, 500);
+});
+
 app.use('*', async (c, next) => {
   c.set('store', new D1AgentStore(c.env.DB, c.env));
   return next();
@@ -53,6 +63,26 @@ app.get('/health', (c) =>
     time: new Date().toISOString(),
   }),
 );
+
+// For the Mac host process (../mac) only: its gateway never forwards /internal, and without the host key (any
+// cloud deployment) these routes don't exist.
+app.use('/internal/*', async (c, next) => {
+  const key = c.env.NAIWA_HOST_KEY || '';
+  const [given, want] = await Promise.all([sha256Base64Url(c.req.header('X-Naiwa-Key') || ''), sha256Base64Url(key)]);
+  if (key.length < 32 || given !== want) return c.json({ error: 'Not found' }, 404);
+  return next();
+});
+
+/** A session for this Mac's owner, once a phone has presented a valid pairing code. */
+app.post('/internal/session', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { name?: string };
+  return c.json(await c.get('store').upsertOAuthUser({ provider: 'mac', providerSub: 'owner', email: 'owner@naiwa.local', displayName: body.name || null }));
+});
+
+app.post('/internal/tick', (c) => {
+  c.executionCtx.waitUntil(everyMinute(Date.now(), c.env));
+  return c.json({ ok: true });
+});
 
 // Public Auth Providers Discovery
 app.get('/api/auth/providers', (c) =>
@@ -447,18 +477,36 @@ app.get('/api/bootstrap', async (c) => {
 app.post('/api/chat', async (c) => {
   const store = c.get('store');
   const user = c.get('user');
-  const body = (await c.req.json().catch(() => ({}))) as { message?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { message?: string; clientMessageId?: string; images?: unknown; files?: unknown };
   const message = (body.message || '').trim();
-  if (!message) {
+  const parsed = parseChatImages(body.images);
+  if ('error' in parsed) return c.json({ error: parsed.error }, 400);
+  const parsedFiles = parseChatFiles(body.files);
+  if ('error' in parsedFiles) return c.json({ error: parsedFiles.error }, 400);
+  if (!message && !parsed.images.length && !parsedFiles.files.length) {
     return c.json({ error: 'message is required' }, 400);
   }
-  const userMsg = await store.addMessage(user.id, { role: 'user', content: message });
+  let found: { message: ChatMessage; duplicate: boolean };
+  if (body.clientMessageId || parsed.images.length || parsedFiles.files.length) {
+    found = await addChatUserMessage(c.env, store, user.id, message, body.clientMessageId, parsed.images, parsedFiles.files);
+  } else {
+    // Older app builds send no id. If the stream already delivered this exact text moments ago, it's the
+    // same message: don't answer it twice.
+    const lastUser = (await store.listMessages(user.id, 6)).filter((m) => m.role === 'user').at(-1);
+    found =
+      lastUser && lastUser.content === message && Date.now() - Date.parse(lastUser.createdAt) < 90_000
+        ? { message: lastUser, duplicate: true }
+        : { message: await store.addMessage(user.id, { role: 'user', content: message }), duplicate: false };
+  }
+  const userMsg = found.message;
   try {
-    const outcome = await routerStub(c.env, user.id).chatOnce(user.id, { input: message, userMsg });
+    // A resent message gets its saved reply, the reply in flight, or the turn run again.
+    const outcome = await routerStub(c.env, user.id).chatOnce(user.id, { input: message, userMsg, retry: found.duplicate });
     const reactions = outcome.reaction ? [outcome.reaction] : [];
     return c.json({ userMessage: { ...userMsg, reactions }, message: outcome.message });
   } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    console.error('chat (non-streaming) failed', err);
+    return c.json({ error: turnErrorText(err) }, 500);
   }
 });
 
@@ -472,11 +520,25 @@ app.post('/api/chat/stream', async (c) => {
      * The user changed their reactions on one of Naiwa's replies: save `reactions` (the full list)
      * and let Naiwa respond to the newly `added` ones (or stay silent).
      */
-    reaction?: { messageId?: string; reactions?: unknown; added?: unknown };
+    reaction?: {
+      messageId?: string; reactions?: unknown; added?: unknown;
+      /** The bubble of a split reply the emoji went on (index), and its text, so the turn is about that line. */
+      part?: unknown; partText?: unknown;
+    };
+    /** The app's id for this message: a retried send with the same id is answered once. */
+    clientMessageId?: string;
+    /** Photos: up to 9 `data:image/*;base64,` URLs, each at most 2.5 MB decoded. The text may then be empty. */
+    images?: unknown;
+    /**
+     * Documents: up to 3 `{ name, mime, text }` (text extracted on the phone; cut to 20,000 characters,
+     * may be empty for a scanned PDF). The text may then be empty.
+     */
+    files?: unknown;
   };
   let message = (body.message || '').trim();
   let userMsg: ChatMessage | null = null;
-  let history: ChatMessage[];
+  let retry = false;
+  let history: ChatMessage[] = [];
 
   if (body.reaction) {
     const messageId = String(body.reaction.messageId || '');
@@ -492,21 +554,78 @@ app.post('/api/chat/stream', async (c) => {
     history = await store.listMessages(user.id, 20);
     const target = history.find((m) => m.id === messageId);
     const isLatest = history.filter((m) => m.role === 'assistant').at(-1)?.id === messageId;
-    message = reactionNotice(emoji, target?.content ?? '', isLatest);
+    message = reactionNotice(emoji, reactedLine(target?.content ?? '', body.reaction.part, body.reaction.partText), isLatest);
   } else {
-    if (!message) {
+    const parsed = parseChatImages(body.images);
+    if ('error' in parsed) return c.json({ error: parsed.error }, 400);
+    const parsedFiles = parseChatFiles(body.files);
+    if ('error' in parsedFiles) return c.json({ error: parsedFiles.error }, 400);
+    if (!message && !parsed.images.length && !parsedFiles.files.length) {
       return c.json({ error: 'message is required' }, 400);
     }
-    history = await store.listMessages(user.id, 20);
-    userMsg = await store.addMessage(user.id, { role: 'user', content: message });
+    const stored = await addChatUserMessage(c.env, store, user.id, message, body.clientMessageId, parsed.images, parsedFiles.files);
+    userMsg = stored.message;
+    // Sent before (重试, or a resend after a dropped connection): the router returns the saved reply,
+    // waits on the turn in flight, or runs the turn again for this message (nothing new is stored).
+    retry = stored.duplicate;
   }
 
   // The user's chat router (Durable Object) runs the turn after any turn in progress and streams it.
-  const turn: ChatTurnInput = { input: message, userMsg };
+  const turn: ChatTurnInput = { input: message, userMsg, ...(retry ? { retry } : {}) };
   return routerStub(c.env, user.id).fetch('https://router/chat/stream', {
     method: 'POST',
     headers: { 'x-naiwa-user': user.id, 'Content-Type': 'application/json' },
     body: JSON.stringify(turn),
+  });
+});
+
+/**
+ * Saves a typed message once per clientMessageId (see addUserMessageOnce), with its photos and documents:
+ * stored in R2 under the message's id first, then the row. A resend (duplicate) stores nothing new.
+ */
+async function addChatUserMessage(
+  env: WorkerEnv,
+  store: D1AgentStore,
+  userId: string,
+  text: string,
+  clientMessageId: string | undefined,
+  images: ChatImage[],
+  files: ChatFileUpload[] = [],
+): Promise<{ message: ChatMessage; duplicate: boolean }> {
+  if (!images.length && !files.length) return store.addUserMessageOnce(userId, text, clientMessageId);
+  const cid = (clientMessageId || '').trim().slice(0, 100);
+  if (cid) {
+    const existing = await store.messageByClientId(userId, cid);
+    if (existing) return { message: existing, duplicate: true };
+  }
+  const id = shortId('msg');
+  let urls: string[] = [];
+  const dropStored = () => Promise.all([deleteChatImages(env, userId, urls), deleteChatFiles(env, userId, id, files.length)]);
+  try {
+    // urls is set as soon as the photos are in, so a failed file upload still removes them.
+    const [, fileMeta] = await Promise.all([storeChatImages(env, userId, id, images).then((u) => (urls = u)), storeChatFiles(env, userId, id, files)]);
+    const stored = await store.addUserMessageOnce(userId, text, clientMessageId, { id, images: urls, files: fileMeta });
+    // A copy that raced this one was saved first: its photos and files are the ones kept.
+    if (stored.duplicate) await dropStored();
+    return stored;
+  } catch (err) {
+    await dropStored();
+    throw err;
+  }
+}
+
+// A photo the user sent in chat (ChatMessage.images). Only their own: looked up under their prefix.
+app.get('/api/chat/images/:name', async (c) => {
+  const obj = await getChatImage(c.env, c.get('user').id, c.req.param('name'));
+  if (!obj) return c.json({ error: 'image not found' }, 404);
+  return new Response(obj.body, {
+    headers: {
+      'Content-Type': obj.httpMetadata?.contentType || 'image/jpeg',
+      'Content-Length': String(obj.size),
+      // Never changes once sent; private because it sits behind the user's session.
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      ETag: obj.httpEtag,
+    },
   });
 });
 
@@ -549,6 +668,22 @@ app.post('/api/tasks/:id/cancel', async (c) => {
   return c.json({ task });
 });
 
+/**
+ * The text the reaction is about: the one bubble it went on when the app says which (its text, if it really is
+ * part of the reply, else that blank-line paragraph), the whole reply otherwise.
+ */
+function reactedLine(content: string, part: unknown, partText: unknown): string {
+  if (typeof partText === 'string') {
+    const t = partText.trim();
+    if (t && content.includes(t)) return t;
+  }
+  if (typeof part === 'number' && Number.isInteger(part) && part >= 0) {
+    const paras = content.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+    if (paras.length > 1 && part < paras.length) return paras[part];
+  }
+  return content;
+}
+
 /** What the model sees when the user taps a reaction instead of typing. */
 function reactionNotice(emoji: string, replyText: string, isLatest: boolean): string {
   const snippet = replyText.replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -584,7 +719,11 @@ app.put('/api/chat/messages/:id/reactions', async (c) => {
 });
 
 app.delete('/api/chat/history', async (c) => {
-  await c.get('store').clearMessages(c.get('user').id);
+  const userId = c.get('user').id;
+  await routerStub(c.env, userId).resetChat();
+  await c.get('store').clearMessages(userId);
+  await deleteAllChatImages(c.env, userId).catch((err) => console.error('clear chat images failed', err instanceof Error ? err.message : err));
+  await deleteAllChatFiles(c.env, userId).catch((err) => console.error('clear chat files failed', err instanceof Error ? err.message : err));
   return c.json({ ok: true });
 });
 
@@ -864,24 +1003,27 @@ async function executeRoutine(
   return run;
 }
 
+/** Routines that are due, overnight memory, cleanup. Cloudflare's cron calls it, or the Mac host (/internal/tick). */
+async function everyMinute(now: number, env: WorkerEnv): Promise<void> {
+  const store = new D1AgentStore(env.DB, env);
+  const minute = new Date(now).getUTCMinutes();
+  await Promise.allSettled([
+    ...(await store.listAllDueRoutines()).map(async (routine) => {
+      if (await store.claimRoutine(routine)) await executeRoutine(routine.userId, routine, store, env);
+    }),
+    // One-time routines need every minute; dreaming only needs a look every 15.
+    ...(minute % 15 === 0 ? [dreamDueUsers(store, env)] : []),
+    // Browser windows left open by tasks that ended without releasing them.
+    ...(minute % 10 === 5 ? [sweepComputers(env)] : []),
+  ]);
+}
+
 export { UserRouter } from './agent/router';
 export { TaskRunner, TaskWorkflow } from './agent/taskWorkflow';
 
 export default {
   fetch: app.fetch,
-  async scheduled(_controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
-    const store = new D1AgentStore(env.DB, env);
-    const due = await store.listAllDueRoutines();
-    ctx.waitUntil(
-      Promise.allSettled([
-        ...due.map(async (routine) => {
-          if (await store.claimRoutine(routine)) await executeRoutine(routine.userId, routine, store, env);
-        }),
-        // The cron ticks every minute for one-time tasks; dreaming only needs a look every 15.
-        ...(new Date(_controller.scheduledTime).getUTCMinutes() % 15 === 0 ? [dreamDueUsers(store, env)] : []),
-        // Cloud computers left behind by tasks that ended without releasing them.
-        ...(new Date(_controller.scheduledTime).getUTCMinutes() % 10 === 5 ? [sweepComputers(env)] : []),
-      ]),
-    );
+  scheduled(controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): void {
+    ctx.waitUntil(everyMinute(controller.scheduledTime, env));
   },
 };

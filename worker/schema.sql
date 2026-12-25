@@ -75,6 +75,9 @@ CREATE TABLE IF NOT EXISTS messages (
   tool_events TEXT NOT NULL,
   created_at TEXT NOT NULL,
   reaction TEXT, -- JSON array of emoji
+  client_message_id TEXT, -- the app's own id for a message it sends: a resend is stored and answered once
+  images TEXT, -- JSON array of /api/chat/images/<messageId>-<n>.jpg URLs
+  files TEXT, -- JSON array of { name, mime, chars }; the text is in the bucket under chat-files/
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -151,6 +154,7 @@ CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id, pinned DESC, u
 CREATE INDEX IF NOT EXISTS idx_routines_user ON routines(user_id, enabled DESC, next_run_at ASC);
 CREATE INDEX IF NOT EXISTS idx_runs_user ON routine_runs(user_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id ON messages(user_id, client_message_id) WHERE client_message_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,

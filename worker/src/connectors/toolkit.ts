@@ -28,6 +28,8 @@ import {
   notionReadPage,
   notionSearch,
 } from './notion';
+import { computerEnabled } from '../computer/sessions';
+import { Computer } from '../computer/mac';
 import { getAccessToken } from './oauth';
 import { ConnectorStore, DEVICE_SNAPSHOT_KEY, type Connector } from './store';
 
@@ -112,6 +114,41 @@ export async function buildToolkit(
   // Composio-backed accounts are called through Composio's proxy; others with our own token.
   const token = async (c: Connector): Promise<Auth> =>
     c.config.composioAccountId ? { env, accountId: c.config.composioAccountId } : getAccessToken(env, cstore, c);
+
+  // The Mac itself ---------------------------------------------------------
+  // Tasks only (approvals run with origin 'chat', so the tool must exist there too; it just isn't offered).
+  if (computerEnabled(env)) {
+    tools.push({
+      key: MAC_RUN_TOOL,
+      write: true,
+      // Every command is different, and a web page could talk the agent into a bad one: always ask.
+      allowAlways: false,
+      label: '在你的 Mac 上执行命令',
+      color: 'peach',
+      spec: {
+        name: MAC_RUN_TOOL,
+        description:
+          "Run a bash command on the user's Mac with their full access: their files, apps (open, osascript), settings. The user sees the exact command and approves it first, every time. Only for what the sandboxed computer_run can't do. Keep it short and readable; 120 s limit.",
+        parameters: {
+          type: 'object',
+          properties: {
+            command: { type: 'string', description: 'The exact command. Runs in the workspace folder.' },
+            reason: { type: 'string', description: "Why, in the user's language, one short sentence." },
+          },
+          required: ['command', 'reason'],
+        },
+      },
+      // The command comes first and whole: what's approved is what runs.
+      describe: (a) => `${String(a.command).trim()}\n\n${String(a.reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 150)}`,
+      run: async (args) => {
+        const command = String(args.command ?? '').trim();
+        if (!command) throw new Error('command is required');
+        const { output, exitCode } = await new Computer(env, opts.taskId ?? 'approved').exec(command, 120, true);
+        if (exitCode !== 0) throw new Error(`exit ${exitCode}: ${output.trim().slice(-600) || 'no output'}`);
+        return { output: { exitCode, output: output.slice(-8000) }, detail: output.trim().slice(-600) || '完成了', untrusted: 'mac' };
+      },
+    });
+  }
 
   // Calendar --------------------------------------------------------------
   // The model picks an account by name: its address, made unique across the calendars.
@@ -756,7 +793,7 @@ None yet.
 ${notConnectedRule} iPhone Calendar, Reminders and Apple Health are turned on in Settings → Connectors.`;
 
   return {
-    specs: [...AGENT_TOOLS, ...tools.map((t) => t.spec), ...(suggestSpec ? [suggestSpec] : [])],
+    specs: [...AGENT_TOOLS, ...tools.filter((t) => opts.origin === 'task' || t.key !== MAC_RUN_TOOL).map((t) => t.spec), ...(suggestSpec ? [suggestSpec] : [])],
     promptBlock,
 
     async execute(name, args) {
@@ -765,6 +802,19 @@ ${notConnectedRule} iPhone Calendar, Reminders and Apple Health are turned on in
       if (!tool) return executeTool(userId, name, args, store, { taskId: opts.taskId });
       if (!tool.write || (tool.allowAlways && alwaysAllowed.has(tool.key))) return runTool(tool, args);
 
+      // Invisible and direction-changing characters could make the card read differently from what runs.
+      if (name === MAC_RUN_TOOL && /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(String(args.command ?? ''))) {
+        return {
+          event: { id: shortId('tool'), name, label: tool.label, status: 'error', detail: '命令里有看不见的字符', color: 'blush' },
+          output: { error: 'The command contains invisible or control characters; write it without them.' },
+        };
+      }
+      if (name === MAC_RUN_TOOL && String(args.command ?? '').length > MAX_MAC_COMMAND) {
+        return {
+          event: { id: shortId('tool'), name, label: tool.label, status: 'error', detail: '命令太长', color: 'blush' },
+          output: { error: `The user has to read the whole command: keep it under ${MAX_MAC_COMMAND} characters, or split it into steps.` },
+        };
+      }
       const summary = (tool.describe?.(args) ?? JSON.stringify(args)).slice(0, 1200);
       const action = await cstore.addAction(userId, { toolKey: tool.key, label: tool.label, summary, args, allowAlways: tool.allowAlways, taskId: opts.taskId });
       if (opts.origin !== 'chat') {
@@ -797,6 +847,10 @@ ${notConnectedRule} iPhone Calendar, Reminders and Apple Health are turned on in
     },
   };
 }
+
+export const MAC_RUN_TOOL = 'mac_run';
+/** Longer commands don't fit an approval card whole, so they can't be approved. */
+const MAX_MAC_COMMAND = 1000;
 
 export const SUGGEST_TOOL = 'suggest_connector';
 

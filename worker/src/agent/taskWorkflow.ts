@@ -137,7 +137,7 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
       toolStep: (p: string) => toolStepJob(env, p),
       releaseComputer: (p: string) => releaseComputerJob(env, p),
     };
-    // The task's cloud computer (if it started one) goes when the task does: logins back to the vault, sandbox deleted.
+    // The task's browser windows on the Mac (if any) close when it ends.
     const release = () =>
       step.do('computer-release', { retries: { limit: 2, delay: '10 seconds' }, timeout: '5 minutes' }, () => runner.releaseComputer(JSON.stringify({ userId, taskId })));
 
@@ -552,7 +552,7 @@ async function workerToolkit(
           onTakeover: role.canAsk
             ? (reason) => {
                 asked = true;
-                hooks.onAsk(`需要你接手电脑：${reason}`);
+                hooks.onAsk(`需要你接手浏览器：${reason}`);
               }
             : undefined,
         });
@@ -624,7 +624,7 @@ async function workerPrompt(userId: string, store: D1AgentStore, connectorsBlock
 
 How to work:
 - Plan briefly, then act. Run independent tool calls in parallel (several searches at once). When details matter, read the actual page (fetch_webpage) instead of trusting a snippet.
-- If you have the cloud computer (see below), use it when the job needs a real browser (logins, forms, JavaScript-heavy sites), files, or code; browser actions run one after another, not in parallel.
+- If you have the user's Mac (see below), use it when the job needs a real browser (logins, forms, JavaScript-heavy sites), files, or code; browser actions run one after another, not in parallel.
 ${
     role.canAsk
       ? "- Prefer finishing with a sensible, stated assumption over asking. Use ask_user only when you truly can't continue without something only the user knows."

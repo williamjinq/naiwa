@@ -2,6 +2,7 @@ import { parseLocalTime } from './tools';
 import { generateSessionToken, hashPassword, normalizeEmail, shortId, verifyPassword } from './auth';
 import type {
   AgentSettings,
+  ChatFile,
   ChatMessage,
   LLMProvider,
   MemoryCard,
@@ -163,7 +164,7 @@ export class D1AgentStore {
   }
 
   async upsertOAuthUser(input: {
-    provider: 'apple' | 'google';
+    provider: 'apple' | 'google' | 'mac';
     providerSub: string;
     email?: string | null;
     displayName?: string | null;
@@ -289,14 +290,14 @@ export class D1AgentStore {
       emoji: r1.emoji,
       status: 'completed',
       summary: `Welcome postcard for ${displayName} · Naiwa is awake`,
-      output: `嘎嘎滴辣虾~ 欢迎你，${displayName}！\n\n我是 Naiwa，一直在云端值守：直接问我任何问题、让我搜网页、贴链接总结、记住偏好，或者定个定时任务让我准时寄明信片给你。`,
+      output: `嘎嘎滴辣虾~ 欢迎你，${displayName}！\n\n我是 Naiwa，就住在你自己的 Mac 上，一直开着：直接问我任何问题、让我搜网页、贴链接总结、记住偏好，或者定个定时任务让我准时寄明信片给你。`,
       startedAt: new Date(now.getTime() - 5 * 60_000).toISOString(),
       finishedAt: new Date(now.getTime() - 4 * 60_000).toISOString(),
     });
 
     await this.addMessage(userId, {
       role: 'assistant',
-      content: `安迪！你好呀 **${displayName}**，我是你的云端通用助手 **Naiwa**。\n\n登录后你现在就可以直接用我啦——问我任何问题、让我上网搜资料、丢链接给我总结、让我记住你的习惯，或者帮你在云端设一个定时任务。想先聊点什么？`,
+      content: `安迪！你好呀 **${displayName}**，我是住在你 Mac 上的助手 **Naiwa**。\n\n现在就可以直接用我啦——问我任何问题、让我上网搜资料、丢链接给我总结、让我记住你的习惯，或者定个到点自动跑的任务。要用浏览器、跑命令的活，我在你这台 Mac 上做。想先聊点什么？`,
       toolEvents: [],
     });
   }
@@ -523,14 +524,7 @@ export class D1AgentStore {
       )
       .bind(userId, sinceIso ?? '', limit)
       .all<Record<string, unknown>>();
-    return (res.results || []).map((r) => ({
-      id: String(r.id),
-      role: r.role as 'user' | 'assistant',
-      content: String(r.content),
-      toolEvents: safeJsonParse<ToolEvent[]>(String(r.tool_events), []),
-      createdAt: String(r.created_at),
-      reactions: parseReactions(r.reaction),
-    }));
+    return (res.results || []).map(mapMessage);
   }
 
   // Routines
@@ -665,7 +659,16 @@ export class D1AgentStore {
     const rescheduled =
       (patch.scheduleLabel !== undefined && patch.scheduleLabel !== current.scheduleLabel) ||
       (patch.intervalMinutes !== undefined && patch.intervalMinutes !== current.intervalMinutes);
-    if (rescheduled && patch.nextRunAt === undefined) next.nextRunAt = nextRoutineRun(next, (await this.getSettings(userId)).timezone);
+    if (rescheduled && patch.nextRunAt === undefined && current.runOnce) {
+      next.nextRunAt = nextRoutineRun(next, (await this.getSettings(userId)).timezone);
+    } else if (rescheduled && patch.nextRunAt === undefined) {
+      // A new schedule starts over: count from the last run when that's still within one new interval, else from now.
+      // (Feeding the old nextRunAt in would keep the old slot, e.g. 「15 小时后」 after switching to every 6 hours.)
+      const now = Date.now();
+      const last = next.lastRunAt ? Date.parse(next.lastRunAt) : NaN;
+      const base = Number.isFinite(last) && last <= now && last + next.intervalMinutes * 60_000 > now ? last : now;
+      next.nextRunAt = nextRoutineRun({ ...next, nextRunAt: new Date(base).toISOString() }, (await this.getSettings(userId)).timezone, now);
+    }
     await this.db
       .prepare(
         `UPDATE routines SET
@@ -778,33 +781,101 @@ export class D1AgentStore {
       )
       .bind(userId, limit)
       .all<Record<string, unknown>>();
-    return (res.results || []).map((r) => ({
-      id: String(r.id),
-      role: r.role as 'user' | 'assistant',
-      content: String(r.content),
-      toolEvents: safeJsonParse<ToolEvent[]>(String(r.tool_events), []),
-      createdAt: String(r.created_at),
-      reactions: parseReactions(r.reaction),
-    }));
+    return (res.results || []).map(mapMessage);
   }
 
   async addMessage(
     userId: string,
-    input: { role: 'user' | 'assistant'; content: string; toolEvents?: ToolEvent[]; createdAt?: string },
+    input: {
+      role: 'user' | 'assistant'; content: string; toolEvents?: ToolEvent[]; createdAt?: string; clientMessageId?: string;
+      /** A preassigned id (e.g. when its images were stored under it first). */
+      id?: string;
+      /** Photo URLs on a user message (see chatImages.ts). */
+      images?: string[];
+      /** Document metadata on a user message (see chatFiles.ts). */
+      files?: ChatFile[];
+    },
   ): Promise<ChatMessage> {
     const msg: ChatMessage = {
-      id: shortId('msg'),
+      id: input.id ?? shortId('msg'),
       role: input.role,
       content: input.content,
       toolEvents: input.toolEvents ?? [],
       createdAt: input.createdAt ?? new Date().toISOString(),
       reactions: [],
+      ...(input.images?.length ? { images: input.images } : {}),
+      ...(input.files?.length ? { files: input.files } : {}),
     };
+    const cols = ['id', 'user_id', 'role', 'content', 'tool_events', 'created_at'];
+    const vals: unknown[] = [msg.id, userId, msg.role, msg.content, JSON.stringify(msg.toolEvents), msg.createdAt];
+    if (input.clientMessageId) {
+      cols.push('client_message_id');
+      vals.push(input.clientMessageId);
+    }
+    if (msg.images) {
+      cols.push('images');
+      vals.push(JSON.stringify(msg.images));
+    }
+    if (msg.files) {
+      cols.push('files');
+      vals.push(JSON.stringify(msg.files));
+    }
     await this.db
-      .prepare('INSERT INTO messages (id, user_id, role, content, tool_events, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(msg.id, userId, msg.role, msg.content, JSON.stringify(msg.toolEvents), msg.createdAt)
+      .prepare(`INSERT INTO messages (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+      .bind(...vals)
       .run();
     return msg;
+  }
+
+  /**
+   * Stores the user's message once per clientMessageId. `duplicate` is true when the app already sent
+   * it (a retry after a dropped connection): the existing message comes back and nothing is stored.
+   */
+  async addUserMessageOnce(
+    userId: string,
+    content: string,
+    clientMessageId?: string,
+    extra?: { id?: string; images?: string[]; files?: ChatFile[] },
+  ): Promise<{ message: ChatMessage; duplicate: boolean }> {
+    const cid = (clientMessageId || '').trim().slice(0, 100);
+    if (!cid) return { message: await this.addMessage(userId, { role: 'user', content, ...extra }), duplicate: false };
+    const existing = await this.messageByClientId(userId, cid);
+    if (existing) return { message: existing, duplicate: true };
+    try {
+      return { message: await this.addMessage(userId, { role: 'user', content, clientMessageId: cid, ...extra }), duplicate: false };
+    } catch (err) {
+      // Two copies raced: the unique index let one in.
+      const raced = await this.messageByClientId(userId, cid);
+      if (raced) return { message: raced, duplicate: true };
+      throw err;
+    }
+  }
+
+  async messageByClientId(userId: string, clientMessageId: string): Promise<ChatMessage | null> {
+    const r = await this.db
+      .prepare('SELECT * FROM messages WHERE user_id = ? AND client_message_id = ? LIMIT 1')
+      .bind(userId, clientMessageId)
+      .first<Record<string, unknown>>();
+    if (!r) return null;
+    return mapMessage(r);
+  }
+
+  /**
+   * The reply to a user message, once it's saved: the first assistant message after it, before the
+   * user's next message (past that, a reply answers the later message instead).
+   */
+  async replyTo(userId: string, userMsg: ChatMessage): Promise<ChatMessage | null> {
+    const res = await this.db
+      .prepare('SELECT * FROM messages WHERE user_id = ? AND created_at >= ? AND id != ? ORDER BY created_at ASC LIMIT 20')
+      .bind(userId, userMsg.createdAt, userMsg.id)
+      .all<Record<string, unknown>>();
+    for (const r of res.results || []) {
+      if (r.role === 'user') return null;
+      if (r.role === 'assistant') {
+        return mapMessage(r);
+      }
+    }
+    return null;
   }
 
   async savePushDevice(userId: string, token: string, environment: 'sandbox' | 'production'): Promise<void> {
@@ -863,6 +934,26 @@ export class D1AgentStore {
   async clearMessages(userId: string): Promise<void> {
     await this.db.prepare('DELETE FROM messages WHERE user_id = ?').bind(userId).run();
   }
+}
+
+/** One messages row as a ChatMessage (`images` / `files` only when it has some). */
+function mapMessage(r: Record<string, unknown>): ChatMessage {
+  const images = r.images ? safeJsonParse<unknown[]>(String(r.images), []).filter((x): x is string => typeof x === 'string') : [];
+  const files = r.files
+    ? safeJsonParse<unknown[]>(String(r.files), [])
+        .filter((x): x is ChatFile => !!x && typeof x === 'object' && typeof (x as ChatFile).name === 'string')
+        .map((f) => ({ name: f.name, mime: String(f.mime ?? ''), chars: Number(f.chars) || 0 }))
+    : [];
+  return {
+    id: String(r.id),
+    role: r.role as 'user' | 'assistant',
+    content: String(r.content),
+    toolEvents: safeJsonParse<ToolEvent[]>(String(r.tool_events), []),
+    createdAt: String(r.created_at),
+    reactions: parseReactions(r.reaction),
+    ...(images.length ? { images } : {}),
+    ...(files.length ? { files } : {}),
+  };
 }
 
 /** messages.reaction: a JSON array of emoji (older rows may hold one bare emoji). */

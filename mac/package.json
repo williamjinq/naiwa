@@ -1,0 +1,22 @@
+{
+  "name": "naiwa-mac",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Runs Naiwa on your own Mac: the agent backend, its browser and shell, and the door your iPhone pairs through",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "naiwa": "node src/cli.ts",
+    "test": "node --test test/sandbox.test.ts test/unit.test.ts",
+    "test:e2e": "node --test test/e2e.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "playwright-core": "^1.57.0",
+    "qrcode-terminal": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}

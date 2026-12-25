@@ -1,4 +1,5 @@
 import { shortId } from './auth';
+import { keylessWebSearch } from './webSearch';
 import type { D1AgentStore } from './d1Store';
 import { normalizeWorkspacePath, writeWorkspaceText } from './computer/sessions';
 import type { MemoryKind, StickerColor, ToolEvent, WorkerEnv } from './types';
@@ -133,7 +134,7 @@ export const AGENT_TOOLS: ToolSpec[] = [
   {
     name: 'create_routine',
     description:
-      'Schedule a cloud task that runs in the background, even when the app is closed. Either one-time (repeat=false: runs once at runAt, e.g. "tomorrow 9:00 check if tickets are on sale") or recurring (every intervalMinutes, first run at runAt, e.g. "every day at 8:30").',
+      'Schedule a task that runs on their Mac in the background, even when the app is closed. Either one-time (repeat=false: runs once at runAt, e.g. "tomorrow 9:00 check if tickets are on sale") or recurring (every intervalMinutes, first run at runAt, e.g. "every day at 8:30").',
     parameters: {
       type: 'object',
       properties: {
@@ -157,7 +158,7 @@ export const AGENT_TOOLS: ToolSpec[] = [
   },
   {
     name: 'list_routines',
-    description: 'List all cloud routines and their next scheduled run times.',
+    description: 'List all routines and their next scheduled run times.',
     parameters: {
       type: 'object',
       properties: {},
@@ -165,7 +166,7 @@ export const AGENT_TOOLS: ToolSpec[] = [
   },
   {
     name: 'get_current_time',
-    description: 'Return the current cloud server time in the user timezone.',
+    description: 'Return the current time in the user timezone.',
     parameters: {
       type: 'object',
       properties: {},
@@ -219,7 +220,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: 'Made a file',
+            label: '做了个文件',
             status: 'done',
             detail: file.path,
             color: 'mint',
@@ -233,19 +234,35 @@ export async function executeTool(
         const query = String(args.query || '').trim();
         if (!query) throw new Error('query is required');
         const grounded = await runGoogleGroundedSearch(query, store.env);
-        const results = grounded?.results.length || grounded?.answer ? grounded.results : await runDuckDuckGoSearch(query);
+        if (grounded && (grounded.results.length || grounded.answer)) {
+          return {
+            event: { id, name, label: '搜了网页', status: 'done', detail: `${grounded.results.length} 条 · ${query.slice(0, 28)}`, color: 'sky' },
+            output: { query, summary: grounded.answer, results: grounded.results },
+          };
+        }
+        const found = await keylessWebSearch(query);
+        if (found.status === 'ok') {
+          return {
+            event: { id, name, label: '搜了网页', status: 'done', detail: `${found.results.length} 条 · ${query.slice(0, 28)}`, color: 'sky' },
+            output: { query, results: found.results, note: 'Web results (title, link, snippet). Use only what they state; snippets can be stale, so give dates as written.' },
+          };
+        }
+        // Never 「0 条」 for a search that didn't run: that reads as "there is nothing", which isn't known.
         return {
           event: {
             id,
             name,
-            label: 'Searched the Web',
-            status: 'done',
-            detail: `${results.length} results for "${query.slice(0, 28)}"`,
+            label: found.status === 'failed' ? '网页没搜成' : '网页没搜到',
+            status: found.status === 'failed' ? 'error' : 'done',
+            detail: query.slice(0, 28),
             color: 'sky',
           },
-          output: grounded?.answer
-            ? { query, summary: grounded.answer, results }
-            : { query, results, ...(results.length ? {} : { note: 'No results. Answer from what you know and say the search came back empty.' }) },
+          output: {
+            query,
+            results: [],
+            ...(found.status === 'failed' ? { error: "The web search didn't answer (nothing is known either way)." } : {}),
+            note: "Nothing came back. If you know the answer, give it; otherwise say plainly in one short line that you couldn't find anything on it. ",
+          },
         };
       }
 
@@ -261,7 +278,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: 'Saved to Memory',
+            label: '记下了',
             status: 'done',
             detail: mem.title,
             color: mem.color,
@@ -277,7 +294,7 @@ export async function executeTool(
         });
         if (!mem) throw new Error(`No memory with id ${String(args.id)}`);
         return {
-          event: { id, name, label: 'Updated Memory', status: 'done', detail: mem.title, color: mem.color },
+          event: { id, name, label: '更新了记忆', status: 'done', detail: mem.title, color: mem.color },
           output: mem,
         };
       }
@@ -289,9 +306,9 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: 'Searched Memory',
+            label: '翻了翻记忆',
             status: 'done',
-            detail: `${hits.length} match${hits.length === 1 ? '' : 'es'} for "${q}"`,
+            detail: `${hits.length} 条 · ${q}`,
             color: 'sky',
           },
           output: hits,
@@ -313,7 +330,7 @@ export async function executeTool(
           text: m.content.replace(/\s*<choices>[\s\S]*$/, '').slice(0, 1500),
         }));
         return {
-          event: { id, name, label: 'Read the Chat', status: 'done', detail: q ? `${out.length} messages about "${q.slice(0, 20)}"` : `${out.length} messages from the last ${hours}h`, color: 'sky' },
+          event: { id, name, label: '翻了聊天记录', status: 'done', detail: q ? `${out.length} 条 · ${q.slice(0, 20)}` : `最近 ${hours} 小时 · ${out.length} 条`, color: 'sky' },
           output: out.length ? out : { note: q ? 'No messages match.' : 'No messages in that window.' },
         };
       }
@@ -335,9 +352,9 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: 'Read Personal Info',
+            label: '看了证件夹',
             status: 'done',
-            detail: items.length ? items.map((i) => i.label).join('、') : 'nothing on file',
+            detail: items.length ? items.map((i) => i.label).join('、') : '还没有',
             color: 'lilac',
           },
           output: items.length
@@ -363,7 +380,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: args.id ? 'Updated Personal Info' : 'Saved to 证件夹',
+            label: args.id ? '更新了证件夹' : '存进了证件夹',
             status: 'done',
             detail: `${typeLabel(item.type)} · ${item.label}`,
             color: 'lilac',
@@ -389,7 +406,7 @@ export async function executeTool(
           throw new Error('runAt is required for a one-time task');
         }
         const routine = await store.addRoutine(userId, {
-          name: String(args.name || 'Cloud Routine'),
+          name: String(args.name || '定时任务'),
           prompt: String(args.prompt || ''),
           intervalMinutes,
           runOnce: once,
@@ -402,7 +419,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: once ? 'Scheduled One-time Task' : 'Scheduled Cloud Routine',
+            label: once ? '定了个一次性任务' : '定了个定时任务',
             status: 'done',
             detail: `${routine.name} (${routine.scheduleLabel})`,
             color: routine.color,
@@ -417,9 +434,9 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: 'Checked Cloud Routines',
+            label: '看了定时任务',
             status: 'done',
-            detail: `${routines.length} routines active`,
+            detail: `${routines.length} 个在跑`,
             color: 'lilac',
           },
           output: routines,
@@ -431,9 +448,7 @@ export async function executeTool(
         if (!/^https?:\/\//i.test(url)) {
           throw new Error('URL must start with http:// or https://');
         }
-        const res = await fetch(url, {
-          headers: { 'User-Agent': 'NaiwaCloudAgent/0.2 (+https://github.com/naiwa-agent)' },
-        });
+        const res = await fetchPublic(url);
         const html = await res.text();
         const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
         const title = titleMatch ? decodeEntities(titleMatch[1].trim()) : new URL(url).hostname;
@@ -448,7 +463,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: 'Fetched Web Link',
+            label: '读了网页',
             status: 'done',
             detail: title,
             color: 'sky',
@@ -469,7 +484,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: 'Checked Clock',
+            label: '看了时间',
             status: 'done',
             detail: formatted,
             color: 'peach',
@@ -487,7 +502,7 @@ export async function executeTool(
       event: {
         id,
         name,
-        label: `Tool failed: ${name}`,
+        label: '这步没做成',
         status: 'error',
         detail: message,
         color: 'blush',
@@ -498,8 +513,8 @@ export async function executeTool(
 }
 
 /**
- * Web search through Gemini's Google Search grounding, on the worker's own cloud key.
- * DuckDuckGo's HTML endpoint blocks Cloudflare egress, so it is only a fallback.
+ * Web search through Gemini's Google Search grounding, on the server's own model key.
+ * Without a Gemini key it falls back to keylessWebSearch (webSearch.ts).
  */
 async function runGoogleGroundedSearch(
   query: string,
@@ -568,28 +583,6 @@ async function runGoogleGroundedSearch(
   }
 }
 
-async function runDuckDuckGoSearch(query: string): Promise<Array<{ title: string; url: string; snippet: string }>> {
-  try {
-    const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NaiwaCloudAgent/0.2)' },
-    });
-    const html = await res.text();
-    const results: Array<{ title: string; url: string; snippet: string }> = [];
-    const blockRe =
-      /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = blockRe.exec(html)) && results.length < 5) {
-      const rawUrl = decodeEntities(m[1]);
-      const title = decodeEntities(m[2].replace(/<[^>]+>/g, '').trim());
-      const snippet = decodeEntities(m[3].replace(/<[^>]+>/g, '').trim());
-      if (title) results.push({ title, url: rawUrl, snippet });
-    }
-    return results;
-  } catch {
-    return [];
-  }
-}
-
 function decodeEntities(input: string): string {
   return input
     .replace(/&amp;/g, '&')
@@ -650,4 +643,30 @@ export function formatLocal(iso: string, timeZone: string): string {
   } catch {
     return iso;
   }
+}
+
+/** Fetches a public page. On the user's Mac, localhost and the home network are in reach (Naiwa's own ports, the
+ *  router's admin page), so those are refused, for the URL itself and for wherever it redirects. */
+async function fetchPublic(raw: string): Promise<Response> {
+  let url = new URL(raw);
+  for (let hop = 0; hop < 6; hop++) {
+    if (!/^https?:$/.test(url.protocol) || isPrivateHost(url.hostname)) throw new Error('Only public web pages can be fetched.');
+    const res = await fetch(url, { redirect: 'manual', headers: { 'User-Agent': 'NaiwaAgent/0.3' } });
+    const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+    if (!location) return res;
+    await res.body?.cancel();
+    url = new URL(location, url);
+  }
+  throw new Error('Too many redirects.');
+}
+
+export function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || !/[.:]/.test(h)) return true;
+  if (h.includes(':')) return h === '::' || h === '::1' || /^(f[cd]|fe[89ab])/.test(h) || h.startsWith('::ffff:');
+  const m = h.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168);
 }
