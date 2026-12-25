@@ -6,91 +6,134 @@
   </picture>
 </p>
 
-<h1 align="center">Naiwa</h1>
+<h1 align="center">Naiwa 奶蛙</h1>
 
 <p align="center">
-  An open-source personal agent — an open alternative to mobile personal agents like Muse, with a native iOS app and a self-hostable cloud backend.
+  A personal agent that lives on your own Mac.<br>Leave an old MacBook or a Mac mini running, and put it to work from your iPhone.
 </p>
 
 <p align="center"><a href="README.md">中文</a> · <b>English</b></p>
 
 <table>
   <tr>
-    <td align="center" width="20%"><img src="assets/screenshots/chat.png" alt="Chat"><br><sub><b>Chat</b><br>Quick replies; long jobs become task cards</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/tasks.png" alt="Tasks"><br><sub><b>Tasks</b><br>Running, waiting on you, done</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/approvals.png" alt="Approvals"><br><sub><b>Approvals</b><br>Confirm before it sends, books or buys</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/computer.png" alt="Cloud computer"><br><sub><b>Cloud computer</b><br>Watch live, take over to log in</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/about.png" alt="About you"><br><sub><b>About you</b><br>Memory and a document wallet</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/chat.png" alt="Chat"><br><sub><b>Chat</b><br>Quick answers now, long jobs become tasks</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/tasks.png" alt="Tasks"><br><sub><b>Tasks</b><br>Running, waiting for you, done</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/approvals.png" alt="Approvals"><br><sub><b>Approvals</b><br>Asks before sending, buying or touching your files</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/computer.png" alt="Take over the browser"><br><sub><b>Takeover</b><br>Log in on the Mac's browser from your phone</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/mac.png" alt="My Mac"><br><sub><b>My Mac</b><br>Online or not, which model, which logins</sub></td>
   </tr>
 </table>
 
-<sub>Screenshots use the app's built-in demo data.</sub>
+<sub>Screenshots use the app's built-in demo data. The app's interface is in Chinese.</sub>
 
 ## What it is
 
-Personal agents like Muse turn AI on your phone into more than a chat box: connected to your calendar, email, health data and personal documents, remembering how you like things done, running longer jobs in the background on a cloud computer, and checking with you before sending, booking or buying.
+Naiwa is an open-source personal agent in the spirit of OpenClaw: it runs on a Mac you own, with no cloud computer to rent and no account to create. It has two parts:
 
-Because a personal agent touches your most private data and accounts, it shouldn't have to be a closed box. **Naiwa is an open-source take on the same idea** — a native iOS app and a Cloudflare backend you run yourself, with your own model keys, your own database, and code you can read and change.
+- **On the Mac**, a background service that thinks, runs tasks, drives a browser, runs commands and keeps schedules.
+- **On your iPhone**, a native SwiftUI app. Scan the QR code on your Mac to connect, then chat, follow progress and approve actions.
 
-## Why Naiwa
+Chats, memories, documents and website logins are stored on that Mac. What leaves it is what you send to the model provider you chose, plus the websites it visits and the apps you connect.
 
-Naiwa (奶蛙, "milk frog") is a fan remix of Nailong (奶龙), a Chinese cartoon dragon. The usual story is that an AI image tool drew Nailong wrong, and people kept redrawing it and making stickers from there. It has no single author and belongs to no company — anyone can take it and make their own version.
+## Get started
 
-Open source works the same way: a personal agent should belong to the person using and shaping it. So we named it after the frog.
+You need a Mac with macOS 13.5 or later (Intel or Apple silicon), [Node.js](https://nodejs.org) 22.18 or later, [Google Chrome](https://google.com/chrome), and an API key for a model.
 
-<sub>This project is not affiliated with Nailong or its rights holders.</sub>
-
-## What it does
-
-- **Chat & background tasks**: a per-user router agent answers quickly and hands longer jobs to **background tasks** (Cloudflare Workflows), which can split into parallel sub-tasks and report back into the chat when done.
-- **Cloud computers**: each task can spin up a disposable Linux desktop (E2B) with Chrome that you can watch live in the app and take over whenever a login or captcha comes up.
-- **Approvals**: anything that sends, books, buys or writes on your behalf waits for a tap. You can allow a tool always, and sub-tasks surface their approvals in one list.
-- **Memory & document wallet**: learns your preferences, people, places and habits from chats and task results; keeps your passport, ID, driver's license, loyalty cards and addresses ready for filling forms, with every read stating its purpose and logged where you can see it.
-- **Connectors & routines**: connects to Google Calendar, Outlook, Gmail and Notion, and syncs Apple Calendar, Reminders and Health data from your phone; runs scheduled routines at their wall-clock time in your timezone with push notifications.
-- **Hold to talk**: speech-to-text through Doubao Seed-ASR, falling back to Apple's on-device recognizer.
-
-## Layout
-
-- `ios/`: the iOS app (SwiftUI, iOS 17+). `xcodegen generate` builds `Naiwa.xcodeproj` from `project.yml`.
-- `worker/`: the main backend: Cloudflare Worker + D1 + Durable Objects + Workflows + R2.
-- `worker/computer-template/`: the E2B template for task cloud computers.
-- `server/`: an optional standalone Node/Hono + SQLite server (Docker, `fly.toml`, `render.yaml`).
-- `eval/`: eval workbench for the chat agent (promptfoo over the real worker prompt and tools; see `eval/README.md`).
-- `assets/`: app icons and stickers.
-
-## Run your own
-
-### 1. Backend (Cloudflare Worker)
-
-Needs a Cloudflare account; the Workers Free plan is enough to start.
+**1. Install on the Mac**
 
 ```sh
-cd worker
-npm install
-cp wrangler.example.toml wrangler.toml   # edit [vars]: APPLE_BUNDLE_ID, LLM_PROVIDER / LLM_BASE_URL / LLM_MODEL
-npx wrangler login
-./scripts/deploy-cf.sh                   # creates D1 + R2, applies schema.sql, deploys
-npx wrangler secret put LLM_API_KEY      # plus any optional secrets below
+git clone https://github.com/williamjinq/naiwa.git
+cd naiwa
+./install.sh
+naiwa setup     # pick a model and paste its key (DeepSeek, OpenAI, Anthropic, Gemini, or a local Ollama)
+naiwa up        # run in the background, now and at every login
 ```
 
-Every secret is listed in [`worker/.dev.vars.example`](worker/.dev.vars.example). Only `LLM_API_KEY` is needed to chat; without it the worker answers in a demo mode. Each optional group switches on one feature: Google sign-in, voice input, push (APNs), connectors (Microsoft, Composio), cloud computers (E2B).
+**2. Install the app on your iPhone**
 
-For local development, copy `.dev.vars.example` to `.dev.vars`, then `npm run db:init:local && npm run dev`.
-
-Cloud computers also need the E2B template built once: `cd worker/computer-template && npm install && E2B_API_KEY=… SANDBOX_API_KEY=… npm run build`.
-
-### 2. iOS app
-
-Needs Xcode 16+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+You need Xcode 16 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 cd ios
-cp Config/Local.xcconfig.example Config/Local.xcconfig   # your bundle ID, team ID, worker URL
+cp Config/Local.xcconfig.example Config/Local.xcconfig   # your bundle ID and team ID
 xcodegen generate
 open Naiwa.xcodeproj
 ```
 
-Sign in with Apple, push notifications and HealthKit need an Apple Developer account with those capabilities enabled for your bundle ID. The worker's `APPLE_BUNDLE_ID` must match `NAIWA_BUNDLE_ID`.
+**3. Pair**
+
+Run `naiwa pair` on the Mac and scan the QR code in the app. Each code lasts 10 minutes and connects one phone.
+
+### Away from home
+
+By default your phone reaches the Mac on the same Wi-Fi. To use it anywhere, install [Tailscale](https://tailscale.com) on both and run `naiwa pair` again; the QR code will include the Tailscale address. Don't forward the port to the internet.
+
+### Keeping an old Mac online
+
+- Keep it plugged in. Naiwa stops the Mac from idling to sleep; a laptop still sleeps with its lid closed unless a display is connected.
+- Naiwa starts after you log in to the Mac. To recover from a power cut by itself, turn on automatic login in System Settings (not available with FileVault on).
+
+## What it does
+
+- **Chat and background tasks**: answers quick things directly and turns long ones into tasks, split in parallel when that helps, then reports back. Unfinished tasks carry on after a restart.
+- **Browser**: it has a Chrome of its own, separate from yours. Watch the page live on your phone; when a login or CAPTCHA comes up it hands you the browser, and later tasks stay signed in.
+- **Shell**: downloads, data work, file conversion. Results land in `~/Naiwa` and can be sent to your phone.
+- **Schedules**: a morning brief, a reminder, a check every few hours.
+- **Memory and documents**: remembers preferences and habits; ID documents are stored encrypted and every read is logged.
+- **Photos, files and voice**: send them in chat, or hold to talk.
+- **Connectors**: Google Calendar, Gmail, Outlook, Notion, MCP, plus Calendar, Reminders and Health from your iPhone.
+
+## Security
+
+An agent reads web pages and mail, some of which may be written to mislead it, and this one runs on your real Mac. So the defaults are tight:
+
+- **Commands run in the macOS sandbox.** They can write only to `~/Naiwa`, and can't read the rest of your home folder, open apps, read the keychain, take screenshots or reach other services on the Mac.
+- **Leaving the sandbox takes your approval.** Your phone shows the whole command, every time; there is no "always allow". An approved command has your account's full access, so read it before you tap.
+- **Actions that reach others are approved first**: sending mail, creating events, writing to Notion.
+- **Only paired phones get in.** There is no sign-up.
+
+What it doesn't cover: on home Wi-Fi the phone talks to the Mac over unencrypted HTTP, so use Tailscale on networks you don't trust. Sandboxed commands can use the internet, so don't put anything in `~/Naiwa` you wouldn't want to leave the Mac.
+
+To let it read another folder, add it to `readable` in `~/.naiwa/config.json`, e.g. `["~/Documents/Bills"]`, then run `naiwa restart`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `naiwa status` | Running or not, the model, and the addresses your phone can use |
+| `naiwa pair` | Connect a phone |
+| `naiwa logs` | Follow the log |
+| `naiwa restart` | Restart after changing settings or updating |
+| `naiwa down` | Stop, and don't start at login |
+
+To update: `git pull && ./install.sh && naiwa restart`. The database upgrades itself.
+To back up: `naiwa down`, then copy `~/.naiwa` and `~/Naiwa`. `~/.naiwa` holds keys and logins; don't share it.
+
+## Optional features
+
+Put a key in `~/.naiwa/.env` and run `naiwa restart` to turn its feature on. All the names are in [`worker/.dev.vars.example`](worker/.dev.vars.example).
+
+- **Connectors**: Gmail, Notion and others go through Composio and need `COMPOSIO_API_KEY`.
+- **Voice**: a Doubao Seed-ASR key. Without one, the iPhone's own recognition is used.
+- **Push**: an Apple APNs key. Without one, open the app to see results.
+
+## Layout
+
+- `mac/`: the Mac side: the service, pairing, sandbox, browser and the `naiwa` command.
+- `worker/`: the agent's backend. Runs locally on Cloudflare's open-source Workers runtime; no Cloudflare account needed.
+- `ios/`: the iPhone app (SwiftUI, iOS 17+).
+- `eval/`: evals for the chat agent.
+- `server/`: an earlier standalone Node server, not used by the Mac setup.
+
+The backend can also be deployed to Cloudflare (see `worker/wrangler.example.toml`), but there is no Mac there, so the shell and browser are unavailable.
+
+To run the tests: `cd mac && pnpm test && pnpm test:e2e`.
+
+## Why the name
+
+Naiwa ("milk frog") is a fan-made character that grew out of Nailong. The usual story is that an AI drew Nailong wrong, people kept redrawing it and making stickers, and it became its own thing. It has no single author, and anyone can make their own version. A truly personal agent should be like that too.
+
+<sub>Not affiliated with Nailong or its rights holders.</sub>
 
 ## License
 
