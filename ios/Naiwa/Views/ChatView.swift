@@ -174,9 +174,11 @@ struct ChatView: View {
             }
         }
         .sheet(item: $spaceText) { target in
-            SpaceComposer(input: target.text) { room in
-                life.addRoom(room)
-                life.notice = "已保存到「我的 → 空间」。"
+            SpaceComposer(input: target.text) { outcome in
+                switch outcome {
+                case .building: life.notice = "在做了，好了会出现在「空间」里。"
+                case .created(let space): life.openSpace(space.id)
+                }
             }
         }
         .sheet(item: $profileSheet) { initialTab in
@@ -859,6 +861,7 @@ struct ChatView: View {
             isInputFocused = false
             openTask = TaskSheetTarget(id: id)
         }
+        SpaceCards(events: msg.toolEvents)
         ConnectorSuggestionCards(store: store, events: msg.toolEvents)
         ApprovalCards(store: store, events: msg.toolEvents)
         AttachmentCards(store: store, message: msg)
@@ -2808,7 +2811,7 @@ struct NaiwaProfileSheet: View {
                     Text("发现页演示数据").font(.system(size: 15, weight: .medium)).foregroundStyle(ink)
                 }
                 .tint(palette.accent)
-                Text("用示例卡片体验「发现」，不影响真实数据。")
+                Text("用示例卡片体验「报告与订阅」，不影响真实数据。")
                     .font(.system(size: 12.5))
                     .foregroundStyle(softInk)
                     .fixedSize(horizontal: false, vertical: true)

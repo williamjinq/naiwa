@@ -1,34 +1,35 @@
 import SwiftUI
 
-/// Signed-in home: chat with Naiwa, read what it found, and keep what matters.
+/// Signed-in home: chat with Naiwa, the spaces it built, what needs you, and everything about you.
 struct LifeHome: View {
     @Bindable var store: AgentStore
     @State private var life: LifeStore
+    @State private var notices = NoticeStore.shared
     @State private var tabTaps = 0
-    @State private var tasksPath = NavigationPath()
+    @State private var noticesPath = NavigationPath()
     @State private var mePath = NavigationPath()
     @Environment(\.scenePhase) private var phase
-    @Environment(\.colorScheme) private var scheme
 
     init(store: AgentStore, account: String) {
         self.store = store
         let life = LifeStore(account: account)
         #if DEBUG
-        // `-naiwaDemoHome 1` opens a tab directly, for screenshots.
-        if store.isDemo { life.tab = min(Tab.me, UserDefaults.standard.integer(forKey: "naiwaDemoHome")) }
-        // `-naiwaOpenMac 1` opens 我的 Mac with a canned Mac.
-        if UserDefaults.standard.bool(forKey: "naiwaOpenMac") {
+        let defaults = UserDefaults.standard
+        // `-naiwaDemoHome 0–3` opens a tab directly, for screenshots.
+        if store.isDemo { life.tab = min(Tab.me, defaults.integer(forKey: "naiwaDemoHome")) }
+        // `-naiwaOpenMac 1` opens 我的 Mac with a canned Mac; `-naiwaDemoMe tasks|reports|library|approvals|…` another page of 我.
+        if let page = defaults.bool(forKey: "naiwaOpenMac") ? .mac : defaults.string(forKey: "naiwaDemoMe").flatMap(MePage.init(launch:)) {
             life.tab = Tab.me
             var path = NavigationPath()
-            path.append(MePage.mac)
+            path.append(page)
             _mePath = State(initialValue: path)
         }
         #endif
         _life = State(initialValue: life)
     }
 
-    /// Tab tags. Connectors, approvals and settings live inside 我的.
-    enum Tab { static let chat = 0, discover = 1, tasks = 2, me = 3 }
+    /// Tab tags. Tasks, reports, connectors and settings live inside 我.
+    enum Tab { static let chat = 0, spaces = 1, notices = 2, me = 3 }
 
     var body: some View {
         @Bindable var state = life
@@ -39,22 +40,17 @@ struct LifeHome: View {
             tabTaps += 1
         })) {
             ChatView(store: store)
-                .tabItem { tabLabel("奶蛙", "bubble.left.and.bubble.right", Tab.chat) }.tag(Tab.chat)
-            DiscoverView()
-                .tabItem { tabLabel("发现", "newspaper", Tab.discover) }.tag(Tab.discover)
-            NavigationStack(path: $tasksPath) {
-                NaiwaProfileSheet(store: store, initialTab: .tasks, embedded: true)
-                    .navigationTitle("任务")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .safeAreaInset(edge: .top, spacing: 0) { approvalsBanner }
-                    .navigationDestination(for: ProfileTab.self) { ProfilePage(tab: $0) }
-            }
-            .tabItem { tabLabel("任务", "list.bullet.clipboard", Tab.tasks) }
-            // A task waiting for a yes is in both lists: count it once.
-            .badge(max(store.activeTasks.count, store.pendingApprovals.count))
-            .tag(Tab.tasks)
+                .tabItem { Label { Text("奶蛙") } icon: { Image(uiImage: TabIcons.mascot(selected: life.tab == Tab.chat)) } }
+                .tag(Tab.chat)
+            SpacesHome()
+                .tabItem { tabLabel("空间", "square.grid.2x2", Tab.spaces) }
+                .tag(Tab.spaces)
+            NoticesView(store: store, path: $noticesPath)
+                .tabItem { tabLabel("留意", "bell", Tab.notices) }
+                .badge(notices.badge(store))
+                .tag(Tab.notices)
             MeView(path: $mePath)
-                .tabItem { tabLabel("我的", "person.crop.circle", Tab.me) }
+                .tabItem { tabLabel("我", "person.crop.circle", Tab.me) }
                 .tag(Tab.me)
         }
         // Direct taps only: a deep link that switches tabs stays quiet.
@@ -64,41 +60,35 @@ struct LifeHome: View {
         .environment(life).environment(store)
         .onAppear {
             consumeShared()
+            openPushed()
         }
         .onChange(of: phase) { _, new in if new == .active { consumeShared() } }
-        .onChange(of: store.jumpToMessageID) { _, id in if id != nil { life.tab = 0 } }
+        .onReceive(NotificationCenter.default.publisher(for: PushTap.name)) { _ in openPushed() }
+        // Loaded here rather than when the tab opens, so the badge is right from the start. Again on return and on
+        // reconnect: live events sent in between are gone.
+        .task(id: "\(store.sessionToken)\(phase == .active)\(store.isConnected)") {
+            guard phase == .active else { return }
+            await notices.attach(store)
+        }
+        .onChange(of: store.jumpToMessageID) { _, id in if id != nil { life.tab = Tab.chat } }
         .alert("奶蛙", isPresented: Binding(get: { life.notice != nil }, set: { if !$0 { life.notice = nil } })) {
             Button("好") {}
         } message: { Text(life.notice ?? "") }
     }
 
     private func popToRoot(_ tab: Int) {
-        if tab == Tab.tasks { tasksPath = NavigationPath() }
+        if tab == Tab.spaces { NotificationCenter.default.post(name: .spacesPopToRoot, object: nil) }
+        if tab == Tab.notices { noticesPath = NavigationPath() }
         if tab == Tab.me { mePath = NavigationPath() }
     }
 
-    /// What's waiting for a yes, pinned above the task list.
-    @ViewBuilder private var approvalsBanner: some View {
-        let count = store.pendingApprovals.count
-        if count > 0 {
-            let palette = NaiwaPalette(scheme)
-            NavigationLink(value: ProfileTab.approvals) {
-                HStack(spacing: 10) {
-                    Image(systemName: "checkmark.shield.fill")
-                    Text("有 \(count) 件事等你确认").fontWeight(.semibold)
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                }
-                .font(.subheadline)
-                .foregroundStyle(palette.onUserBubble)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 48)
-                .background(palette.userBubble, in: .rect(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
-            .background(palette.canvas)
+    /// A tapped notification lands on the tab it's about.
+    private func openPushed() {
+        guard let kind = PushTap.take() else { return }
+        switch kind {
+        case "approval", "notice": noticesPath = NavigationPath(); life.tab = Tab.notices
+        case "chat": life.tab = Tab.chat
+        default: break
         }
     }
 
@@ -119,7 +109,42 @@ struct LifeHome: View {
     }
 }
 
+extension Notification.Name {
+    /// The 空间 tab was tapped while it's in front.
+    static let spacesPopToRoot = Notification.Name("naiwa.spacesPopToRoot")
+}
+
+/// The kind of the notification the user tapped, kept until the home screen is there to act on it.
+@MainActor enum PushTap {
+    static let name = Notification.Name("naiwa.pushTap")
+    private static var kind: String?
+
+    static func opened(_ kind: String?) {
+        self.kind = kind
+        NotificationCenter.default.post(name: name, object: nil)
+    }
+
+    static func take() -> String? {
+        defer { kind = nil }
+        return kind
+    }
+}
+
 @MainActor private enum TabIcons {
+    /// Naiwa's own face. Full colour art has no outline version, so it's dimmed on the other tabs instead.
+    static func mascot(selected: Bool) -> UIImage {
+        let name = "mascot-\(selected)"
+        if let image = made[name] { return image }
+        guard let logo = UIImage(named: "NaiwaLogo") else { return image("bubble.left.and.bubble.right", weight: .regular) }
+        let rect = CGRect(x: 0, y: 0, width: 25, height: 25)
+        let image = UIGraphicsImageRenderer(size: rect.size).image { _ in
+            UIBezierPath(roundedRect: rect, cornerRadius: 7).addClip()
+            logo.draw(in: rect, blendMode: .normal, alpha: selected ? 1 : 0.6)
+        }.withRenderingMode(.alwaysOriginal)
+        made[name] = image
+        return image
+    }
+
     private static var made: [String: UIImage] = [:]
     static func image(_ name: String, weight: UIImage.SymbolWeight) -> UIImage {
         if let image = made[name] { return image }

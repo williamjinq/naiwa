@@ -40,7 +40,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        // Opening the app is enough: ContentView refreshes the chat when the scene becomes active.
+        // ContentView refreshes everything when the scene becomes active; this only picks the tab.
+        let kind = response.notification.request.content.userInfo["kind"] as? String
+        await MainActor.run { PushTap.opened(kind) }
     }
 }
 

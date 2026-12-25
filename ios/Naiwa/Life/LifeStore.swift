@@ -173,7 +173,11 @@ struct LifeData: Codable {
         data.liked = likes
     }
 
-    func addRoom(_ room: Room) { data.rooms.insert(room, at: 0) }
+    /// Switches to the 空间 tab with this space open.
+    func openSpace(_ id: String) {
+        SpaceStore.shared.open(id: id)
+        tab = 1
+    }
 
     /// Hands text to the chat composer and switches to the chat tab.
     func discuss(_ text: String) {

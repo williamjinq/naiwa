@@ -16,57 +16,30 @@ struct DiscoverView: View {
     private var articles: [Pick] { Array(life.freshArticles.prefix(40)) }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                header
-                if demo {
-                    DiscoverDemoView(cardMode: cardMode)
-                } else {
-                    realFeed
-                }
-            }
-            .background(palette.canvas.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationTitle("发现")
-            .navigationDestination(for: Pick.self) { PickDetail(pick: $0) }
-            .navigationDestination(isPresented: $showFeeds) { FeedsView() }
-            .sheet(isPresented: $newRoutine) { RoutineEditor() }
-            .task { await life.updateFeeds() }
+        Group {
+            if demo { DiscoverDemoView(cardMode: cardMode) } else { realFeed }
         }
+        .background(palette.canvas.ignoresSafeArea())
+        .navigationTitle("报告与订阅")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if demo { ToolbarItem(placement: .topBarTrailing) { modeSwitch } }
+            ToolbarItem(placement: .topBarTrailing) { addMenu }
+        }
+        .navigationDestination(for: Pick.self) { PickDetail(pick: $0) }
+        .navigationDestination(isPresented: $showFeeds) { FeedsView() }
+        .sheet(isPresented: $newRoutine) { RoutineEditor() }
+        .task { await life.updateFeeds() }
     }
 
-    /// Date, title and controls in one row, in place of a navigation bar that would leave the top empty.
-    private var header: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Date(), format: .dateTime.month().day().weekday(.wide))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.softInk)
-                Text("发现")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(palette.ink)
-            }
-            Spacer()
-            if demo { modeSwitch }
-            Menu {
-                Button { newRoutine = true } label: { Label("新建定时任务", systemImage: "clock.badge.plus") }
-                Button { showFeeds = true } label: { Label("管理 RSS 订阅", systemImage: "dot.radiowaves.up.forward") }
-                Divider()
-                Toggle(isOn: $demo.animation(.snappy)) { Label("演示数据", systemImage: "tray.full") }
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(palette.ink)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(palette.subtleFill))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
+    private var addMenu: some View {
+        Menu {
+            Button { newRoutine = true } label: { Label("新建定时任务", systemImage: "clock.badge.plus") }
+            Button { showFeeds = true } label: { Label("管理 RSS 订阅", systemImage: "dot.radiowaves.up.forward") }
+            Divider()
+            Toggle(isOn: $demo.animation(.snappy)) { Label("演示数据", systemImage: "tray.full") }
+        } label: { Image(systemName: "plus") }
             .accessibilityLabel("添加")
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
     }
 
     /// Cards ⇄ feed, as two icons in one capsule.
@@ -105,7 +78,7 @@ struct DiscoverView: View {
                         emptyState
                     }
                     if !reports.isEmpty {
-                        sectionTitle("奶蛙替你留意")
+                        sectionTitle("定时任务报告")
                         ForEach(reports) { p in
                             NavigationLink(value: p) { ReportCard(pick: p) }
                                 .buttonStyle(.plain)
@@ -229,7 +202,7 @@ struct PickDetail: View {
     @Environment(LifeStore.self) private var life
     @Environment(\.colorScheme) private var scheme
     @State private var composer = false
-    @State private var added: UUID?
+    @State private var building = false
 
     var body: some View {
         let palette = NaiwaPalette(scheme)
@@ -260,8 +233,8 @@ struct PickDetail: View {
                     Button("和奶蛙聊聊") { life.discuss("想聊聊「\(pick.title)」：\n" + String(pick.shareText.prefix(3000))) }
                         .buttonStyle(NaiwaPrimaryButton())
                     Button("整理成空间") { composer = true }.buttonStyle(NaiwaSecondaryButton())
-                    if let added {
-                        NavigationLink("已保存，打开空间") { RoomDetail(id: added) }.font(.system(size: 15, weight: .semibold))
+                    if building {
+                        Text("奶蛙在做了，好了会出现在「空间」里。").font(.footnote).foregroundStyle(palette.softInk)
                     }
                 }
                 .padding(.top, 12)
@@ -280,9 +253,11 @@ struct PickDetail: View {
             }
         }
         .sheet(isPresented: $composer) {
-            SpaceComposer(input: pick.title + "\n" + pick.note) { room in
-                life.addRoom(room)
-                added = room.id
+            SpaceComposer(input: pick.title + "\n" + pick.note) { outcome in
+                switch outcome {
+                case .building: building = true
+                case .created(let space): life.openSpace(space.id)
+                }
             }
         }
     }
@@ -331,7 +306,7 @@ struct RoutineEditor: View {
                     }
                     DatePicker("时间", selection: $time, displayedComponents: .hourAndMinute)
                 } footer: {
-                    Text("到点由你 Mac 上的奶蛙执行，Mac 要开着，结果出现在「发现」里。")
+                    Text("到点由你 Mac 上的奶蛙执行，Mac 要开着，报告在「我 → 报告与订阅」里。")
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }

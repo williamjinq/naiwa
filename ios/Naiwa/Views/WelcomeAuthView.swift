@@ -104,7 +104,7 @@ struct WelcomeAuthView: View {
 
             Text(step == .pair
                 ? "1. 在旧 Mac 或 Mac mini 上装好奶蛙\n2. 扫它显示的二维码，手机就连上了"
-                : "登录之前的云端账号。之后可以在「我的」里换到自己的 Mac。")
+                : "登录之前的云端账号。之后可以在「我」里换到自己的 Mac。")
                 .font(.callout)
                 .lineSpacing(5)
                 .foregroundStyle(secondaryInk)

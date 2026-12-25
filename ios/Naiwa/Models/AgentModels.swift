@@ -105,6 +105,16 @@ struct ToolEvent: Identifiable, Codable, Hashable {
     var file: FileRef? = nil
     /// suggest_connector: the app kind to offer; shown as a connect card.
     var connector: String? = nil
+    /// A space this event made or changed; shown as a card that opens it.
+    var space: SpaceRef? = nil
+}
+
+/// A space, as attached to a message.
+struct SpaceRef: Codable, Hashable {
+    let id: String
+    let title: String
+    let symbol: String
+    let color: StickerColorToken
 }
 
 /// A workspace file attached to a message.

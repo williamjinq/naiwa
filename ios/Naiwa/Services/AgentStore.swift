@@ -339,6 +339,7 @@ final class AgentStore {
 
     private func clearLocalSession() {
         removeConnectorCaches()
+        NoticeStore.shared.signOut()
         sessionToken = ""
         currentUser = nil
         actions = [:]

@@ -162,6 +162,8 @@ extension AgentStore {
             }
         case "task_step":
             if let step = event.step { appendStep(step) }
+        case "notice", "notice_scan":
+            NoticeStore.shared.handle(data)
         case "message":
             guard let message = event.message, !messages.contains(where: { $0.id == message.id }) else { return }
             insertByTime(message)
@@ -169,6 +171,8 @@ extension AgentStore {
             if message.toolEvents.contains(where: { $0.actionId != nil }) {
                 Task { await loadActions() }
             }
+        case "space", "space_deleted":
+            SpaceStore.shared.handle(data)
         default:
             break
         }

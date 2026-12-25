@@ -1,9 +1,28 @@
 import SwiftUI
 
-/// Pages pushed from 我的.
-enum MePage: Hashable { case mac, library, rooms, feeds, profile(ProfileTab) }
+/// Pages pushed from 我.
+enum MePage: Hashable {
+    case mac, reports, library, feeds, profile(ProfileTab)
 
-/// Your Mac, your things (favorites, spaces, feeds), and everything there is to set up.
+    #if DEBUG
+    init?(launch: String) {
+        switch launch {
+        case "mac": self = .mac
+        case "reports": self = .reports
+        case "library": self = .library
+        case "feeds": self = .feeds
+        case "tasks": self = .profile(.tasks)
+        case "about": self = .profile(.about)
+        case "connectors": self = .profile(.connectors)
+        case "approvals": self = .profile(.approvals)
+        case "settings": self = .profile(.settings)
+        default: return nil
+        }
+    }
+    #endif
+}
+
+/// Your Mac, what Naiwa is doing and has reported, your saved things, and everything there is to set up.
 struct MeView: View {
     @Binding var path: NavigationPath
     @Environment(AgentStore.self) private var store
@@ -22,25 +41,28 @@ struct MeView: View {
                     if link.reach == .offline { Text("Mac 没有回应，点进去看看怎么恢复。") }
                 }
                 Section {
+                    NavigationLink(value: MePage.profile(.tasks)) { row("任务", "list.bullet.clipboard", count: store.activeTasks.count) }
+                    NavigationLink(value: MePage.reports) { row("报告与订阅", "newspaper") }
+                }
+                Section {
                     NavigationLink(value: MePage.library) { row("收藏", "bookmark", count: life.data.saved.count) }
-                    NavigationLink(value: MePage.rooms) { row("空间", "square.grid.2x2", count: life.data.rooms.count) }
                     NavigationLink(value: MePage.feeds) { row("RSS 订阅", "dot.radiowaves.up.forward", count: life.data.feeds.count) }
                 } footer: {
-                    Text("收藏、空间和订阅只保存在这台手机上。")
+                    Text("收藏和订阅只保存在这台手机上。")
                 }
                 Section("奶蛙") {
                     NavigationLink(value: MePage.profile(.about)) { row("关于你与记忆", "brain", count: store.memories.count) }
                     NavigationLink(value: MePage.profile(.connectors)) { row("连接器", "link", count: store.connectors.filter(\.isActive).count) }
-                    NavigationLink(value: MePage.profile(.approvals)) { row("审批", "checkmark.shield", count: store.pendingApprovals.count) }
+                    NavigationLink(value: MePage.profile(.approvals)) { row("审批记录", "checkmark.shield") }
                     NavigationLink(value: MePage.profile(.settings)) { row("设置", "gearshape") }
                 }
             }
-            .navigationTitle("我的")
+            .navigationTitle("我")
             .navigationDestination(for: MePage.self) { page in
                 switch page {
                 case .mac: MyMacView()
+                case .reports: DiscoverView()
                 case .library: LibraryView()
-                case .rooms: RoomsView()
                 case .feeds: FeedsView()
                 case .profile(let tab): ProfilePage(tab: tab)
                 }
@@ -101,7 +123,7 @@ struct ProfilePage: View {
         switch tab {
         case .about: return "关于你"
         case .tasks: return "任务"
-        case .approvals: return "审批"
+        case .approvals: return "审批记录"
         case .connectors: return "连接器"
         case .settings: return "设置"
         }

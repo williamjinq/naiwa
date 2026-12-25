@@ -90,7 +90,7 @@ struct LibraryView: View {
         }.overlay { if life.data.saved.isEmpty { ContentUnavailableView(
             "还没有收藏",
             systemImage: "bookmark",
-            description: Text("在发现里收藏文章和报告，或在其他 App 里用系统分享菜单选「奶蛙」。")
+            description: Text("在「报告与订阅」里收藏文章和报告，或在其他 App 里用系统分享菜单选「奶蛙」。")
         ) }}
         .navigationTitle("收藏").searchable(text: $q, prompt: "搜索收藏")
         .toolbar { Button { add = true } label: { Image(systemName: "plus") }.accessibilityLabel("添加收藏") }
@@ -225,7 +225,7 @@ struct FeedsView: View {
                             }
                         }
                 }
-            } header: { if !life.data.feeds.isEmpty { Text("已订阅") } } footer: { if !life.data.feeds.isEmpty { Text("新文章会出现在「发现」里，每小时检查一次。") } }
+            } header: { if !life.data.feeds.isEmpty { Text("已订阅") } } footer: { if !life.data.feeds.isEmpty { Text("新文章会出现在「报告与订阅」里，每小时检查一次。") } }
             Section("推荐"){
                 ForEach(sources, id: \.1) { source in
                     let added = life.data.feeds.contains(source.1)
