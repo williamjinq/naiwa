@@ -6,12 +6,21 @@ import type { ChatMessage, WorkerEnv } from '../types';
 import { ACTIVE_STATUSES, TaskStore, type AgentTask, type TaskStep } from './taskStore';
 import type { LoopToolkit } from './loop';
 import { releaseComputer } from '../computer/sessions';
+import { ADD_NOTICE, executeNoticeTool, noticesPromptBlock, NOTICE_TOOLS, RESOLVE_NOTICE } from '../notices/tools';
+import type { Notice, ScanState } from '../notices/store';
+import { SpaceStore, type Space } from '../spaces/store';
+import { buildBrief, executeSpaceTool, isSpaceTool, ROUTER_SPACE_TOOLS, spacesPromptBlock } from '../spaces/tools';
 
 /** Live events the router pushes to the app over its WebSocket. */
 export type RouterEvent =
   | { type: 'task'; task: AgentTask }
   | { type: 'task_step'; taskId: string; step: TaskStep }
-  | { type: 'message'; message: ChatMessage };
+  | { type: 'message'; message: ChatMessage }
+  | { type: 'space'; space: Space }
+  | { type: 'space_deleted'; id: string }
+  | { type: 'notice'; notice: Notice }
+  /** The patrol started, ended, or its settings changed. */
+  | { type: 'notice_scan'; scan: ScanState };
 
 export const MAX_PARALLEL_TASKS = 3;
 
@@ -23,7 +32,7 @@ export function routerStub(env: WorkerEnv, userId: string) {
 export async function startTask(
   env: WorkerEnv,
   userId: string,
-  input: { title: string; brief: string; origin?: 'chat' | 'routine'; parentId?: string; routineId?: string; runId?: string },
+  input: { title: string; brief: string; origin?: 'chat' | 'routine' | 'scan'; parentId?: string; routineId?: string; runId?: string },
 ): Promise<AgentTask> {
   const tasks = new TaskStore(env.DB);
   const task = await tasks.create(userId, input);
@@ -161,7 +170,7 @@ export async function buildRouterToolkit(
   emit: (event: RouterEvent) => void,
 ): Promise<LoopToolkit & { promptBlock: string }> {
   const tasks = new TaskStore(env.DB);
-  const full = await buildToolkit(userId, store, env, { origin: 'chat' });
+  const [full, noticesBlock, spacesBlock] = await Promise.all([buildToolkit(userId, store, env, { origin: 'chat' }), noticesPromptBlock(env, userId), spacesPromptBlock(env, userId)]);
   const direct = full.specs.filter((t) => ROUTER_CONNECTOR_TOOLS.has(t.name));
   const directNames = direct.map((t) => t.name).filter((n) => n !== SUGGEST_TOOL);
   let searches = 0;
@@ -177,7 +186,7 @@ export async function buildRouterToolkit(
   });
 
   return {
-    specs: [...AGENT_TOOLS.filter((t) => t.name !== 'fetch_webpage'), ...direct, ...ROUTER_TASK_TOOLS],
+    specs: [...AGENT_TOOLS.filter((t) => t.name !== 'fetch_webpage'), ...direct, ...ROUTER_TASK_TOOLS, ...ROUTER_SPACE_TOOLS, ...NOTICE_TOOLS],
     promptBlock: `${full.promptBlock}
 
 Which of these you use yourself: ${
@@ -186,7 +195,11 @@ Which of these you use yourself: ${
       direct.some((t) => t.name === SUGGEST_TOOL)
         ? ` Before delegating something that needs an app that isn't connected yet, call ${SUGGEST_TOOL} yourself instead (a task can't show the card).`
         : ''
-    }`,
+    }
+
+${spacesBlock}
+
+${noticesBlock}`,
 
     async execute(name, args): Promise<ToolExecutionResult> {
       const str = (k: string) => String(args[k] ?? '').trim();
@@ -220,6 +233,21 @@ Which of these you use yourself: ${
                   ? `Queued: ${running} tasks are already running; it starts when one finishes. Tell the user in one line.`
                   : 'Running in the background. Tell the user in one short line that you are on it; the result comes back to this chat.',
             },
+          };
+        }
+
+        case 'build_space': {
+          const request = str('request');
+          const space = str('spaceId') ? await new SpaceStore(env.DB).get(userId, str('spaceId')) : null;
+          if (!request || (str('spaceId') && !space)) {
+            return { event: event(name, '空间没开始做', request ? '找不到这个空间' : '没说要什么', { status: 'error', color: 'blush' }), output: { error: request ? 'No space with that id.' : 'request is required' } };
+          }
+          const task = await startTask(env, userId, { title: `${space ? '改空间' : '做空间'}：${space?.title ?? (str('title') || '新空间')}`, brief: buildBrief(request, space) });
+          emit({ type: 'task', task });
+          if (task.status === 'failed') return { event: event(name, '空间没开始做', task.error ?? '', { status: 'error', color: 'blush', taskId: task.id }), output: { error: task.error } };
+          return {
+            event: event(name, space ? '去改空间了' : '去做空间了', space?.title ?? str('title'), { taskId: task.id }),
+            output: { taskId: task.id, status: 'started', note: 'Being built in the background, about a minute or two. Tell the user in one short line; it comes back to this chat.' },
           };
         }
 
@@ -266,7 +294,12 @@ Which of these you use yourself: ${
           return { event: event(name, 'Stopped a task', task.title, { taskId: task.id }), output: { ok: true, status: task.status } };
         }
 
+        case ADD_NOTICE:
+        case RESOLVE_NOTICE:
+          return executeNoticeTool(store, userId, name, args, { from: 'chat' });
+
         default:
+          if (isSpaceTool(name)) return executeSpaceTool(env, userId, name, args, { onChange: (space) => emit({ type: 'space', space }) });
           if (ROUTER_CONNECTOR_TOOLS.has(name)) return full.execute(name, args);
           return executeTool(userId, name, args, store);
       }

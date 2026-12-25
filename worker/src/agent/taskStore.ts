@@ -10,7 +10,7 @@ export interface AgentTask {
   title: string;
   brief: string;
   status: TaskStatus;
-  origin: 'chat' | 'routine';
+  origin: 'chat' | 'routine' | 'scan';
   /** One line of what the worker is doing right now. */
   progressNote: string | null;
   /** status waiting_input: what the worker asked the user. */
@@ -49,7 +49,7 @@ export class TaskStore {
 
   async create(
     userId: string,
-    input: { title: string; brief: string; origin?: 'chat' | 'routine'; parentId?: string; routineId?: string; runId?: string },
+    input: { title: string; brief: string; origin?: 'chat' | 'routine' | 'scan'; parentId?: string; routineId?: string; runId?: string },
   ): Promise<AgentTask> {
     const task: AgentTask = {
       id: shortId('task'),
@@ -82,10 +82,10 @@ export class TaskStore {
     return row ? mapTask(row) : null;
   }
 
-  /** Top-level tasks (sub-tasks show inside their parent). */
+  /** Top-level tasks (sub-tasks show inside their parent; patrols for 留意 aren't shown at all). */
   async list(userId: string, limit = 30): Promise<AgentTask[]> {
     const res = await this.db
-      .prepare(`SELECT tasks.*, cs.status AS computer_status, cs.takeover_reason AS computer_reason FROM tasks LEFT JOIN computer_sessions cs ON cs.task_id = tasks.id WHERE tasks.user_id = ? AND tasks.parent_id IS NULL ORDER BY tasks.created_at DESC LIMIT ?`)
+      .prepare(`SELECT tasks.*, cs.status AS computer_status, cs.takeover_reason AS computer_reason FROM tasks LEFT JOIN computer_sessions cs ON cs.task_id = tasks.id WHERE tasks.user_id = ? AND tasks.parent_id IS NULL AND tasks.origin != 'scan' ORDER BY tasks.created_at DESC LIMIT ?`)
       .bind(userId, limit)
       .all<Record<string, unknown>>();
     return (res.results || []).map(mapTask);
@@ -93,7 +93,7 @@ export class TaskStore {
 
   async listActive(userId: string): Promise<AgentTask[]> {
     const res = await this.db
-      .prepare(`SELECT tasks.*, cs.status AS computer_status, cs.takeover_reason AS computer_reason FROM tasks LEFT JOIN computer_sessions cs ON cs.task_id = tasks.id WHERE tasks.user_id = ? AND tasks.parent_id IS NULL AND tasks.status IN (${ACTIVE_STATUSES.map(() => '?').join(',')}) ORDER BY tasks.created_at ASC`)
+      .prepare(`SELECT tasks.*, cs.status AS computer_status, cs.takeover_reason AS computer_reason FROM tasks LEFT JOIN computer_sessions cs ON cs.task_id = tasks.id WHERE tasks.user_id = ? AND tasks.parent_id IS NULL AND tasks.origin != 'scan' AND tasks.status IN (${ACTIVE_STATUSES.map(() => '?').join(',')}) ORDER BY tasks.created_at ASC`)
       .bind(userId, ...ACTIVE_STATUSES)
       .all<Record<string, unknown>>();
     return (res.results || []).map(mapTask);
@@ -111,7 +111,7 @@ export class TaskStore {
   async listFinishedSince(userId: string, since: string | null, limit = 20): Promise<AgentTask[]> {
     const res = await this.db
       .prepare(
-        "SELECT * FROM tasks WHERE user_id = ? AND parent_id IS NULL AND status IN ('done', 'failed') AND finished_at > ? ORDER BY finished_at ASC LIMIT ?",
+        "SELECT * FROM tasks WHERE user_id = ? AND parent_id IS NULL AND origin != 'scan' AND status IN ('done', 'failed') AND finished_at > ? ORDER BY finished_at ASC LIMIT ?",
       )
       .bind(userId, since ?? '', limit)
       .all<Record<string, unknown>>();
@@ -121,7 +121,7 @@ export class TaskStore {
   /** Top-level tasks holding a worker slot (queued ones wait for one; sub-tasks don't need one). */
   async countRunning(userId: string, exceptId: string): Promise<number> {
     const row = await this.db
-      .prepare("SELECT COUNT(*) AS n FROM tasks WHERE user_id = ? AND id != ? AND parent_id IS NULL AND status IN ('running', 'waiting_approval', 'waiting_input')")
+      .prepare("SELECT COUNT(*) AS n FROM tasks WHERE user_id = ? AND id != ? AND parent_id IS NULL AND origin != 'scan' AND status IN ('running', 'waiting_approval', 'waiting_input')")
       .bind(userId, exceptId)
       .first<{ n: number }>();
     return Number(row?.n ?? 0);

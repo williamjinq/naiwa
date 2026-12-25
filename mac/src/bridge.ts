@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Browser } from './browser.ts';
 import { allowedPath, run, type Policy } from './sandbox.ts';
+import { checkSpace } from './spaceCheck.ts';
 
 /**
  * The agent's hands on this Mac: shell, files and browser over loopback HTTP, for the backend only (it runs in
@@ -56,6 +57,7 @@ export function createBridge(opts: { key: string; policy: Policy; browser: Brows
       return json(res, 200, { ok: true, path: file });
     }
 
+    if (path === 'POST /space/check') return json(res, 200, { ok: true, ...(await checkSpace(String((await body(req)).html ?? ''))) });
     if (req.method === 'POST' && url.pathname.startsWith('/browser/')) {
       const b = await body(req);
       // Failures go back to the model as text, not as HTTP errors.

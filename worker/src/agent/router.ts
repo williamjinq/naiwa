@@ -8,6 +8,7 @@ import { filesForTasks, linkFilesToMessage } from '../computer/sessions';
 import { catchphraseSound, pushChatFailure, pushChatReply, pushPreview, pushToUser } from '../push';
 import type { ChatMessage, ToolEvent, WorkerEnv } from '../types';
 import type { RouterEvent } from './tasks';
+import { spaceCards } from '../spaces/tools';
 import { TaskStore } from './taskStore';
 
 /** What a chat turn answers: a typed message (saved already), or a reaction tap (no user message). */
@@ -406,9 +407,11 @@ export class UserRouter extends DurableObject<WorkerEnv> {
         taskId,
       };
       // What the task (and its sub-tasks) made rides along as attachments.
+      const family = [taskId, ...(await new TaskStore(this.env.DB).listChildren(userId, taskId)).map((t) => t.id)];
+      const spaces = kind === 'done' ? await spaceCards(this.env, userId, family) : [];
       const files =
         kind === 'done'
-          ? (await filesForTasks(this.env, userId, [taskId, ...(await new TaskStore(this.env.DB).listChildren(userId, taskId)).map((t) => t.id)])).slice(0, 8)
+          ? (await filesForTasks(this.env, userId, family)).slice(0, 8)
           : [];
       const attachments: ToolEvent[] = files.map((f) => ({
         id: shortId('tool'),
@@ -419,7 +422,7 @@ export class UserRouter extends DurableObject<WorkerEnv> {
         color: 'mint',
         file: { path: f.path, size: f.size, mime: f.mime },
       }));
-      const message = await store.addMessage(userId, { role: 'assistant', content, toolEvents: [card, ...attachments], createdAt: startedAt });
+      const message = await store.addMessage(userId, { role: 'assistant', content, toolEvents: [card, ...spaces, ...attachments], createdAt: startedAt });
       await this.linkAttachments(userId, message);
       await this.broadcast({ type: 'message', message });
       const { personaName } = await store.getPublicSettings(userId);

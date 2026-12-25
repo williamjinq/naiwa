@@ -81,7 +81,12 @@ export async function buildToolkit(
   store: D1AgentStore,
   env: WorkerEnv,
   /** origin task: the call comes from a background task worker, whose actions wait for approval. */
-  opts: { origin: 'chat' | 'routine' | 'task'; taskId?: string } = { origin: 'chat' },
+  opts: {
+    origin: 'chat' | 'routine' | 'task';
+    taskId?: string;
+    /** Only tools that read the user's own things: no writes, no Mac, and nothing that reaches the web. */
+    readOnly?: boolean;
+  } = { origin: 'chat' },
 ): Promise<AgentToolkit> {
   const cstore = new ConnectorStore(env.DB, env);
   // Connectors must never break chat: before migration 006 is applied (no connectors table) or if
@@ -793,12 +798,18 @@ None yet.
 ${notConnectedRule} iPhone Calendar, Reminders and Apple Health are turned on in Settings → Connectors.`;
 
   return {
-    specs: [...AGENT_TOOLS, ...tools.filter((t) => opts.origin === 'task' || t.key !== MAC_RUN_TOOL).map((t) => t.spec), ...(suggestSpec ? [suggestSpec] : [])],
+    specs: opts.readOnly ? [...AGENT_TOOLS.filter((t) => OWN_READS.has(t.name)), ...tools.filter((t) => !t.write).map((t) => t.spec)] : [...AGENT_TOOLS, ...tools.filter((t) => opts.origin === 'task' || t.key !== MAC_RUN_TOOL).map((t) => t.spec), ...(suggestSpec ? [suggestSpec] : [])],
     promptBlock,
 
     async execute(name, args) {
       if (name === SUGGEST_TOOL && suggestSpec) return suggestConnector(args, suggestable.map((e) => e.kind));
       const tool = byName.get(name);
+      if (opts.readOnly && (tool ? tool.write : !OWN_READS.has(name))) {
+        return {
+          event: { id: shortId('tool'), name, label: '这步不能做', status: 'error', detail: name, color: 'blush' },
+          output: { error: 'This run can only read.' },
+        };
+      }
       if (!tool) return executeTool(userId, name, args, store, { taskId: opts.taskId });
       if (!tool.write || (tool.allowAlways && alwaysAllowed.has(tool.key))) return runTool(tool, args);
 
@@ -847,6 +858,9 @@ ${notConnectedRule} iPhone Calendar, Reminders and Apple Health are turned on in
     },
   };
 }
+
+/** Built-in tools of a read-only run. */
+const OWN_READS = new Set(['search_memory', 'read_chat', 'get_current_time']);
 
 export const MAC_RUN_TOOL = 'mac_run';
 /** Longer commands don't fit an approval card whole, so they can't be approved. */

@@ -1,0 +1,274 @@
+import { spawn } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Page } from 'playwright-core';
+
+/**
+ * Spaces with the real model, end to end: a throwaway Naiwa on this Mac is asked for spaces in chat and from the
+ * app's composer, then each one is opened in Chrome and used like a person would. Costs model calls.
+ *
+ *   pnpm eval:spaces [name…]     model settings come from EVAL_ENV (default ~/.naiwa/.env); pages land in EVAL_OUT
+ */
+type Space = { id: string; title: string; symbol: string; summary: string; data: Record<string, unknown>; rev: number; taskId: string | null };
+type Task = { id: string; title: string; status: string; error?: string; brief: string };
+type Reply = { text: string; tools: string[] };
+interface Ctx {
+  say(text: string): Promise<Reply>;
+  build(prompt: string, spaceId?: string): Promise<Task>;
+  /** Waits for the task and returns the space it made or changed. */
+  finish(task: Task): Promise<Space>;
+  newest(seenBefore: Set<string>): Promise<Task>;
+  spaces(): Promise<Space[]>;
+  tasks(): Promise<Task[]>;
+  open(space: Space, name: string): Promise<Page>;
+  get(id: string): Promise<Space>;
+}
+
+const ok = (cond: unknown, why: string) => {
+  if (!cond) throw new Error(why);
+};
+const has = (space: Space, ...words: string[]) => {
+  const all = JSON.stringify(space.data);
+  for (const w of words) ok(all.includes(w), `data is missing ${w}: ${all.slice(0, 400)}`);
+};
+const settle = (page: Page) => page.waitForTimeout(700);
+
+const CASES: Record<string, (c: Ctx) => Promise<void>> = {
+  // One story: made in chat, ticked on the phone, ticked from chat, then changed without losing anything.
+  async packing(c) {
+    const before = new Set((await c.tasks()).map((t) => t.id));
+    const r = await c.say('下周五去京都四天，两大一小（孩子 3 岁）。帮我做个行李清单，我要边收拾边打勾。一定要有：护照、日元现金、儿童推车、退烧药、充电器');
+    ok(r.tools.includes('build_space'), `expected build_space, got ${r.tools.join(', ') || 'no tools'}`);
+    const made = await c.finish(await c.newest(before));
+    has(made, '护照', '推车', '退烧药', '充电器');
+    const page = await c.open(made, 'packing');
+    ok((await page.locator('body').innerText()).includes('护照'), 'the page does not show 护照');
+    await page.locator('[data-act]:visible').filter({ hasNot: page.locator('[data-act]') }).and(page.locator('input[type=checkbox]')).first().click();
+    await settle(page);
+    const ticked = await c.get(made.id);
+    ok(JSON.stringify(ticked.data) !== JSON.stringify(made.data), 'ticking a box did not change the stored data');
+
+    const chat = await c.say('儿童推车和退烧药我都收好了');
+    ok(chat.tools.includes('edit_space_data'), `expected edit_space_data, got ${chat.tools.join(', ') || 'no tools'}`);
+    const edited = await c.get(made.id);
+    const item = (s: Space, w: string) => find(s.data, (o) => Object.values(o).some((v) => typeof v === 'string' && v.includes(w)));
+    for (const w of ['推车', '退烧药']) ok(Object.values(item(edited, w) ?? {}).includes(true), `${w} is not ticked after telling it in chat: ${JSON.stringify(item(edited, w))}`);
+
+    const seen = new Set((await c.tasks()).map((t) => t.id));
+    const change = await c.say('行李清单每样东西标上谁负责收：证件和钱归爸爸，孩子的东西归妈妈，其他你来分。再加个按人筛选');
+    ok(change.tools.includes('build_space'), `expected build_space for the change, got ${change.tools.join(', ')}`);
+    const changed = await c.finish(await c.newest(seen));
+    ok(changed.id === made.id, 'the change made a second space');
+    for (const w of ['推车', '退烧药']) ok(Object.values(item(changed, w) ?? {}).includes(true), `${w} lost its tick in the change`);
+    const after = await c.open(changed, 'packing-filter');
+    const chip = after.locator('[data-act]:visible').filter({ hasText: /^妈妈/ }).first();
+    ok(await chip.count(), 'no filter for 妈妈');
+    await chip.click();
+    await settle(after);
+    const shown = await after.locator('body').innerText();
+    ok(shown.includes('推车') && !shown.includes('护照'), 'filtering by 妈妈 should show 推车 and hide 护照');
+  },
+
+  async split(c) {
+    const s = await c.finish(await c.build('聚餐 AA：我、小林、阿May、老陈四个人。火锅 480 我付的，KTV 200 小林付的，打车 60 阿May付的，都是四个人平摊。要能继续加账，自动算谁该给谁多少。'));
+    const page = await c.open(s, 'split');
+    const text = await page.locator('body').innerText();
+    ok(/740/.test(text), `total 740 is not shown: ${text.slice(0, 300)}`);
+    // As balances (295, −125, −185) or as transfers (185 + 110 to me, 15 to 小林).
+    ok(/185/.test(text) && ((/295/.test(text) && /125/.test(text)) || (/110/.test(text) && /15\b/.test(text))), `the settlement is wrong: ${text.slice(0, 300)}`);
+    // Add a bill of 40: the total follows, and it is stored.
+    if (!(await page.locator('form:visible').count())) await page.locator('[data-act]:visible').filter({ hasText: /加|记/ }).first().click();
+    await settle(page);
+    const form = page.locator('form:visible').first();
+    for (const input of await form.locator('input:visible').all()) {
+      const type = (await input.getAttribute('type')) ?? 'text';
+      const numeric = type === 'number' || /numeric|decimal/.test((await input.getAttribute('inputmode')) ?? '');
+      if (numeric) await input.fill('40');
+      else if (type === 'text') await input.fill('奶茶');
+    }
+    await form.locator('button:not([type=button]):visible').last().click();
+    await settle(page);
+    ok(/780/.test(await page.locator('body').innerText()), 'after adding 40 the total is not 780');
+    has(await c.get(s.id), '奶茶');
+  },
+
+  async workout(c) {
+    const s = await c.finish(await c.build('健身打卡：每周目标练 4 次，记每次练了什么和多久，看这周还差几次、连续几周达标'));
+    const page = await c.open(s, 'workout');
+    ok(/4/.test(await page.locator('body').innerText()), 'the goal of 4 is not shown');
+    const button = page.locator('form:visible button:not([type=button]), button[data-act]:visible').filter({ hasText: /打卡|记|加|完成/ }).first();
+    for (const input of await page.locator('form:visible input:visible').all()) {
+      const t = (await input.getAttribute('type')) ?? 'text';
+      if (t === 'number') await input.fill('45');
+      else if (t === 'text') await input.fill('深蹲');
+    }
+    await button.click();
+    await settle(page);
+    const form = page.locator('form:visible').first();
+    if (JSON.stringify((await c.get(s.id)).data) === JSON.stringify(s.data) && (await form.count())) {
+      for (const input of await form.locator('input:visible').all()) if (((await input.getAttribute('type')) ?? 'text') !== 'date') await input.fill('45').catch(() => {});
+      await form.locator('button:not([type=button]):visible').last().click();
+      await settle(page);
+    }
+    ok(JSON.stringify((await c.get(s.id)).data) !== JSON.stringify(s.data), 'logging a workout did not change the stored data');
+  },
+
+  async research(c) {
+    const s = await c.finish(await c.build('旧金山周末带 3 岁孩子去哪玩，挑 5 个地方，每个写清楚地址、大概要多久、下雨能不能去，去过的能打勾'));
+    const page = await c.open(s, 'research');
+    const text = await page.locator('body').innerText();
+    ok(/\d+[^\n]{0,30}(St|Ave|Dr|Blvd|Pier|Street|Avenue|Way|Rd|Plaza|Embarcadero|街|路)/i.test(text), `no real address: ${text.slice(0, 400)}`);
+  },
+
+  // Things that are not a space.
+  async restraint(c) {
+    const before = (await c.spaces()).length;
+    const tasks = (await c.tasks()).filter((t) => t.brief.startsWith('[build_space')).length;
+    for (const q of ['Costco 加油要会员卡吗', '给我一句话总结一下番茄工作法', '好的，收到']) {
+      const r = await c.say(q);
+      ok(!r.tools.includes('build_space'), `made a space for: ${q}`);
+    }
+    ok((await c.spaces()).length === before || (await c.tasks()).filter((t) => t.brief.startsWith('[build_space')).length >= tasks, 'made a space nobody asked for');
+  },
+};
+
+function find(v: unknown, test: (o: Record<string, unknown>) => boolean): Record<string, unknown> | null {
+  if (!v || typeof v !== 'object') return null;
+  const kids = Object.values(v);
+  if (!Array.isArray(v) && test(v as Record<string, unknown>)) return v as Record<string, unknown>;
+  for (const k of kids) {
+    const hit = find(k, test);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// The throwaway host ------------------------------------------------------------------------------------------
+
+const root = mkdtempSync(join(homedir(), '.naiwa-eval-'));
+const home = join(root, 'home');
+process.env.NAIWA_HOME = home;
+const port = await freePort();
+const base = `http://127.0.0.1:${port}`;
+const out = process.env.EVAL_OUT;
+if (out) mkdirSync(out, { recursive: true });
+mkdirSync(home, { recursive: true });
+writeFileSync(join(home, 'config.json'), JSON.stringify({ port, workspace: join(root, 'work'), headless: true }));
+copyFileSync(process.env.EVAL_ENV ?? join(homedir(), '.naiwa/.env'), join(home, '.env'));
+
+let log = '';
+const host = spawn(process.execPath, [fileURLToPath(new URL('../src/cli.ts', import.meta.url)), 'start'], { env: { ...process.env, NAIWA_HOME: home } });
+for (const s of [host.stdout!, host.stderr!]) s.on('data', (b) => (log += b));
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+let failed = 0;
+try {
+  await until('the host', 40_000, async () => (await fetch(`http://127.0.0.1:${port + 1}/health`)).ok);
+  const { createCode } = await import('../src/pairing.ts');
+  const { token } = (await (await fetch(`${base}/api/pair`, { method: 'POST', body: JSON.stringify({ code: createCode(), device: 'eval' }) })).json()) as { token: string };
+  const api = async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
+    const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(90_000) });
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${(await r.text()).slice(0, 300)}`);
+    return (await r.json()) as T;
+  };
+  const c: Ctx = {
+    async say(text) {
+      const { assistant } = await chat(api, text);
+      return assistant;
+    },
+    async build(prompt, spaceId) {
+      return (await api<{ task: Task }>('/api/spaces/build', 'POST', { prompt, spaceId })).task;
+    },
+    async finish(task) {
+      const began = Date.now();
+      const done = await until(`「${task.title}」`, 420_000, async () => (await api<{ tasks: Task[] }>('/api/tasks')).tasks.find((t) => t.id === task.id && /done|failed|cancelled/.test(t.status)));
+      ok(done.status === 'done', `the task ended ${done.status}: ${done.error}`);
+      const steps = (await api<{ steps: Array<{ name: string; status: string; detail: string }> }>(`/api/tasks/${task.id}`)).steps;
+      const tries = steps.filter((s) => s.name === 'create_space' || s.name === 'update_space');
+      console.log(`    ${done.title}: ${Math.round((Date.now() - began) / 1000)}s, ${tries.length} tries${tries.filter((s) => s.status === 'error').map((s) => `\n      fixed: ${s.detail.slice(0, 160)}`).join('')}`);
+      const space = (await c.spaces()).find((s) => s.taskId === task.id);
+      if (!space) throw new Error(`the task made no space; steps: ${steps.map((s) => `${s.name}:${s.status}`).join(' ')}`);
+      return space;
+    },
+    newest: (seen) => until('the task to start', 10_000, async () => (await c.tasks()).find((t) => !seen.has(t.id) && t.brief.startsWith('[build_space'))),
+    spaces: async () => (await api<{ spaces: Space[] }>('/api/spaces')).spaces,
+    tasks: async () => (await api<{ tasks: Task[] }>('/api/tasks')).tasks,
+    get: async (id) => (await api<{ space: Space }>(`/api/spaces/${id}`)).space,
+    async open(space, name) {
+      const { page: html } = await api<{ page: string }>(`/api/spaces/${space.id}`);
+      const page = await browser.newPage({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 2 });
+      // Stands in for the app: edits go to the server.
+      let chain: Promise<unknown> = Promise.resolve();
+      await page.exposeFunction('__post', (m: { type: string; ops?: unknown[]; text?: string }) => {
+        if (m.type === 'ops') chain = chain.then(() => api(`/api/spaces/${space.id}`, 'PATCH', { ops: m.ops })).catch((e) => console.log(`    edit refused: ${e}`));
+      });
+      await page.addInitScript('window.webkit = { messageHandlers: { naiwa: { postMessage: (m) => window.__post(JSON.parse(JSON.stringify(m))) } } }');
+      await page.route('**/*', (r) => (r.request().url() === 'http://space.invalid/' ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }) : r.abort()));
+      await page.goto('http://space.invalid/');
+      page.setDefaultTimeout(4000);
+      if (out) {
+        await page.screenshot({ path: join(out, `${name}.png`) });
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.screenshot({ path: join(out, `${name}-dark.png`) });
+        await page.emulateMedia({ colorScheme: 'light' });
+        writeFileSync(join(out, `${name}.html`), html);
+      }
+      return page;
+    },
+  };
+
+  const want = process.argv.slice(2);
+  const run = async (name: string) => {
+    const began = Date.now();
+    try {
+      await CASES[name](c);
+      console.log(`PASS ${name} (${Math.round((Date.now() - began) / 1000)}s)`);
+    } catch (err) {
+      failed++;
+      console.log(`FAIL ${name} (${Math.round((Date.now() - began) / 1000)}s): ${err instanceof Error ? err.message.slice(0, 700) : err}`);
+    }
+  };
+  const names = Object.keys(CASES).filter((n) => !want.length || want.includes(n));
+  // Composer builds run side by side; the ones that chat take turns, since a new message interrupts the last.
+  const chats = names.filter((n) => ['packing', 'restraint'].includes(n));
+  await Promise.all([...names.filter((n) => !chats.includes(n)).map(run), (async () => { for (const n of chats) await run(n); })()]);
+  if (failed) console.log(log.split('\n').filter((l) => /error|failed/i.test(l)).slice(-12).join('\n'));
+} finally {
+  await browser.close();
+  const gone = new Promise((r) => host.on('exit', r));
+  host.kill('SIGTERM');
+  await Promise.race([gone, new Promise((r) => setTimeout(r, 8000))]);
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+}
+process.exit(failed ? 1 : 0);
+
+async function chat(api: <T>(path: string, method?: string, body?: unknown) => Promise<T>, message: string): Promise<{ assistant: Reply }> {
+  type Msg = { content: string; toolEvents: Array<{ name: string }> };
+  const r = await api<{ message?: Msg; assistantMessage?: Msg; reply?: Msg }>('/api/chat', 'POST', { message });
+  const m = r.message ?? r.assistantMessage ?? r.reply;
+  console.log(`    「${message.slice(0, 24)}」→ ${(m?.content ?? '(no words)').replace(/\s+/g, ' ').slice(0, 120)} [${(m?.toolEvents ?? []).map((e) => e.name).join(', ')}]`);
+  return { assistant: { text: m?.content ?? '', tools: (m?.toolEvents ?? []).map((e) => e.name) } };
+}
+
+async function until<T>(what: string, ms: number, probe: () => Promise<T | null | undefined | false>): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (host.exitCode !== null) throw new Error(`the host quit\n${log.slice(-2000)}`);
+    const v = await probe().catch(() => null);
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+async function freePort(): Promise<number> {
+  for (;;) {
+    const first = 41_000 + Math.floor(Math.random() * 8000);
+    const free = await Promise.all([0, 1, 2].map((i) => new Promise<boolean>((r) => {
+      const s = createServer().once('error', () => r(false)).listen(first + i, '0.0.0.0', () => s.close(() => r(true)));
+    })));
+    if (free.every(Boolean)) return first;
+  }
+}

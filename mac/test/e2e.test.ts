@@ -34,6 +34,11 @@ const seen: string[] = [];
 /** Plays both roles: the chat router delegates; the task worker walks through its tools, one per round. */
 function script(messages: Msg[], tools: string[]): { text?: string; tool?: [string, object] } {
   const results = messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+  // The patrol: read-only tools plus its card.
+  if (tools.includes('add_notice') && !tools.includes('computer_run') && !tools.includes('delegate_task')) {
+    assert.ok(!tools.some((t) => /create|update_space|edit_space|web_search|mac_run/.test(t)), `the patrol got ${tools.join()}`);
+    return results.length ? { text: '看完了。' } : { tool: ['add_notice', { key: 'rent', title: '房租明天到期', body: '还没交。', weight: 'urgent', topic: '房租', source: '清单' }] };
+  }
   if (!tools.includes('computer_run')) {
     const last = JSON.stringify(messages.at(-1)?.content ?? '');
     if (messages.at(-1)?.role === 'user' && last.includes('MAKE')) return { tool: ['delegate_task', { title: '测试任务', brief: 'Do the steps.' }] };
@@ -210,4 +215,49 @@ test('a routine runs once its time comes', { timeout: 40_000 }, async () => {
     const { tasks } = (await (await api('/api/tasks')).json()) as { tasks: Array<{ routineId?: string }> };
     return tasks.some((t) => t.routineId === id);
   });
+});
+
+test('a space: made once per request, edited by ops, checked before it is saved', { timeout: 60_000 }, async () => {
+  type Space = { id: string; rev: number; summary: string; data: { items: Array<{ id: string; title: string; done: boolean }> } };
+  const make = () => api('/api/spaces', { method: 'POST', body: JSON.stringify({ title: '行李', clientId: 'room-1', data: { items: [{ id: 'a', title: '护照' }, { id: 'b', title: '</script>牙刷' }] } }) });
+  const [first, again] = [(await (await make()).json()) as { space: Space; page: string }, (await (await make()).json()) as { space: Space }];
+  assert.equal(first.space.id, again.space.id);
+  assert.match(first.page, /^<!--ui:[\w-]+-->/);
+  assert.doesNotMatch(first.page, /<\/script>牙刷/);
+  const edit = (ops: object[]) => api(`/api/spaces/${first.space.id}`, { method: 'PATCH', body: JSON.stringify({ ops }) });
+  // Two phones at once: both edits stay.
+  const both = await Promise.all([edit([{ op: 'set', path: ['items', { id: 'a' }, 'done'], value: true }]), edit([{ op: 'insert', path: ['items'], value: { id: 'c', title: '伞', done: false } }])]);
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  assert.equal((await edit([{ op: 'set', path: ['__proto__', 'x'], value: 1 }])).status, 400);
+  const { space } = (await (await api(`/api/spaces/${first.space.id}`)).json()) as { space: Space };
+  assert.deepEqual(space.data.items.map((i) => [i.id, i.done]), [['a', true], ['b', false], ['c', false]]);
+
+  const { hostKey } = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')) as { hostKey: string };
+  const check = async (html: string) => (await (await fetch(`http://127.0.0.1:${PORT + 2}/space/check`, { method: 'POST', headers: { 'X-Naiwa-Key': hostKey }, body: JSON.stringify({ html }) })).json()) as { problems: string[]; summary: string };
+  const [good, bad] = await Promise.all([check(first.page), check(first.page.replace('d.items = d.items.filter((i) => String(i.id)', 'nope(); d.items = d.items.filter((i) => String(i.id)'))]);
+  assert.deepEqual(good.problems, []);
+  assert.equal(good.summary, '0/2 已完成');
+  assert.match(bad.problems.join(), /nope/);
+
+  assert.equal((await api(`/api/spaces/${space.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await api(`/api/spaces/${space.id}`)).status, 404);
+});
+
+test('the patrol runs in the background, unseen, and leaves its card', { timeout: 60_000 }, async () => {
+  type Board = { notices: Array<{ id: string; title: string; status: string }>; handled: Array<{ id: string }>; scan: { running: boolean; lastAt: string | null; error: string | null } };
+  const board = async () => (await (await api('/api/notices')).json()) as Board;
+  await board();
+  await api('/api/spaces', { method: 'POST', body: JSON.stringify({ title: '清单', data: { items: [{ id: 'a', title: '交房租' }] } }) });
+  assert.equal((await api('/api/notices/scan', { method: 'POST' })).status, 202);
+  const done = await until('the patrol', 40_000, async () => {
+    const b = await board();
+    return !b.scan.running && b.notices.some((n) => n.title === '房租明天到期') && b;
+  });
+  assert.equal(done.scan.error, null);
+  assert.ok(done.scan.lastAt);
+  assert.ok(!((await (await api('/api/tasks')).json()) as { tasks: Array<{ title: string }> }).tasks.some((t) => t.title.includes('巡查')));
+  const card = done.notices.find((n) => n.title === '房租明天到期')!;
+  assert.equal((await api(`/api/notices/${card.id}`, { method: 'POST', body: '{"outcome":"done"}' })).status, 200);
+  const after = await board();
+  assert.ok(!after.notices.some((n) => n.id === card.id) && after.handled.some((n) => n.id === card.id));
 });

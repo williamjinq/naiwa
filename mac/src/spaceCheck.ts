@@ -1,0 +1,157 @@
+import { chromium, type Browser, type Page } from 'playwright-core';
+
+/**
+ * A test run of a space (a page the agent wrote) before it is saved: in a throwaway headless Chrome with no network,
+ * open it, press every button, fill in every form, and see whether it still works. Nothing it does here is kept.
+ */
+export interface SpaceCheck {
+  /** Reasons not to save it. */
+  problems: string[];
+  /** Worth fixing, but it works. */
+  warnings: string[];
+  /** The tile line it set, before anything was pressed. */
+  summary: string;
+  /** What it shows at the start, for the agent to compare with what it meant. */
+  text: string;
+}
+
+type Post = { type: string; text?: string; message?: string; ops?: unknown[] };
+
+const ORIGIN = 'http://space.invalid/';
+const MAX_PRESSES = 24;
+const BUDGET_MS = 20_000;
+
+export async function checkSpace(html: string): Promise<SpaceCheck> {
+  let browser: Browser | null = null;
+  try {
+    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--no-first-run', '--no-default-browser-check'] });
+    const context = await browser.newContext({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true, locale: 'zh-CN', serviceWorkers: 'block' });
+    // The page itself comes from here; everything else it asks for goes nowhere.
+    await context.route('**/*', (r) => (r.request().url() === ORIGIN ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }) : r.abort()));
+    const page = await context.newPage();
+    try {
+      return await inspect(page);
+    } catch (err) {
+      if (err === FROZE) return { problems: ['The page froze (an endless loop or a very slow draw).'], warnings: [], summary: '', text: '' };
+      throw err;
+    }
+  } finally {
+    await browser?.close().catch(() => {});
+  }
+}
+
+const FROZE = new Error('froze');
+const rethrowFroze = (err: unknown) => {
+  if (err === FROZE) throw err;
+};
+
+/** A page stuck in a loop never answers. */
+function ask<T>(page: Page, script: string): Promise<T> {
+  let timer: NodeJS.Timeout;
+  return Promise.race([page.evaluate(script) as Promise<T>, new Promise<never>((_, no) => (timer = setTimeout(() => no(FROZE), 4000)))]).finally(() => clearTimeout(timer));
+}
+
+async function inspect(page: Page): Promise<SpaceCheck> {
+  const posts: Post[] = [];
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  let doing = 'opening the page';
+  await page.exposeFunction('__post', (m: Post) => {
+    posts.push(m);
+    if (m.type === 'error') problems.push(`While ${doing}: ${String(m.message).split('\n').slice(0, 2).join(' ').trim()}`);
+  });
+  await page.addInitScript('window.webkit = { messageHandlers: { naiwa: { postMessage: (m) => window.__post(JSON.parse(JSON.stringify(m))) } } }');
+  page.on('dialog', (d) => void (d.type() === 'prompt' ? d.accept('测试') : d.accept()).catch(() => {}));
+  page.on('pageerror', (e) => problems.push(`While ${doing}: ${e.message}`));
+
+  await page.goto(ORIGIN, { waitUntil: 'load', timeout: 6000 }).catch(() => {
+    throw FROZE;
+  });
+  await page.waitForTimeout(150);
+  const text = await visible(page);
+  const summary = posts.filter((p) => p.type === 'summary').at(-1)?.text ?? '';
+  if (text.length < 2) problems.push('The page is blank at the start.');
+  const junk = text.match(/undefined|NaN|\[object Object\]|Invalid Date/);
+  if (junk) problems.push(`The page shows "${junk[0]}" at the start: …${text.slice(Math.max(0, text.indexOf(junk[0]) - 40), text.indexOf(junk[0]) + 40)}…`);
+  const wide = await ask<number>(page, 'document.documentElement.scrollWidth - innerWidth');
+  if (wide > 2) warnings.push(`Content is ${wide}px wider than the phone screen, so it scrolls sideways.`);
+  if (!summary) warnings.push('It never called naiwa.summary(text), so its tile has no live line.');
+
+  if (!problems.length) {
+    const end = Date.now() + BUDGET_MS;
+    // Forms first (while there is data to work on), then everything that can be pressed. Deleting comes last.
+    const forms = await page.locator('form[data-act]').count();
+    for (let i = 0; i < forms && !problems.length; i++) {
+      const form = page.locator('form[data-act]').nth(i);
+      if (!(await form.isVisible().catch(() => false))) continue;
+      doing = `submitting the form data-act="${await form.getAttribute('data-act')}"`;
+      await ask(page, `((form) => { if (!form) return; (${FILL})(form); form.requestSubmit(); })([...document.querySelectorAll('form[data-act]')][${i}])`).catch(rethrowFroze);
+      await page.waitForTimeout(180);
+      await junkCheck(page, doing, problems);
+    }
+    const seen = new Set<string>();
+    for (let n = 0; n < MAX_PRESSES && Date.now() < end && !problems.length; n++) {
+      const next = await ask<{ key: string; label: string } | null>(page, `(${NEXT})(${JSON.stringify([...seen])})`);
+      if (!next) break;
+      seen.add(next.key);
+      doing = `pressing "${next.label}"`;
+      await ask(page, `(${PRESS})()`).catch(rethrowFroze);
+      await page.waitForTimeout(160);
+      await junkCheck(page, doing, problems);
+    }
+    // The agent edits the data from chat: the page has to redraw from what it is handed.
+    doing = 'redrawing with the data it started with (naiwa.render must draw everything from naiwa.data)';
+    await ask(page, 'document.activeElement && document.activeElement.blur(); window.__naiwa.receive(JSON.parse(document.getElementById("naiwa-data").textContent), 0)').catch((e: Error) => {
+      rethrowFroze(e);
+      problems.push(`While ${doing}: ${e.message}`);
+    });
+    await page.waitForTimeout(120);
+    if (seen.size + forms > 0 && !posts.some((p) => p.type === 'ops')) {
+      warnings.push('Pressing every control never saved anything. If it is meant to remember what the user does, change naiwa.data and call naiwa.save().');
+    }
+  }
+  return { problems: [...new Set(problems)].slice(0, 5), warnings, summary, text: text.slice(0, 700) };
+}
+
+const visible = async (page: Page) => (await ask<string>(page, 'document.body.innerText')).replace(/\s+/g, ' ').trim();
+
+async function junkCheck(page: Page, doing: string, problems: string[]): Promise<void> {
+  const text = await visible(page);
+  const junk = text.match(/undefined|NaN|\[object Object\]|Invalid Date/);
+  if (junk) problems.push(`After ${doing} the page shows "${junk[0]}": …${text.slice(Math.max(0, text.indexOf(junk[0]) - 40), text.indexOf(junk[0]) + 40)}…`);
+}
+
+const FILL = `(form) => {
+  for (const el of form.querySelectorAll('input,select,textarea')) {
+    if (el.disabled || el.readOnly) continue;
+    if (el.tagName === 'SELECT') { if (!el.value && el.options.length) el.selectedIndex = el.options.length - 1; }
+    else if (el.type === 'checkbox' || el.type === 'radio') el.checked = true;
+    else if (el.type === 'date') el.value = el.value || '2027-01-02';
+    else if (el.type === 'time') el.value = el.value || '09:30';
+    else if (el.type === 'number' || el.type === 'range' || /numeric|decimal/.test(el.inputMode)) el.value = el.value || '12';
+    else if (!/^(button|submit|hidden|color|month|week|datetime-local)$/.test(el.type)) el.value = el.value || '测试一下';
+  }
+}`;
+
+/** The next control not pressed yet: one per action and label, so a long list isn't pressed row by row. */
+const NEXT = `(seen) => {
+  const all = [...document.querySelectorAll('[data-act],button')].filter((el) => el.tagName !== 'FORM' && !el.disabled && el.getClientRects().length && !(el.tagName === 'BUTTON' && !el.dataset.act && el.closest('form[data-act]')));
+  const items = all.map((el) => { const label = (el.getAttribute('aria-label') || el.innerText || el.placeholder || el.type || el.tagName).trim().slice(0, 30); const act = el.dataset.act || ''; return { el, key: el.tagName + '|' + act + '|' + (act ? JSON.stringify({ ...el.dataset, id: undefined, nbNext: undefined }) : label), label: label || act, last: /del|remove|clear|reset|删|清/i.test(act + label) }; });
+  const next = items.filter((x) => !seen.includes(x.key)).sort((a, b) => a.last - b.last)[0];
+  for (const el of document.querySelectorAll('[data-nb-next]')) el.removeAttribute('data-nb-next');
+  if (!next) return null;
+  next.el.setAttribute('data-nb-next', next.key);
+  return { key: next.key, label: next.label };
+}`;
+
+const PRESS = `() => {
+  const el = document.querySelector('[data-nb-next]');
+  if (!el) return;
+  if (el.type === 'checkbox' || el.type === 'radio' || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return el.click();
+  if (el.tagName === 'SELECT') el.selectedIndex = el.options.length - 1;
+  else if (el.type === 'number' || el.type === 'range' || /numeric|decimal/.test(el.inputMode)) el.value = '12';
+  else if (el.type === 'date') el.value = '2027-01-02';
+  else if (el.type === 'time') el.value = '09:30';
+  else el.value = '测试一下';
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}`;

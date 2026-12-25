@@ -15,6 +15,7 @@
     "eval:repeat": "sh harness/eval.sh --repeat 3",
     "view": "promptfoo view --yes --env-file .env",
     "case": "node --env-file=.env --import tsx harness/cli.ts",
+    "eval:patrol": "node --env-file=.env --import tsx harness/patrol.ts",
     "typecheck": "tsc --noEmit",
     "push": "node --env-file=.env --import tsx harness/push.ts"
   }

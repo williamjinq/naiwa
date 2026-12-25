@@ -124,6 +124,16 @@ export interface ToolEvent {
   file?: FileRef;
   /** suggest_connector: the connector kind the app offers to connect (shown as a connect card). */
   connector?: string;
+  /** The space this event made or changed; the app shows it as a card that opens it. */
+  space?: SpaceRef;
+}
+
+/** A space, as attached to a message. */
+export interface SpaceRef {
+  id: string;
+  title: string;
+  symbol: string;
+  color: StickerColor;
 }
 
 /** A file in the user's workspace, as attached to a message. */

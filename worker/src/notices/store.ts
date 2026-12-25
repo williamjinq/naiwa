@@ -1,0 +1,210 @@
+import { shortId } from '../auth';
+
+
+export type NoticeStatus = 'open' | 'done' | 'dismissed' | 'muted';
+
+export interface NoticeAction {
+  label: string;
+  /** chat: puts value in the composer; url: opens it; space / task: opens that id. */
+  kind: 'chat' | 'url' | 'space' | 'task';
+  value: string;
+}
+
+/** Something that needs the user's attention. */
+export interface Notice {
+  id: string;
+  title: string;
+  body: string;
+  weight: 'urgent' | 'fyi';
+  topic: string;
+  source: string;
+  action: NoticeAction | null;
+  dueAt: string | null;
+  taskId: string | null;
+  status: NoticeStatus;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** The patrol: a quiet background look through calendar, mail, reminders and spaces for things worth a card. */
+export interface ScanState {
+  every: 'off' | 'daily' | '4h';
+  running: boolean;
+  lastAt: string | null;
+  /** Why the last one failed, in a line for the user; null when it worked. */
+  error: string | null;
+}
+
+export const NOTICE_STATUSES: NoticeStatus[] = ['open', 'done', 'dismissed', 'muted'];
+const ACTION_KINDS: NoticeAction['kind'][] = ['chat', 'url', 'space', 'task'];
+
+export interface NoticeInput {
+  /** Which real-world thing this is about; the same thing always gets the same key. */
+  key: string;
+  title: string;
+  body?: string;
+  weight?: Notice['weight'];
+  topic?: string;
+  source?: string;
+  action?: NoticeAction | null;
+  dueAt?: string | null;
+  taskId?: string | null;
+}
+
+export interface NoticeWithKey extends Notice {
+  key: string;
+}
+
+export class NoticeStore {
+  constructor(private db: D1Database) {}
+
+  async listOpen(userId: string): Promise<NoticeWithKey[]> {
+    const res = await this.db
+      .prepare(
+        `SELECT * FROM notices WHERE user_id = ? AND status = 'open'
+         ORDER BY weight = 'urgent' DESC, due_at IS NULL, due_at ASC, created_at DESC LIMIT 100`,
+      )
+      .bind(userId)
+      .all<Record<string, unknown>>();
+    return (res.results || []).map(mapNotice);
+  }
+
+  async listHandled(userId: string, opts: { limit: number; since?: string }): Promise<NoticeWithKey[]> {
+    const res = await this.db
+      .prepare("SELECT * FROM notices WHERE user_id = ? AND status != 'open' AND decided_at >= ? ORDER BY decided_at DESC LIMIT ?")
+      .bind(userId, opts.since ?? '', opts.limit)
+      .all<Record<string, unknown>>();
+    return (res.results || []).map(mapNotice);
+  }
+
+  /** Topics the user asked not to hear about (undoing the mute on the card brings one back). */
+  async mutedTopics(userId: string): Promise<string[]> {
+    const res = await this.db
+      .prepare("SELECT DISTINCT topic FROM notices WHERE user_id = ? AND status = 'muted' AND topic != ''")
+      .bind(userId)
+      .all<{ topic: string }>();
+    return (res.results || []).map((r) => r.topic);
+  }
+
+  /** The user asked for this topic after all: its muted cards become plain dismissed ones. */
+  async unmuteTopic(userId: string, topic: string): Promise<void> {
+    await this.db.prepare("UPDATE notices SET status = 'dismissed' WHERE user_id = ? AND status = 'muted' AND topic = ?").bind(userId, topic).run();
+  }
+
+  async get(userId: string, id: string): Promise<NoticeWithKey | null> {
+    const row = await this.db.prepare('SELECT * FROM notices WHERE user_id = ? AND id = ?').bind(userId, id).first<Record<string, unknown>>();
+    return row ? mapNotice(row) : null;
+  }
+
+  async countByTask(userId: string, taskId: string): Promise<number> {
+    const row = await this.db.prepare('SELECT COUNT(*) AS n FROM notices WHERE user_id = ? AND task_id = ?').bind(userId, taskId).first<{ n: number }>();
+    return Number(row?.n ?? 0);
+  }
+
+  /** An open card with the same key (or the very same title) is refreshed; one the user already handled stays handled. */
+  async upsert(userId: string, input: NoticeInput): Promise<{ notice: NoticeWithKey; outcome: 'created' | 'updated' | 'handled' }> {
+    const row = await this.db
+      .prepare(
+        `SELECT * FROM notices WHERE user_id = ?1 AND (dedupe_key = ?2 OR (title = ?3 AND created_at > ?4))
+         ORDER BY dedupe_key = ?2 DESC, created_at DESC LIMIT 1`,
+      )
+      .bind(userId, input.key, input.title, new Date(Date.now() - 14 * 86_400_000).toISOString())
+      .first<Record<string, unknown>>();
+    const now = new Date().toISOString();
+    const action = input.action ? JSON.stringify(input.action) : null;
+    if (!row) {
+      const id = shortId('ntc');
+      const res = await this.db
+        .prepare(
+          `INSERT INTO notices (id, user_id, dedupe_key, title, body, weight, topic, source, action, due_at, task_id, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?) ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
+        )
+        .bind(id, userId, input.key, input.title, input.body ?? '', input.weight ?? 'fyi', input.topic ?? '', input.source ?? '', action, input.dueAt ?? null, input.taskId ?? null, now)
+        .run();
+      // Two calls at once for the same thing: the other one won, so this one refreshes it.
+      if (!res.meta?.changes) return this.upsert(userId, input);
+      return { notice: (await this.get(userId, id))!, outcome: 'created' };
+    }
+    const existing = mapNotice(row);
+    if (existing.status !== 'open') return { notice: existing, outcome: 'handled' };
+    await this.db
+      .prepare("UPDATE notices SET title = ?, body = ?, weight = ?, topic = ?, source = ?, action = ?, due_at = ? WHERE id = ? AND status = 'open'")
+      .bind(input.title, input.body ?? '', input.weight ?? 'fyi', input.topic || existing.topic, input.source || existing.source, action, input.dueAt ?? null, existing.id)
+      .run();
+    return { notice: (await this.get(userId, existing.id)) ?? existing, outcome: 'updated' };
+  }
+
+  async setStatus(userId: string, id: string, status: NoticeStatus): Promise<NoticeWithKey | null> {
+    await this.db
+      .prepare('UPDATE notices SET status = ?, decided_at = ? WHERE user_id = ? AND id = ?')
+      .bind(status, status === 'open' ? null : new Date().toISOString(), userId, id)
+      .run();
+    return this.get(userId, id);
+  }
+
+  /** Open cards a routine's earlier runs left behind: a newer run replaces them. */
+  async openFromRoutine(userId: string, routineId: string, exceptTaskId: string): Promise<NoticeWithKey[]> {
+    const res = await this.db
+      .prepare(
+        `SELECT notices.* FROM notices JOIN tasks ON tasks.id = notices.task_id
+         WHERE notices.user_id = ? AND notices.status = 'open' AND tasks.routine_id = ? AND tasks.id != ?
+           AND (notices.dedupe_key = 'task:' || tasks.id OR notices.dedupe_key = 'run:' || tasks.id)`,
+      )
+      .bind(userId, routineId, exceptTaskId)
+      .all<Record<string, unknown>>();
+    return (res.results || []).map(mapNotice);
+  }
+}
+
+/** What the app gets: everything but the key. */
+export function publicNotice({ key: _key, ...notice }: NoticeWithKey): Notice {
+  return notice;
+}
+
+function mapNotice(r: Record<string, unknown>): NoticeWithKey {
+  const s = (v: unknown) => (v == null ? null : String(v));
+  let action: NoticeAction | null = null;
+  try {
+    action = r.action ? (JSON.parse(String(r.action)) as NoticeAction) : null;
+  } catch {}
+  return {
+    id: String(r.id),
+    key: String(r.dedupe_key),
+    title: String(r.title),
+    body: String(r.body ?? ''),
+    weight: r.weight === 'urgent' ? 'urgent' : 'fyi',
+    topic: String(r.topic ?? ''),
+    source: String(r.source ?? ''),
+    action,
+    dueAt: s(r.due_at),
+    taskId: s(r.task_id),
+    status: String(r.status) as NoticeStatus,
+    createdAt: String(r.created_at),
+    decidedAt: s(r.decided_at),
+  };
+}
+
+/** Checks a card's button: a real target, or an error the model can act on. */
+export async function checkAction(db: D1Database, userId: string, raw: unknown, taskId: string | null): Promise<NoticeAction | null> {
+  if (raw === undefined || raw === null) return null;
+  const a = raw as Record<string, unknown>;
+  const kind = String(a.kind ?? '') as NoticeAction['kind'];
+  if (!ACTION_KINDS.includes(kind)) throw new Error(`action.kind must be one of ${ACTION_KINDS.join(', ')}`);
+  let value = String(a.value ?? '').trim();
+  const label = String(a.label ?? '').trim().slice(0, 12);
+  if (kind === 'task' && !value && taskId) value = taskId;
+  if (!value) throw new Error('action.value is empty');
+  if (kind === 'url') {
+    let url: URL | null = null;
+    try {
+      url = new URL(value);
+    } catch {}
+    if (!url || !/^https?:$/.test(url.protocol)) throw new Error('A url action needs a full http(s) link.');
+  }
+  if (kind === 'space' || kind === 'task') {
+    const row = await db.prepare(`SELECT id FROM ${kind === 'space' ? 'spaces' : 'tasks'} WHERE user_id = ? AND id = ?`).bind(userId, value).first();
+    if (!row) throw new Error(`There is no ${kind} with id ${value}.`);
+  }
+  const fallback = { chat: '问奶蛙', url: '打开链接', space: '打开空间', task: '看看' }[kind];
+  return { label: label || fallback, kind, value: value.slice(0, 2000) };
+}

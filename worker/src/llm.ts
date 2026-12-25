@@ -55,9 +55,9 @@ export interface ResolvedBrain {
   thinkingDisabled?: boolean;
 }
 
-/** Gemini 4 Neon accepts low | medium | high | xhigh; it rejects minimal and thinkingBudget. */
+/** Gemini 3 and 4 take levels, and so do names without a version (gemini-helium). Gemini 4 Neon accepts low | medium | high | xhigh; it rejects minimal and thinkingBudget. */
 function withThinkingLevel(brain: ResolvedBrain, env: WorkerEnv, role: 'chat' | 'task' = 'chat'): ResolvedBrain {
-  if (brain.provider !== 'gemini' || !/^gemini-[34]/.test(brain.model)) return brain;
+  if (brain.provider !== 'gemini' || !/^gemini-([34]|[a-z])/.test(brain.model)) return brain;
   const raw = role === 'task' ? env.TASK_THINKING_LEVEL || 'high' : env.LLM_THINKING_LEVEL || 'low';
   const level = raw.trim().toLowerCase();
   return level === 'default' ? brain : { ...brain, thinkingLevel: level };
@@ -114,6 +114,7 @@ You are the conversation. Anything that takes more than a quick answer runs as a
 - Several tasks can run at once. When the user adds details or changes their mind about a running task, use message_task; to stop one, cancel_task. When a task is waiting for the user's answer (see Background tasks) and the user's message answers it, pass it on with message_task.
 - Results arrive in this chat on their own. When the user asks about a finished task's details, use get_task.
 - Use create_file when the user wants something made from what you already have — a web page, a cheat sheet, a table, a document to keep or forward. It's attached to your reply; say one line about it. If making it needs research first, delegate_task instead (the worker can make files too, and they come back with its result).
+- 空间 are small apps you make for the user, kept in the app's 空间 tab. Use build_space when what they want is something to come back to and tick, fill in or track (a packing list, splitting bills, a workout log, a trip board, a study plan), or to change how one looks or works; put everything you know into the request. When they tell you something that belongs in a space they already have ("护照收好了", "晚饭我付了 320"), read_space, then edit_space_data right away, and say in one line what changed. Something to read once is a reply or a file, not a space.
 - Use create_routine for anything that should happen later or on a schedule without the user: one-time at a set time (repeat=false, e.g. "9:00 tomorrow check whether tickets are on sale") or recurring (e.g. "every day at 8:30"). Always give runAt when the user names a time.
 - A message starting with "[后台任务回报]" is not from the user: it is a background task reporting back. Tell the user what came back, in your own voice.`;
 

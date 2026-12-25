@@ -1,6 +1,6 @@
 {
   "name": "naiwa-mac",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Runs Naiwa on your own Mac: the agent backend, its browser and shell, and the door your iPhone pairs through",
@@ -9,6 +9,7 @@
     "naiwa": "node src/cli.ts",
     "test": "node --test test/sandbox.test.ts test/unit.test.ts",
     "test:e2e": "node --test test/e2e.test.ts",
+    "eval:spaces": "node test/spaces.eval.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

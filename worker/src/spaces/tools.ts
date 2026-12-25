@@ -1,0 +1,305 @@
+import { shortId } from '../auth';
+import { Computer } from '../computer/mac';
+import { computerEnabled } from '../computer/sessions';
+import type { ToolExecutionResult, ToolSpec } from '../tools';
+import type { SpaceRef, ToolEvent, WorkerEnv } from '../types';
+import { applyOps, parseOps } from './ops';
+import { renderSpacePage } from './runtime';
+import { MAX_SPACE_HTML, spaceColor, SpaceStore, type Space } from './store';
+
+/** First line of a task's brief when it builds (or changes) a space, so the app can show the tile being made. */
+export const buildMarker = (spaceId?: string) => (spaceId ? `[build_space:${spaceId}]` : '[build_space]');
+
+export function buildBrief(request: string, space?: { id: string; title: string } | null): string {
+  return `${buildMarker(space?.id)}
+${space ? `改一下用户的空间「${space.title}」(${space.id})：先 read_space，再用 update_space 改。用户已经填进去的数据要保留。` : '给用户做一个空间（手机里的小应用），用 create_space。'}
+
+要求：
+${request}
+
+需要真实信息（地点、价格、时间、课程内容）才有用的，先查再做，把查到的内容放进 data。做好以后，最终报告只用一两句话说清楚做了什么、怎么用。`;
+}
+
+export const spaceRef = (s: Space): SpaceRef => ({ id: s.id, title: s.title, symbol: s.symbol, color: s.color });
+
+const LOOK = {
+  title: { type: 'string', description: "Short name in the user's language, 2–10 characters, e.g. 京都行李" },
+  symbol: { type: 'string', description: 'SF Symbol that says what it is, e.g. suitcase, fork.knife, dumbbell, yensign.circle. Never sparkles.' },
+  color: { type: 'string', enum: ['butter', 'blush', 'mint', 'sky', 'lilac', 'peach'] },
+};
+
+const READ: ToolSpec = {
+  name: 'read_space',
+  description: "Read one of the user's spaces: its current data (and, for changing how it looks or works, its html).",
+  parameters: { type: 'object', properties: { id: { type: 'string' }, html: { type: 'boolean', description: 'Include the page source too.' } }, required: ['id'] },
+};
+
+const OPS = {
+  type: 'array',
+  description:
+    'Edits to the data. path is slash-separated from the root; inside a list use an item\'s id: {op:"set", path:"items/passport/done", value:true}; {op:"insert", path:"expenses", value:{id:"x1",...}} adds to a list; {op:"remove", path:"items/passport"}. Match the shape read_space shows.',
+  items: {
+    type: 'object',
+    properties: {
+      op: { type: 'string', enum: ['set', 'insert', 'remove'] },
+      path: { type: 'string' },
+      value: { type: 'string', description: 'The value as JSON: true, 12.5, "text", {"id":"x1","title":"…"}' },
+      index: { type: 'number' },
+    },
+    required: ['op', 'path'],
+  },
+};
+
+const EDIT_DATA: ToolSpec = {
+  name: 'edit_space_data',
+  description:
+    "Change what's in a space: tick something off, add an entry, fix a number. Read it first with read_space so ids and field names match. The user's open page updates by itself.",
+  parameters: { type: 'object', properties: { id: { type: 'string' }, ops: OPS }, required: ['id', 'ops'] },
+};
+
+const HTML_GUIDE = `The page: an HTML fragment (markup, one <script>, a <style> only for what the ready styles lack) inside a ready-made shell, in a phone-width web view under a native title bar that already shows the title (don't repeat it as a heading).
+It is an app, not an article: big tap targets, the main number or next step on top, input at hand. Everything the user can see changing must be stored in data.
+
+No network at all: no fetch, external scripts, fonts, images or localStorage. Draw with CSS, inline SVG or text. No emoji as decoration, no sparkle icons.
+
+Global \`naiwa\`:
+- naiwa.data: the live state object, starting as the \`data\` you pass. Change it in place, then call naiwa.save(): it is stored, synced, and the page is redrawn.
+- naiwa.render(fn): fn draws everything from naiwa.data. It runs at start, after every save(), and when the data changed elsewhere (you edited it from chat). Never keep a copy of the data outside naiwa.data; keep only view state (selected tab) in variables, and call naiwa.render() with nothing to redraw after changing it.
+- naiwa.on(name, (el, event) => …): handles elements with data-act="name", including ones drawn later. Fires on click; for input/select/textarea/checkbox on change; for form on submit (default prevented). Put ids in data-id.
+- naiwa.esc(text): escape before putting any data in innerHTML. naiwa.id(): a new id. 
+- naiwa.summary(text): one live line for its tile, ≤ 20 characters, e.g. "3/12 已收好". Call it in render.
+- naiwa.haptic('light' | 'success'), naiwa.open(httpsUrl), naiwa.ask(text): puts text in the chat box, for "让奶蛙…" buttons.
+
+Data rules: lists are arrays of objects each with a unique string \`id\` (edits are matched by it), dates 'YYYY-MM-DD', numbers as numbers. Totals and counts are computed in render, not stored. Handle empty lists and missing fields.
+
+Ready styles (light and dark handled): elements h1–h3, button (.primary, .plain, .small for a short label inside a card, .icon for a × or ⋯ with an aria-label), .seg around 2–4 buttons (.on) for switching views, input, select, textarea, input[type=checkbox] (round); classes .card .row .grow .list .grid (2 columns) .chips .chip(.on) .num (big number) .muted .small .done .good .bad .bar><i style="width:40%"> .empty; colours var(--bg|--card|--ink|--soft|--line|--fill|--accent|--on-accent|--good|--bad). Use these instead of fixed colours, so dark mode works.
+
+Shape of a script:
+const d = naiwa.data; let tab = 'all';
+naiwa.render(() => { document.getElementById('list').innerHTML = d.items.map(x => \`<div class="row"><input type="checkbox" data-act="toggle" data-id="\${naiwa.esc(x.id)}" \${x.done ? 'checked' : ''}><span class="grow">\${naiwa.esc(x.title)}</span></div>\`).join(''); naiwa.summary(…); });
+naiwa.on('toggle', el => { const x = d.items.find(i => i.id === el.dataset.id); x.done = el.checked; naiwa.save(); });`;
+
+const CREATE: ToolSpec = {
+  name: 'create_space',
+  description: `Make a space: a small app of the user's own in the app's 空间 tab (packing list, expense splitter, habit tracker, trip board, study plan…). It is test-run before it is saved; if it reports problems, fix them and call again.\n\n${HTML_GUIDE}`,
+  parameters: {
+    type: 'object',
+    properties: {
+      ...LOOK,
+      data: { type: 'string', description: 'The starting state as a JSON object, already filled with everything known: real items, names, numbers, dates.' },
+      html: { type: 'string', description: 'The page, as described above.' },
+    },
+    required: ['title', 'symbol', 'color', 'data', 'html'],
+  },
+};
+
+const UPDATE: ToolSpec = {
+  name: 'update_space',
+  description:
+    'Change an existing space: how it looks or works (html whole, or edits to it), its name, or its data. Read it first with read_space (html: true). Keep what the user already put in: change data with ops, never by starting over. The html rules are the ones in create_space.',
+  parameters: {
+    type: 'object',
+    properties: {
+      id: { type: 'string' },
+      ...LOOK,
+      html: { type: 'string', description: 'The whole new page. For small changes use edits.' },
+      edits: {
+        type: 'array',
+        description: 'Replacements in the current html; each find must match exactly once.',
+        items: { type: 'object', properties: { find: { type: 'string' }, replace: { type: 'string' } }, required: ['find', 'replace'] },
+      },
+      ops: OPS,
+    },
+    required: ['id'],
+  },
+};
+
+/** For background tasks. */
+export const SPACE_TOOLS: ToolSpec[] = [READ, EDIT_DATA, CREATE, UPDATE];
+
+/** For the chat: reading and small edits happen on the spot; building goes to a task. */
+export const ROUTER_SPACE_TOOLS: ToolSpec[] = [
+  READ,
+  EDIT_DATA,
+  {
+    name: 'build_space',
+    description:
+      "Make a space (a small app of the user's own, kept in the 空间 tab) or change how an existing one looks or works. A background task builds it and it comes back to this chat. For something they will come back to and tick, fill in or track: a packing list, a trip board, splitting bills, a habit or reading tracker, a study plan.",
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Short name, 2–10 characters, e.g. 京都行李' },
+        request: {
+          type: 'string',
+          description: "What it is for, what's in it and what they do with it. The builder can't see this chat: include every item, name, number, date and preference you know.",
+        },
+        spaceId: { type: 'string', description: 'Only when changing an existing space.' },
+      },
+      required: ['title', 'request'],
+    },
+  },
+];
+
+const NAMES = new Set(SPACE_TOOLS.map((t) => t.name));
+export const isSpaceTool = (name: string) => NAMES.has(name);
+
+export async function executeSpaceTool(
+  env: WorkerEnv,
+  userId: string,
+  name: string,
+  args: Record<string, unknown>,
+  ctx: { taskId?: string; onChange: (space: Space) => void },
+): Promise<ToolExecutionResult> {
+  const store = new SpaceStore(env.DB);
+  const done = (label: string, space: Space, output: unknown, card = true): ToolExecutionResult => ({
+    event: { id: shortId('tool'), name, label, status: 'done', detail: space.title, color: space.color, ...(card ? { space: spaceRef(space) } : {}) },
+    output,
+  });
+  try {
+    if (name === 'create_space') {
+      const data = objectArg(args.data);
+      const html = cleanHtml(args.html);
+      const title = String(args.title ?? '').trim();
+      if (!title) throw new Error('title is required');
+      const check = await checkPage(env, ctx.taskId, { title, color: args.color, html, data });
+      if (check.problems.length) return rejected(name, check);
+      const space = await store.create(userId, { title, symbol: args.symbol, color: args.color, html, data, summary: check.summary, taskId: ctx.taskId });
+      ctx.onChange(space);
+      return done('做好了一个空间', space, { created: space.id, ...check.note, note: "It's in the user's 空间 tab now, and attached to your result." });
+    }
+
+    const id = String(args.id ?? '');
+    const cur = await store.get(userId, id);
+    if (!cur) throw new Error(`No space with id ${id}`);
+    if (name === 'read_space') {
+      const { html, taskId: _, ...space } = cur;
+      return done('看了空间', cur, args.html === true ? { ...space, html } : space, false);
+    }
+
+    const ops = args.ops === undefined ? [] : parseOps((Array.isArray(args.ops) ? args.ops : []).map(jsonValue));
+    if (name === 'edit_space_data') {
+      if (!ops.length) throw new Error('ops is empty');
+      const res = (await store.update(userId, id, { ops }))!;
+      ctx.onChange(res.space);
+      if (res.skipped.length === ops.length) throw new Error(`Nothing matched: ${res.skipped.join('; ')}. Read the space again for its ids and fields.`);
+      return done('改了空间', res.space, { ok: true, ...(res.skipped.length ? { notFound: res.skipped } : {}), data: res.space.data });
+    }
+
+    let html = args.html === undefined || args.html === '' ? cur.html : cleanHtml(args.html);
+    for (const [i, e] of (Array.isArray(args.edits) ? args.edits : []).entries()) {
+      const find = String((e as Record<string, unknown>)?.find ?? '');
+      const hits = find ? html.split(find).length - 1 : 0;
+      if (hits !== 1) throw new Error(`edits[${i}].find matches ${hits} places; it must match exactly one.`);
+      html = html.replace(find, () => String((e as Record<string, unknown>).replace ?? ''));
+    }
+    html = cleanHtml(html);
+    const preview = applyOps(cur.data, ops);
+    if (preview.skipped.length) throw new Error(`Not found in the data: ${preview.skipped.join('; ')}`);
+    const check = await checkPage(env, ctx.taskId, { title: cur.title, color: args.color ?? cur.color, html, data: preview.data });
+    if (check.problems.length) return rejected(name, check);
+    const res = (await store.update(userId, id, {
+      title: args.title === undefined ? undefined : String(args.title),
+      symbol: args.symbol,
+      color: args.color,
+      html,
+      ops,
+      taskId: ctx.taskId,
+      ...(check.summary ? { summary: check.summary } : {}),
+    }))!;
+    ctx.onChange(res.space);
+    return done('改好了空间', res.space, { updated: id, ...check.note });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { event: { id: shortId('tool'), name, label: '空间没弄成', status: 'error', detail: message.slice(0, 200), color: 'blush' }, output: { error: message } };
+  }
+}
+
+/** The user's spaces, for the system prompt. */
+export async function spacesPromptBlock(env: WorkerEnv, userId: string): Promise<string> {
+  const spaces = await new SpaceStore(env.DB).list(userId).catch(() => [] as Space[]);
+  return `## The user's spaces (空间: small apps you made for them)
+${spaces.length ? spaces.slice(0, 20).map((s) => `- ${s.title} (${s.id})${s.summary ? ` — ${s.summary}` : ''}`).join('\n') : '(none yet)'}`;
+}
+
+interface PageCheck {
+  problems: string[];
+  summary: string;
+  note: { warnings?: string[]; shows?: string };
+}
+
+function rejected(name: string, check: PageCheck): ToolExecutionResult {
+  return {
+    event: { id: shortId('tool'), name, label: '试运行有问题，在改', status: 'error', detail: check.problems[0].slice(0, 200), color: 'blush' },
+    output: { error: 'Not saved: the test run found problems. Fix them and call again.', problems: check.problems, ...check.note },
+  };
+}
+
+/** Runs the page once in a headless Chrome on the Mac: does it start, show something, and survive every button? */
+async function checkPage(env: WorkerEnv, taskId: string | undefined, page: { title: string; color: unknown; html: string; data: Record<string, unknown> }): Promise<PageCheck> {
+  if (!computerEnabled(env)) return { problems: [], summary: '', note: {} };
+  const html = await renderSpacePage({ ...page, color: spaceColor(page.color) });
+  try {
+    const r = await new Computer(env, taskId ?? 'space').call<{ problems: string[]; warnings: string[]; summary: string; text: string }>('POST', '/space/check', { html }, 45_000);
+    return { problems: r.problems, summary: r.summary, note: { ...(r.warnings.length ? { warnings: r.warnings } : {}), shows: r.text } };
+  } catch (err) {
+    // No Chrome, or the check itself broke: that says nothing about the page.
+    console.warn('space check skipped', err instanceof Error ? err.message : err);
+    return { problems: [], summary: '', note: { warnings: ['The test run was not available; double-check the script yourself.'] } };
+  }
+}
+
+/** Accepts a whole document too: the shell is ours, so its wrapper tags go. */
+export function cleanHtml(raw: unknown): string {
+  const html = String(raw ?? '')
+    .replace(/^\s*\`\`\`(?:html)?\s*|\s*\`\`\`\s*$/g, '')
+    .replace(/<!doctype[^>]*>|<\/?(?:html|head|body)(?:\s[^>]*)?>|<title>[\s\S]*?<\/title>|<meta\b[^>]*>/gi, '')
+    .trim();
+  if (!html) throw new Error('html is empty');
+  if (html.length > MAX_SPACE_HTML) throw new Error(`html is over ${MAX_SPACE_HTML / 1000} KB`);
+  const banned: Array<[RegExp, string]> = [
+    [/<(?:script|img|iframe|link|source|video|audio)\b[^>]*\b(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\//i, 'loads something from the network; spaces have none. Inline it or draw it.'],
+    [/<(?:iframe|object|embed|base)\b/i, 'uses a frame, which spaces cannot show.'],
+    [/\b(?:fetch|importScripts)\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b/, 'makes a network request; spaces have no network.'],
+    [/\b(?:localStorage|sessionStorage|indexedDB)\b/, 'uses browser storage; keep state in naiwa.data and call naiwa.save().'],
+  ];
+  for (const [re, why] of banned) if (re.test(html)) throw new Error(`The page ${why}`);
+  if (!/\bnaiwa\.render\s*\(/.test(html)) throw new Error('The page never calls naiwa.render(fn), so it would not update when its data changes.');
+  return html;
+}
+
+function objectArg(raw: unknown): Record<string, unknown> {
+  let v = raw;
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v);
+    } catch (err) {
+      throw new Error(`data is not valid JSON: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('data must be a JSON object');
+  return v as Record<string, unknown>;
+}
+
+/** The model writes values as JSON text (tool schemas can't say "anything"); plain words that aren't JSON stay text. */
+function jsonValue(o: unknown): unknown {
+  const x = (o ?? {}) as Record<string, unknown>;
+  if (typeof x.value !== 'string') return x;
+  try {
+    return { ...x, value: JSON.parse(x.value) };
+  } catch {
+    return x;
+  }
+}
+
+/** Cards for the spaces a finished task made or changed. */
+export async function spaceCards(env: WorkerEnv, userId: string, taskIds: string[]): Promise<ToolEvent[]> {
+  return (await new SpaceStore(env.DB).forTasks(userId, taskIds)).map((s) => ({
+    id: shortId('tool'),
+    name: 'space',
+    label: '空间',
+    status: 'done',
+    detail: s.summary || s.title,
+    color: s.color,
+    space: spaceRef(s),
+  }));
+}

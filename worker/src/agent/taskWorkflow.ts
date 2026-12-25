@@ -6,7 +6,10 @@ import { D1AgentStore, MEMORY_PROFILE_KEY } from '../d1Store';
 import { personalInfoPromptSection } from '../personalInfo';
 import { resolveEffectiveBrain } from '../llm';
 import { formatLocal, type ToolExecutionResult, type ToolSpec } from '../tools';
+import { patrolEnded, patrolPrompt, patrolToolkit } from '../notices/scan';
+import { ADD_NOTICE, executeNoticeTool, noticeTaskEnded, NOTICE_TOOLS } from '../notices/tools';
 import type { ToolEvent, WorkerEnv } from '../types';
+import { executeSpaceTool, isSpaceTool, SPACE_TOOLS } from '../spaces/tools';
 import { executeCalls, type LoopToolkit } from './loop';
 import { runModelRound, type RoundResult, type Turn } from './model';
 import { MAX_PARALLEL_TASKS, routerStub, startTask, wakeTask, type RouterEvent } from './tasks';
@@ -33,8 +36,13 @@ export interface TaskRunnerRpc {
 }
 /** Default token budget per task (input + output, summed over rounds); TASK_TOKEN_BUDGET overrides. */
 const DEFAULT_TOKEN_BUDGET = 2_000_000;
+/** A patrol only skims; it runs every day. */
+const SCAN_TOKEN_BUDGET = 300_000;
 /** Share of the budget (or rounds) after which the worker is told to wrap up. */
 const WRAP_UP_AT = 0.8;
+/** Nobody watches a worker's stream, and a model that thinks, then writes a whole file into one call, is silent for
+ *  minutes: the chat's 45 s would cut it off every time. */
+const ROUND_IDLE_MS = 240_000;
 /** The same call (tool + arguments) runs at most this many times per task. */
 const MAX_SAME_CALL = 2;
 /** Output cap per model call. Gemini counts thinking toward it, so it must leave room to think. */
@@ -98,6 +106,8 @@ export interface WorkerRole {
   canAsk: boolean;
   /** Top-level tasks may split; sub-tasks may not split again. */
   canSpawn: boolean;
+  /** The patrol for 留意: read-only tools, a prompt of its own, no slot, never shown as a task. */
+  scan?: boolean;
 }
 
 export interface TaskMeta {
@@ -105,7 +115,7 @@ export interface TaskMeta {
   parentId: string | null;
   routineId: string | null;
   runId: string | null;
-  origin: 'chat' | 'routine';
+  origin: 'chat' | 'routine' | 'scan';
 }
 
 interface ToolStepOutput {
@@ -128,7 +138,7 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
     const emit = (ev: RouterEvent) => routerStub(env, userId).broadcast(ev).catch(() => {});
     const emitTask = async () => {
       const t = await tasks.get(userId, taskId);
-      if (t) await emit({ type: 'task', task: t });
+      if (t && t.origin !== 'scan') await emit({ type: 'task', task: t });
     };
     // Model calls and tool runs happen in a separate invocation (TaskRunner), each with fresh
     // subrequest and CPU limits; this instance itself only makes a few internal calls per step.
@@ -149,14 +159,17 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
           return JSON.stringify({ brief: t?.brief ?? '', parentId: t?.parentId ?? null, routineId: t?.routineId ?? null, runId: t?.runId ?? null, origin: t?.origin ?? 'chat' });
         }),
       ) as TaskMeta;
-      const role: WorkerRole = { canAsk: !meta.parentId && meta.origin !== 'routine', canSpawn: !meta.parentId };
+      const scan = meta.origin === 'scan';
+      const role: WorkerRole = scan
+        ? { canAsk: false, canSpawn: false, scan }
+        : { canAsk: !meta.parentId && meta.origin !== 'routine', canSpawn: !meta.parentId };
 
       // Wait for a free worker slot (at most MAX_PARALLEL_TASKS per user; sub-tasks run on their parent's).
       for (let i = 0; ; i++) {
         const slot = await step.do(`slot-${i}`, async () => {
           const t = await tasks.get(userId, taskId);
           if (!t || !ACTIVE_STATUSES.includes(t.status)) return 'gone';
-          if (!meta.parentId && (await tasks.countRunning(userId, taskId)) >= MAX_PARALLEL_TASKS) return 'wait';
+          if (!meta.parentId && !scan && (await tasks.countRunning(userId, taskId)) >= MAX_PARALLEL_TASKS) return 'wait';
           await tasks.update(userId, taskId, { status: 'running', startedAt: new Date().toISOString(), progressNote: '开始干活' });
           await emitTask();
           return 'go';
@@ -172,12 +185,12 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
         const brain = await resolveEffectiveBrain(userId, new D1AgentStore(env.DB, env), env, 'task');
         return brain.provider !== 'demo' && !!brain.apiKey;
       });
-      if (!ready) throw new Error('后台任务需要模型。请在「我的 → 模型与账号设置」里配置模型。');
+      if (!ready) throw new Error('后台任务需要模型。请在「我 → 设置」里配置模型。');
 
       const transcript: Turn[] = [{ role: 'user', text: meta.brief }];
       let spawned = 0;
       let report = '';
-      const budget = Number(env.TASK_TOKEN_BUDGET) > 0 ? Number(env.TASK_TOKEN_BUDGET) : DEFAULT_TOKEN_BUDGET;
+      const budget = scan ? SCAN_TOKEN_BUDGET : Number(env.TASK_TOKEN_BUDGET) > 0 ? Number(env.TASK_TOKEN_BUDGET) : DEFAULT_TOKEN_BUDGET;
       let used = 0;
       let nudged = false;
       let mustAnswer = false;
@@ -254,13 +267,13 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
         const summary = summarize(body);
         const ok = await tasks.finish(userId, taskId, { status: 'done', resultSummary: summary, result: body });
         if (ok) {
-          await afterFinish(env, userId, meta, { status: 'completed', summary, output: body });
+          await afterFinish(env, userId, taskId, meta, { status: 'completed', summary, output: body });
           await emitTask();
         }
         return ok;
       });
-      // Sub-task reports go to the parent worker, not the chat.
-      if (finished && !meta.parentId) {
+      // Sub-task reports go to the parent worker, not the chat; a patrol's only output is its cards.
+      if (finished && !meta.parentId && !scan) {
         await step.do('relay-done', { retries: { limit: 1, delay: '5 seconds' } }, () => routerStub(env, userId).relayTask(userId, taskId, 'done'));
       }
     } catch (err) {
@@ -270,12 +283,12 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
       const changed = await step.do('fail', async () => {
         const ok = await tasks.finish(userId, taskId, { status: 'failed', error: error.slice(0, 500) });
         if (ok) {
-          await afterFinish(env, userId, meta, { status: 'failed', summary: `Failed: ${error.slice(0, 60)}`, output: error });
+          await afterFinish(env, userId, taskId, meta, { status: 'failed', summary: `Failed: ${error.slice(0, 60)}`, output: error });
           await emitTask();
         }
         return ok;
       });
-      if (changed && !meta.parentId) {
+      if (changed && !meta.parentId && meta.origin !== 'scan') {
         await step.do('relay-failed', { retries: { limit: 1, delay: '5 seconds' } }, () => routerStub(env, userId).relayTask(userId, taskId, 'failed'));
       }
     }
@@ -376,11 +389,14 @@ export async function modelRoundJob(env: WorkerEnv, raw: string): Promise<string
     resolveEffectiveBrain(userId, store, env, 'task'),
     workerToolkit(userId, store, env, taskId, role, { onAsk: () => {}, onSpawn: () => {} }),
   ]);
+  // A page is a lot of writing and little puzzling: with high thinking one takes minutes.
+  if (brain.thinkingLevel === 'high' && meta.brief.startsWith('[build_space')) brain.thinkingLevel = 'medium';
   const res = await runModelRound(brain, {
-    system: await workerPrompt(userId, store, toolkit.promptBlock, role, meta),
+    system: role.scan ? await patrolPrompt(userId, store, toolkit.promptBlock) : await workerPrompt(userId, store, toolkit.promptBlock, role, meta),
     transcript: compact(transcript),
     tools: forceAnswer ? [] : toolkit.specs,
     maxTokens: MAX_TOKENS,
+    timeoutMs: ROUND_IDLE_MS,
   });
   return JSON.stringify(res);
 }
@@ -399,7 +415,9 @@ export interface ToolStepParams {
 export async function toolStepJob(env: WorkerEnv, raw: string): Promise<string> {
   const { userId, taskId, role, meta, round, blocked, spawned } = JSON.parse(raw) as ToolStepParams;
   const tasks = new TaskStore(env.DB);
-  const emit = (ev: RouterEvent) => routerStub(env, userId).broadcast(ev).catch(() => {});
+  const emit = async (ev: RouterEvent): Promise<void> => {
+    if (!role.scan) await routerStub(env, userId).broadcast(ev).catch(() => {});
+  };
   const emitTask = async () => {
     const t = await tasks.get(userId, taskId);
     if (t) await emit({ type: 'task', task: t });
@@ -493,10 +511,21 @@ export async function releaseComputerJob(env: WorkerEnv, raw: string): Promise<v
 async function afterFinish(
   env: WorkerEnv,
   userId: string,
+  taskId: string,
   meta: TaskMeta,
   outcome: { status: 'completed' | 'failed'; summary: string; output: string },
 ): Promise<void> {
   if (meta.parentId) await wakeTask(env, meta.parentId);
+  else {
+    // 留意 must never keep a task from ending.
+    try {
+      const store = new D1AgentStore(env.DB, env);
+      const task = await new TaskStore(env.DB).get(userId, taskId);
+      if (task) await (task.origin === 'scan' ? patrolEnded(store, userId, task) : noticeTaskEnded(env, store, userId, task));
+    } catch (err) {
+      console.error('notice after task failed', taskId, err instanceof Error ? err.message : err);
+    }
+  }
   if (meta.runId || meta.routineId) {
     const store = new D1AgentStore(env.DB, env);
     const finishedAt = new Date().toISOString();
@@ -524,6 +553,7 @@ async function workerToolkit(
   role: WorkerRole,
   hooks: { onAsk: (q: string) => void; onSpawn: (subtasks: Array<{ title: string; brief: string }>) => Promise<AgentTask[]> | void },
 ): Promise<LoopToolkit & { promptBlock: string }> {
+  if (role.scan) return patrolToolkit(userId, store, env, taskId);
   const computerOn = computerEnabled(env);
   const [toolkit, computerBlock] = await Promise.all([
     buildToolkit(userId, store, env, { origin: 'task', taskId }),
@@ -534,6 +564,8 @@ async function workerToolkit(
   return {
     specs: [
       ...toolkit.specs,
+      NOTICE_TOOLS[0],
+      ...SPACE_TOOLS,
       ...(computerOn ? COMPUTER_SPECS : []),
       ...(computerOn && role.canAsk ? [TAKEOVER_SPEC] : []),
       ...(role.canAsk ? [ASK_SPEC] : []),
@@ -541,6 +573,10 @@ async function workerToolkit(
     ],
     promptBlock: computerBlock ? `${toolkit.promptBlock}\n\n${computerBlock}` : toolkit.promptBlock,
     async execute(name, args): Promise<ToolExecutionResult> {
+      if (name === ADD_NOTICE) return executeNoticeTool(store, userId, name, args, { from: 'task', taskId });
+      if (isSpaceTool(name)) {
+        return executeSpaceTool(env, userId, name, args, { taskId, onChange: (space) => void routerStub(env, userId).broadcast({ type: 'space', space }).catch(() => {}) });
+      }
       if (isComputerTool(name)) {
         if (name === TAKEOVER_TOOL && asked) {
           return {
@@ -639,6 +675,9 @@ ${
 - Write actions (sending email, creating events, writing to Notion, MCP actions that change things) need the user's approval: call the tool and the task pauses until they decide; you'll be told the outcome. Never claim an action happened unless the outcome says so.
 - You don't see the chat with the user. When the task depends on what they're in the middle of (today's plans, something they just asked about, a decision they made), read it with read_chat instead of guessing.
 - Messages starting with [用户补充] are the user adding details or changing the plan mid-task: follow them.
+- ${ADD_NOTICE} is for what the user must see or decide and would otherwise miss: something they asked you to watch, or a deadline or problem you ran into on the way. ${
+    meta.origin === 'routine' ? 'The brief says when this run deserves one.' : "Not for this task's own result: that goes to the chat anyway."
+  }
 - Stop as soon as the task is done. Don't pad.
 
 Final report (your last message, with no tool calls):

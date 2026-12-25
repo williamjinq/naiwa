@@ -1,6 +1,7 @@
 import { D1AgentStore, MEMORY_PROFILE_KEY } from '../../worker/src/d1Store';
 import { runAgentTurn } from '../../worker/src/llm';
 import { TaskStore, type TaskStatus } from '../../worker/src/agent/taskStore';
+import { NoticeStore } from '../../worker/src/notices/store';
 import { DEVICE_SNAPSHOT_KEY } from '../../worker/src/connectors/store';
 import type { DeviceSnapshot } from '../../worker/src/connectors/toolkit';
 import type { ToolExecutionResult } from '../../worker/src/tools';
@@ -27,6 +28,8 @@ export interface EvalCase {
     result?: string;
     error?: string;
   }>;
+  /** Open cards in 留意. */
+  notices?: Array<{ key: string; title: string; body?: string; topic?: string }>;
   /** Phone data the app syncs (calendar / reminders / health); turns on the router's quick connector tools. Dates may use @today / @tomorrow. */
   device?: Omit<DeviceSnapshot, 'capturedAt'>;
   /** Connected apps, e.g. [{ kind: gmail, label: me@gmail.com }]: listed in the prompt as connected. Their tools only run in task workers (not evaluated here). */
@@ -146,6 +149,8 @@ async function seed(store: D1AgentStore, db: D1Database, c: EvalCase): Promise<s
       await tasks.update(USER_ID, task.id, { status: t.status, progressNote: t.progress ?? null, question: t.question ?? null, startedAt: now });
     }
   }
+
+  for (const n of c.notices ?? []) await new NoticeStore(db).upsert(USER_ID, n);
 
   // History a minute apart, ending a minute ago.
   const history = c.history ?? [];

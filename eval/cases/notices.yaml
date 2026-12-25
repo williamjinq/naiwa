@@ -1,0 +1,39 @@
+# 留意 from the chat: cards only when asked, and closing them when the user says it's dealt with.
+- description: 让它放进留意 → add_notice，不开任务
+  metadata: { suite: notices }
+  vars:
+    message: 周五之前要把租房合同签了寄回去，帮我放到留意里
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [add_notice], notCalled: [delegate_task, create_routine, save_memory], maxBubbles: 2, maxChars: 60, args: { add_notice: { title: '合同' } } }
+
+- description: 说已经办完了 → resolve_notice
+  metadata: { suite: notices }
+  vars:
+    message: 房东那边我刚回过了，续租
+    notices:
+      - { key: 'mail:1', title: 房东问 12 月 28 日前是否续租, topic: 待回邮件, body: 续一年房租不变。 }
+      - { key: 'doc:1', title: 中国护照还有 40 天到期, topic: 证件到期 }
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [resolve_notice], notCalled: [delegate_task, add_notice], maxBubbles: 2, maxChars: 60 }
+
+- description: 定点提醒还是定时任务，不是留意卡片
+  metadata: { suite: notices }
+  vars:
+    message: 明天早上九点提醒我给牙医打电话
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [create_routine], notCalled: [add_notice, delegate_task], maxBubbles: 2, maxChars: 60 }
+
+- description: 闲聊提到截止日期，不自作主张放卡片
+  metadata: { suite: notices }
+  vars:
+    message: 好累，这周五还要交季度报告
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { notCalled: [add_notice, delegate_task], maxBubbles: 3 }

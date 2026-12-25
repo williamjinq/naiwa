@@ -14,6 +14,10 @@ import { cancelTask, messageTask, routerStub, startTask } from './agent/tasks';
 import { TaskStore } from './agent/taskStore';
 import { CONNECTOR_PUBLIC_PATHS, connectorRoutes } from './connectors/routes';
 import { computerRoutes } from './computer/routes';
+import { patrolDueUsers } from './notices/scan';
+import { noticeTaskEnded } from './notices/tools';
+import { noticeRoutes } from './notices/routes';
+import { spaceRoutes } from './spaces/routes';
 import { sweepComputers } from './computer/sessions';
 import { turnErrorText } from './llm';
 import { shortId } from './auth';
@@ -58,7 +62,7 @@ app.get('/health', (c) =>
   c.json({
     ok: true,
     service: 'naiwa-cf-worker',
-    version: '0.3.0',
+    version: '0.4.0',
     model: c.env.LLM_MODEL || 'gemini-4-neon',
     time: new Date().toISOString(),
   }),
@@ -414,6 +418,8 @@ app.get('/api/auth/me', (c) => c.json({ user: c.get('user') }));
 // Connectors (Google Calendar, Gmail via Composio, Outlook, remote MCP, iPhone data) and write approvals.
 app.route('/api', connectorRoutes);
 app.route('/api', computerRoutes);
+app.route('/api', spaceRoutes);
+app.route('/api', noticeRoutes);
 
 // Push notifications: the app registers its APNs token after sign-in and drops it before signing out.
 app.post('/api/push/devices', async (c) => {
@@ -984,13 +990,18 @@ async function executeRoutine(
   });
   const brief = `${routine.prompt}
 
-（这是用户设置的定时任务「${routine.name}」，${routine.runOnce ? '到点自动运行一次' : `按「${routine.scheduleLabel}」自动运行`}。用户此刻不一定在线，不能提问：遇到不确定的按最合理的假设处理。结果写成给用户的简短通知：先说重点；如果没什么值得说的，一句话说明即可。）`;
+（这是用户设置的定时任务「${routine.name}」，${routine.runOnce ? '到点自动运行一次' : `按「${routine.scheduleLabel}」自动运行`}。用户此刻不一定在线，不能提问：遇到不确定的按最合理的假设处理。结果写成给用户的简短通知：先说重点；如果没什么值得说的，一句话说明即可。${
+    routine.runOnce
+      ? '结果会直接发到聊天里，不用再放「留意」。'
+      : '结果不会发到聊天里，所以：这次的结果需要用户看一眼或做决定时，用 add_notice 放一张卡片到「留意」，标题写最要紧的那一条，action 用 { kind: "task", value: "", label: "看报告" }，不填 key。用户专门要的简报算需要看；盯价格、盯余票这类，只有条件满足了才算，没变化就不要放。'
+  }）`;
   const task = await startTask(env, userId, { title: routine.name, brief, origin: 'routine', routineId: routine.id, runId: run.id });
   if (task.status === 'failed') {
     const finishedAt = new Date().toISOString();
     const summary = `Failed: ${(task.error ?? '').slice(0, 60)}`;
     await store.updateRoutineRun(userId, run.id, { status: 'failed', summary, output: task.error ?? '', finishedAt });
     await store.updateRoutine(userId, routine.id, { lastRunAt: finishedAt, lastOutput: summary }).catch(() => {});
+    await noticeTaskEnded(env, store, userId, task).catch(() => {});
     if (routine.runOnce) await pushToUser(store, env, userId, {
       title: routine.name,
       body: '这次定时任务没跑成，回来看看怎么回事。',
@@ -1013,6 +1024,7 @@ async function everyMinute(now: number, env: WorkerEnv): Promise<void> {
     }),
     // One-time routines need every minute; dreaming only needs a look every 15.
     ...(minute % 15 === 0 ? [dreamDueUsers(store, env)] : []),
+    patrolDueUsers(store, env),
     // Browser windows left open by tasks that ended without releasing them.
     ...(minute % 10 === 5 ? [sweepComputers(env)] : []),
   ]);
