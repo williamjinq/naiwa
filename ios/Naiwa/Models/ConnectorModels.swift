@@ -49,6 +49,18 @@ struct ConnectorAvailability: Codable, Hashable {
         all = (try? decoder.singleValueContainer().decode([String: Bool].self)) ?? [:]
     }
 
+    /// The same flat shape the worker sends, so `all` survives the local cache round trip.
+    func encode(to encoder: Encoder) throws {
+        var flat = all
+        flat["google_calendar"] = googleCalendar
+        flat["gmail"] = gmail
+        flat["outlook"] = outlook
+        flat["notion"] = notion
+        flat["mcp"] = mcp
+        var c = encoder.singleValueContainer()
+        try c.encode(flat)
+    }
+
     static let none = ConnectorAvailability(googleCalendar: false, gmail: false, outlook: false, notion: false, mcp: true)
 }
 

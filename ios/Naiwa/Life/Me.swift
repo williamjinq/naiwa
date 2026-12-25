@@ -1,50 +1,79 @@
 import SwiftUI
 
-/// Your things (favorites, spaces, feeds) and what Naiwa keeps for you in the cloud.
+/// Pages pushed from 我的.
+enum MePage: Hashable { case mac, library, rooms, feeds, profile(ProfileTab) }
+
+/// Your Mac, your things (favorites, spaces, feeds), and everything there is to set up.
 struct MeView: View {
+    @Binding var path: NavigationPath
     @Environment(AgentStore.self) private var store
     @Environment(LifeStore.self) private var life
-    @State private var sheet: ProfileTab?
+    @Environment(\.colorScheme) private var scheme
+    @State private var link = MacLink.shared
+    @ScaledMetric(relativeTo: .title3) private var avatar: CGFloat = 56
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
+                Section { account }
                 Section {
-                    HStack(spacing: 14) {
-                        Image("NaiwaLogo").resizable().frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 16))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(store.currentUser?.displayName ?? "奶蛙").font(.system(size: 20, weight: .bold))
-                            if let email = store.currentUser?.email, !email.isEmpty {
-                                Text(email).font(.system(size: 14)).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
+                    NavigationLink(value: MePage.mac) { macRow }
+                } footer: {
+                    if link.reach == .offline { Text("Mac 没有回应，点进去看看怎么恢复。") }
                 }
                 Section {
-                    NavigationLink { LibraryView() } label: {
-                        row("收藏", "bookmark", count: life.data.saved.count)
-                    }
-                    NavigationLink { RoomsView() } label: {
-                        row("空间", "square.grid.2x2", count: life.data.rooms.count)
-                    }
-                    NavigationLink { FeedsView() } label: {
-                        row("RSS 订阅", "dot.radiowaves.up.forward", count: life.data.feeds.count)
-                    }
+                    NavigationLink(value: MePage.library) { row("收藏", "bookmark", count: life.data.saved.count) }
+                    NavigationLink(value: MePage.rooms) { row("空间", "square.grid.2x2", count: life.data.rooms.count) }
+                    NavigationLink(value: MePage.feeds) { row("RSS 订阅", "dot.radiowaves.up.forward", count: life.data.feeds.count) }
                 } footer: {
-                    Text("收藏、空间和订阅目前只保存在这台设备上。")
+                    Text("收藏、空间和订阅只保存在这台手机上。")
                 }
                 Section("奶蛙") {
-                    Button { sheet = .about } label: { row("记忆", "brain") }
-                    Button { sheet = .tasks } label: { row("任务与定时任务", "clock", count: store.activeTasks.count) }
-                    Button { sheet = .approvals } label: { row("待确认", "checkmark.shield", count: store.pendingApprovals.count) }
-                    Button { sheet = .connectors } label: { row("连接器", "point.3.connected.trianglepath.dotted") }
-                    Button { sheet = .settings } label: { row("设置", "gearshape") }
+                    NavigationLink(value: MePage.profile(.about)) { row("关于你与记忆", "brain", count: store.memories.count) }
+                    NavigationLink(value: MePage.profile(.connectors)) { row("连接器", "link", count: store.connectors.filter(\.isActive).count) }
+                    NavigationLink(value: MePage.profile(.approvals)) { row("审批", "checkmark.shield", count: store.pendingApprovals.count) }
+                    NavigationLink(value: MePage.profile(.settings)) { row("设置", "gearshape") }
                 }
-                .foregroundStyle(.primary)
             }
             .navigationTitle("我的")
-            .sheet(item: $sheet) { NaiwaProfileSheet(store: store, initialTab: $0) }
+            .navigationDestination(for: MePage.self) { page in
+                switch page {
+                case .mac: MyMacView()
+                case .library: LibraryView()
+                case .rooms: RoomsView()
+                case .feeds: FeedsView()
+                case .profile(let tab): ProfilePage(tab: tab)
+                }
+            }
+        }
+    }
+
+    private var account: some View {
+        let name = store.currentUser?.displayName ?? ""
+        let palette = NaiwaPalette(scheme)
+        return HStack(spacing: 14) {
+            Text(name.first.map { String($0).uppercased() } ?? "我")
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(palette.onUserBubble)
+                .frame(width: avatar, height: avatar)
+                .background(palette.userBubble, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name.isEmpty ? "我" : name).font(.title3.bold())
+                // A paired account has no real address of its own.
+                if !link.isPaired, let email = store.currentUser?.email, !email.isEmpty {
+                    Text(email).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var macRow: some View {
+        HStack {
+            Label(link.isLegacyCloud && !link.isPaired ? "换到我的 Mac" : link.name, systemImage: "macmini")
+            Spacer()
+            if link.isPaired { MacStatusLabel() }
         }
     }
 
@@ -53,6 +82,28 @@ struct MeView: View {
             Label(title, systemImage: icon)
             Spacer()
             if count > 0 { Text("\(count)").foregroundStyle(.secondary) }
+        }
+    }
+}
+
+/// One page of Naiwa's profile, pushed.
+struct ProfilePage: View {
+    let tab: ProfileTab
+    @Environment(AgentStore.self) private var store
+
+    var body: some View {
+        NaiwaProfileSheet(store: store, initialTab: tab, embedded: true)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var title: String {
+        switch tab {
+        case .about: return "关于你"
+        case .tasks: return "任务"
+        case .approvals: return "审批"
+        case .connectors: return "连接器"
+        case .settings: return "设置"
         }
     }
 }

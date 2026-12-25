@@ -137,10 +137,13 @@ private struct RoomEditor: View {
                     HStack(alignment: .top, spacing: 12) {
                         Button {
                             withAnimation(.snappy) { item.done.toggle() }
+                            if item.done, room.steps.allSatisfy(\.done) { Haptics.success() } else { Haptics.select() }
                         } label: {
                             Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 22))
                                 .foregroundStyle(item.done ? StickerTheme.naiwaDeep : Color.secondary)
+                                .frame(minWidth: 36, minHeight: 44, alignment: .top)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel(item.done ? "标记未完成" : "标记完成")

@@ -234,8 +234,11 @@ struct FilesHistorySection: View {
     /// Go to the message in chat (the sheet closes).
     let onJumpToMessage: (String) -> Void
     let onOpenTask: (String) -> Void
-    @State private var files: [WorkspaceFile] = []
-    @State private var loaded = false
+    /// Last list seen, so switching back to 文件 draws at once instead of empty → fetch → fill.
+    @MainActor private static var cached: [WorkspaceFile]?
+    @MainActor private static var cachedAt = Date.distantPast
+    @State private var files: [WorkspaceFile] = FilesHistorySection.cached ?? []
+    @State private var loaded = FilesHistorySection.cached != nil
     @State private var opening: WorkspaceFile?
     @State private var openingPath: String?
     @State private var loading = false
@@ -261,7 +264,7 @@ struct FilesHistorySection: View {
                     Text("还没有文件")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(palette.ink)
-                    Text("让 \(store.agentName) 做个网页、行程单或表格，做好的文件会出现在这里")
+                    Text("让 \(store.agentName) 做个网页、行程单或表格，做好的都在这")
                         .font(.system(size: 13))
                         .foregroundStyle(palette.softInk)
                 }
@@ -386,8 +389,12 @@ struct FilesHistorySection: View {
         }
         #endif
         guard store.isAuthenticated else { return }
+        // Fresh enough: don't refetch on every sub-tab switch.
+        if Self.cached != nil, Date().timeIntervalSince(Self.cachedAt) < 30 { return }
         files = (try? await store.client.workspaceFiles()) ?? files
         loaded = true
+        Self.cached = files
+        Self.cachedAt = Date()
     }
 
     private func delete(_ file: WorkspaceFile) {

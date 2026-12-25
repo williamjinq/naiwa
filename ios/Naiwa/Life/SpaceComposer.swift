@@ -37,7 +37,7 @@ struct SpaceComposer: View {
                     if store.isAuthenticated {
                         Button { generate() } label: { if busy { ProgressView() } else { Label(
                             "让奶蛙整理",
-                            systemImage: "sparkles"
+                            systemImage: "list.bullet.indent"
                         ) }}.disabled(empty || busy)
                     }
                 } footer: { Text("「按行整理」把每一行变成一项；「让奶蛙整理」会把文字发给模型，拆成可执行的步骤。保存前可以预览和修改。") }
@@ -50,10 +50,15 @@ struct SpaceComposer: View {
                         }
                         ForEach(draft.steps) { step in PickRow(pick: step.pick) }
                             .onDelete { preview?.steps.remove(atOffsets: $0) }
-                        Button("保存空间") { dismiss(); open(draft) }.disabled(draft.steps.isEmpty || draft.name.isEmpty)
                     }
                 }
-            }.navigationTitle("整理成空间").toolbar { Button("取消") { dismiss() }}
+            }.navigationTitle("整理成空间").navigationBarTitleDisplayMode(.inline).toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { if let room = preview { dismiss(); open(room) } }
+                        .disabled(preview.map { $0.steps.isEmpty || $0.name.isEmpty } ?? true)
+                }
+            }
         }
     }
 

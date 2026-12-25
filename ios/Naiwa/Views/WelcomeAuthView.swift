@@ -2,18 +2,27 @@ import AuthenticationServices
 import SwiftUI
 import UIKit
 
-/// Minimal sign-in screen: Apple, optional Google (when enabled on server), and email.
+/// First screen: pair with the Mac Naiwa runs on. Builds with a server of their own (NAIWA_CLOUD_URL) also
+/// offer the older account sign-in: Apple, Google (when enabled there), and email.
 struct WelcomeAuthView: View {
     @Bindable var store: AgentStore
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var step: Step = .options
+    @State private var step: Step = .pair
+    @State private var pairing: PairSheet.Mode?
     @State private var isCreatingAccount = false
     @State private var displayName = ""
     @State private var email = ""
     @State private var password = ""
 
-    private enum Step { case options, email }
+    private enum Step { case pair, options, email }
+
+    /// The build's own server, if it has one.
+    private var accountServer: String? {
+        guard let url = Bundle.main.object(forInfoDictionaryKey: "NaiwaCloudURL") as? String,
+              URL(string: url)?.host()?.isEmpty == false else { return nil }
+        return url
+    }
 
     private var palette: NaiwaPalette { NaiwaPalette(colorScheme) }
     private var primaryInk: Color { palette.ink }
@@ -25,7 +34,7 @@ struct WelcomeAuthView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Spacer()
-                    if step == .options {
+                    if step != .email {
                         header
                     } else {
                         Text(isCreatingAccount ? "创建奶蛙账号" : "欢迎回来")
@@ -36,6 +45,8 @@ struct WelcomeAuthView: View {
 
                     VStack(spacing: 12) {
                         switch step {
+                        case .pair:
+                            pairStep
                         case .options:
                             optionsStep
                         case .email:
@@ -53,12 +64,16 @@ struct WelcomeAuthView: View {
                     }
                     .disabled(store.isAuthenticating)
 
-                    Text("继续即表示同意 Naiwa 的条款和隐私政策。")
-                        .font(.system(size: 12, weight: .medium))
+                    if step != .pair {
+                        Button("返回配对") {
+                            store.authError = nil
+                            step = .pair
+                        }
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(secondaryInk)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 20)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.top, 8)
+                    }
                 }
                 .padding(24)
                 .frame(minHeight: geo.size.height)
@@ -70,7 +85,7 @@ struct WelcomeAuthView: View {
         .animation(.snappy, value: isCreatingAccount)
         .animation(.snappy, value: store.authError)
         .sensoryFeedback(.error, trigger: store.authError) { _, new in new != nil }
-        .task { await store.loadAuthProviders() }
+        .sheet(item: $pairing) { PairSheet(store: store, mode: $0) }
     }
 
     private var header: some View {
@@ -82,19 +97,43 @@ struct WelcomeAuthView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.5 : 0.12), radius: 12, x: 0, y: 5)
 
-            Text("你好，我是奶蛙。")
-                .font(.system(size: 36, weight: .bold))
+            Text(step == .pair ? "在你的 Mac 上\n运行奶蛙" : "使用已有账号")
+                .font(.largeTitle.bold())
                 .foregroundStyle(primaryInk)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("把想做的事先放在这里。等你有空，我们一起挑一件。")
-                .font(.system(size: 16.5, weight: .regular))
+            Text(step == .pair
+                ? "1. 在旧 Mac 或 Mac mini 上装好奶蛙\n2. 扫它显示的二维码，手机就连上了"
+                : "登录之前的云端账号。之后可以在「我的」里换到自己的 Mac。")
+                .font(.callout)
+                .lineSpacing(5)
                 .foregroundStyle(secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     // MARK: - Steps
+
+    private var pairStep: some View {
+        VStack(spacing: 12) {
+            Button { pairing = .scan } label: { Label("扫码配对", systemImage: "qrcode.viewfinder") }
+                .buttonStyle(NaiwaPrimaryButton())
+            Button("手动输入") { pairing = .manual }
+                .buttonStyle(NaiwaSecondaryButton())
+            if let server = accountServer {
+                Button("使用已有账号登录") {
+                    // The last server used may have been a Mac.
+                    store.serverURL = server
+                    store.authError = nil
+                    step = .options
+                    Task { await store.loadAuthProviders() }
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(secondaryInk)
+                .frame(minHeight: 44)
+            }
+        }
+    }
 
     private var optionsStep: some View {
         VStack(spacing: 12) {
@@ -139,7 +178,7 @@ struct WelcomeAuthView: View {
                 .submitLabel(.go)
                 .onSubmit(submitEmailAuth)
                 .padding(.horizontal, 20)
-                .frame(height: 54)
+                .frame(minHeight: 54)
                 .background(fieldBg, in: Capsule())
 
             Button(action: submitEmailAuth) {
@@ -153,7 +192,7 @@ struct WelcomeAuthView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(canSubmitEmail ? palette.onInk : secondaryInk)
                 .frame(maxWidth: .infinity)
-                .frame(height: 54)
+                .frame(minHeight: 54)
                 .background(
                     canSubmitEmail ? palette.ink : palette.subtleFill,
                     in: Capsule()
@@ -190,7 +229,7 @@ struct WelcomeAuthView: View {
             .foregroundStyle(primaryInk)
             .autocorrectionDisabled()
             .padding(.horizontal, 20)
-            .frame(height: 54)
+            .frame(minHeight: 54)
             .background(fieldBg, in: Capsule())
     }
 
@@ -252,7 +291,7 @@ private struct AppleSignInCapsuleButton: View {
             }
             .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
+            .frame(minHeight: 54)
             .background(colorScheme == .dark ? Color.white : Color.black, in: Capsule())
         }
         .buttonStyle(.plain)
@@ -318,7 +357,7 @@ private struct AuthOptionButton: View {
             }
             .foregroundStyle(NaiwaPalette(colorScheme).ink)
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
+            .frame(minHeight: 54)
             .modifier(AuthGlassCapsuleModifier(colorScheme: colorScheme))
         }
         .buttonStyle(.plain)

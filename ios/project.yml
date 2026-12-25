@@ -25,8 +25,8 @@ targets:
         DEVELOPMENT_TEAM: $(NAIWA_TEAM_ID)
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Naiwa/Resources/Naiwa.entitlements
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "3"
         SWIFT_VERSION: "5.9"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Naiwa
@@ -39,8 +39,13 @@ targets:
       path: Naiwa/Resources/Info.plist
       properties:
         CFBundleDisplayName: Naiwa
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NaiwaCloudURL: $(NAIWA_CLOUD_URL)
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Naiwa uses the camera to scan your Mac's pairing code and to take photos you send in chat.
+        NSPhotoLibraryUsageDescription: Naiwa shows your recent photos so you can send them in chat.
+        NSLocalNetworkUsageDescription: Naiwa connects to the Mac it runs on over your local network.
         NSMicrophoneUsageDescription: Naiwa uses the microphone for hold-to-talk voice messages.
         NSSpeechRecognitionUsageDescription: Naiwa transcribes your hold-to-talk voice messages into text.
         NSCalendarsFullAccessUsageDescription: Naiwa reads your calendar so it can answer questions about your schedule and plan your day.
@@ -54,6 +59,13 @@ targets:
               - naiwa
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          # Plain HTTP to your own Mac over Tailscale (WireGuard already encrypts it).
+          NSExceptionDomains:
+            100.64.0.0/10:
+              NSExceptionAllowsInsecureHTTPLoads: true
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
     dependencies:
       - target: NaiwaShare
         embed: true
@@ -66,8 +78,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(NAIWA_BUNDLE_ID).Share
         DEVELOPMENT_TEAM: $(NAIWA_TEAM_ID)
         SWIFT_VERSION: "5.9"
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "3"
         CODE_SIGN_ENTITLEMENTS: NaiwaShare/Share.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES

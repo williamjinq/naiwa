@@ -1,4 +1,8 @@
 import Foundation
+import os
+
+/// Network details go to the log only; the screen gets short, human Chinese (see `errorDescription`).
+let netLog = Logger(subsystem: "dev.naiwa.app", category: "network")
 
 enum CloudClientError: LocalizedError {
     case invalidURL
@@ -6,15 +10,66 @@ enum CloudClientError: LocalizedError {
     case httpError(Int, String)
     case decodingError(String)
 
+    /// What the user sees. Server bodies never reach here raw: `extractServerError` keeps only the few
+    /// messages that were written for people; everything else falls back to a message by status.
     var errorDescription: String? {
         switch self {
-        case .invalidURL: return "Invalid Cloud Agent URL"
-        case .unauthorized(let msg): return msg
-        case .httpError(_, let msg): return msg
-        case .decodingError(let msg): return "Decode error: \(msg)"
+        case .invalidURL: return FriendlyError.unreachable
+        case .unauthorized(let msg): return FriendlyError.isHuman(msg) ? msg : "登录过期了，重新登录一下"
+        case .httpError(let code, let msg): return FriendlyError.isHuman(msg) ? msg : FriendlyError.forStatus(code)
+        case .decodingError: return FriendlyError.unreachable
         }
     }
 }
+
+/// Fixed, short copy for anything that goes wrong on the network.
+enum FriendlyError {
+    static let offline = "网络不太好，稍后再试"
+    static let unreachable = "连不上你的 Mac，看看它是不是醒着、联着网"
+    static let busy = "奶蛙这会儿有点忙，稍后再试"
+
+    static func message(for error: Error) -> String {
+        netLog.error("request failed: \(String(describing: error), privacy: .public)")
+        if let error = error as? CloudClientError { return error.errorDescription ?? unreachable }
+        if let error = error as? URLError {
+            switch error.code {
+            case .timedOut: return "你的 Mac 半天没回应，稍后再试"
+            // The phone itself is offline; anything else means the Mac didn't answer.
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: return offline
+            default: return unreachable
+            }
+        }
+        if (error as NSError).domain == NSURLErrorDomain { return offline }
+        return unreachable
+    }
+
+    static func forStatus(_ code: Int) -> String {
+        switch code {
+        case 0: return offline
+        case 429: return busy
+        case 500...: return unreachable
+        default: return "没办成，稍后再试"
+        }
+    }
+
+    /// Copy the app itself wrote in Chinese (e.g. 「删除失败」), as opposed to a server body or English.
+    static func isHuman(_ text: String) -> Bool {
+        guard !text.isEmpty, text.count <= 40,
+              text.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) else { return false }
+        return !text.contains("<") && !text.contains("{") && !text.contains("http") && !text.contains("Error")
+    }
+}
+
+#if DEBUG
+/// QA switches, as launch arguments:
+/// - `-naiwaSimulateOffline 1`: every request fails as if the phone had no network.
+/// - `-naiwaSimulateStall 1`: the chat stream connects but 奶蛙 never answers (tests the turn cap).
+/// - `-naiwaTurnTimeout <seconds>`: the cap on one chat turn (default 60).
+enum NetSim {
+    static var offline: Bool { UserDefaults.standard.bool(forKey: "naiwaSimulateOffline") }
+    static var stall: Bool { UserDefaults.standard.bool(forKey: "naiwaSimulateStall") }
+}
+#endif
 
 enum ChatStreamEvent {
     case userMessage(ChatMessage)
@@ -49,15 +104,36 @@ struct CloudAgentClient {
         return request
     }
 
-    private func extractServerError(_ data: Data, statusCode: Int) -> String {
+    /// Logs the body; returns only messages meant for people (sign-in errors, in Chinese), else "".
+    private func extractServerError(_ data: Data, statusCode: Int, path: String?) -> String {
+        let body = String(data: data.prefix(600), encoding: .utf8) ?? ""
+        netLog.error("HTTP \(statusCode) \(path ?? "", privacy: .public): \(body, privacy: .public)")
         struct ErrorEnvelope: Decodable { let error: String }
-        if let decoded = try? JSONDecoder().decode(ErrorEnvelope.self, from: data), !decoded.error.isEmpty {
-            return decoded.error
+        guard let decoded = try? JSONDecoder().decode(ErrorEnvelope.self, from: data) else { return "" }
+        switch decoded.error {
+        case "Incorrect email or password.": return "邮箱或密码不对"
+        case "An account with this email already exists.": return "这个邮箱已经注册过了"
+        case "Password must be at least 6 characters.": return "密码至少要 6 位"
+        case "Email and password are required.": return "邮箱和密码都要填"
+        // The host's own Chinese messages (pairing, missing settings) are written for people: show them.
+        default: return FriendlyError.isHuman(decoded.error) ? decoded.error : ""
         }
-        if let text = String(data: data, encoding: .utf8), !text.isEmpty {
-            return text
+    }
+
+    /// A 401 from the worker's auth check (a JSON body), not from a proxy or captive portal in between.
+    private static func isWorker401(_ http: HTTPURLResponse, _ data: Data) -> Bool {
+        guard http.statusCode == 401 else { return false }
+        return (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
+    }
+
+    /// Debug-only failure injection (see `NetSim`).
+    static func simulateFailureIfNeeded() async throws {
+        #if DEBUG
+        if NetSim.offline {
+            try? await Task.sleep(for: .milliseconds(400))
+            throw URLError(.notConnectedToInternet)
         }
-        return HTTPURLResponse.localizedString(forStatusCode: statusCode)
+        #endif
     }
 
     func send<T: Decodable>(_ request: URLRequest) async throws -> T {
@@ -65,21 +141,24 @@ struct CloudAgentClient {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
+            netLog.error("decode \(String(describing: T.self), privacy: .public) failed: \(String(describing: error), privacy: .public)")
             throw CloudClientError.decodingError(error.localizedDescription)
         }
     }
 
     /// The checked response body, undecoded.
     private func sendForData(_ request: URLRequest) async throws -> Data {
+        try await Self.simulateFailureIfNeeded()
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw CloudClientError.httpError(0, "No HTTP response")
+            throw CloudClientError.httpError(0, "")
         }
-        if http.statusCode == 401 {
-            throw CloudClientError.unauthorized(extractServerError(data, statusCode: 401))
+        let path = request.url?.path
+        if Self.isWorker401(http, data) {
+            throw CloudClientError.unauthorized(extractServerError(data, statusCode: 401, path: path))
         }
         guard (200...299).contains(http.statusCode) else {
-            throw CloudClientError.httpError(http.statusCode, extractServerError(data, statusCode: http.statusCode))
+            throw CloudClientError.httpError(http.statusCode, extractServerError(data, statusCode: http.statusCode, path: path))
         }
         return data
     }
@@ -167,11 +246,14 @@ struct CloudAgentClient {
     }
 
     /// Also returns the raw body, which the app keeps on disk to open instantly next launch.
-    func fetchBootstrapWithData() async throws -> (payload: BootstrapPayload, data: Data) {
-        let data = try await sendForData(try makeRequest(path: "/api/bootstrap"))
+    func fetchBootstrapWithData(timeout: TimeInterval = 20) async throws -> (payload: BootstrapPayload, data: Data) {
+        var req = try makeRequest(path: "/api/bootstrap")
+        req.timeoutInterval = max(3, timeout)
+        let data = try await sendForData(req)
         do {
             return (try JSONDecoder().decode(BootstrapPayload.self, from: data), data)
         } catch {
+            netLog.error("decode bootstrap failed: \(String(describing: error), privacy: .public)")
             throw CloudClientError.decodingError(error.localizedDescription)
         }
     }
@@ -203,6 +285,7 @@ struct CloudAgentClient {
 
     func deleteMemory(id: String) async throws {
         let req = try makeRequest(path: "/api/memories/\(id)", method: "DELETE")
+        try await Self.simulateFailureIfNeeded()
         let (_, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw CloudClientError.httpError(500, "Failed to delete memory")
@@ -234,6 +317,7 @@ struct CloudAgentClient {
 
     func deleteRoutine(id: String) async throws {
         let req = try makeRequest(path: "/api/routines/\(id)", method: "DELETE")
+        try await Self.simulateFailureIfNeeded()
         let (_, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw CloudClientError.httpError(500, "Failed to delete routine")
@@ -283,6 +367,7 @@ struct CloudAgentClient {
 
     func clearChatHistory() async throws {
         let req = try makeRequest(path: "/api/chat/history", method: "DELETE")
+        try await Self.simulateFailureIfNeeded()
         let (_, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw CloudClientError.httpError(500, "Failed to clear chat")
@@ -350,21 +435,24 @@ struct CloudAgentClient {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 120
         config.timeoutIntervalForResource = 180
-        config.waitsForConnectivity = true
+        // Fail fast when offline: the chat shows 没发出去 + 重试 instead of typing dots for minutes.
+        config.waitsForConnectivity = false
         config.allowsCellularAccess = true
         config.allowsExpensiveNetworkAccess = true
         return URLSession(configuration: config)
     }()
 
-    func sendChatOnce(message: String) async throws -> (userMessage: ChatMessage, message: ChatMessage?) {
-        struct Body: Encodable { let message: String }
+    /// `clientMessageID` is the same for every attempt at one message, so the worker can drop repeats.
+    func sendChatOnce(message: String, images: [Data] = [], files: [PendingChatFile] = [], clientMessageID: String, timeout: TimeInterval) async throws -> (userMessage: ChatMessage, message: ChatMessage?) {
+        struct Body: Encodable { let message: String; let clientMessageId: String; let images: [String]?; let files: [ChatFilePayload]? }
         struct Response: Decodable {
             let userMessage: ChatMessage
             let message: ChatMessage?
         }
-        let body = try JSONEncoder().encode(Body(message: message))
+        let body = try JSONEncoder().encode(Body(message: message, clientMessageId: clientMessageID,
+                                                 images: Self.imagePayload(images), files: Self.filePayload(files)))
         var req = try makeRequest(path: "/api/chat", method: "POST", body: body)
-        req.timeoutInterval = 120
+        req.timeoutInterval = max(3, timeout)
         req.assumesHTTP3Capable = false
         let res: Response = try await send(req)
         return (res.userMessage, res.message)
@@ -379,39 +467,76 @@ struct CloudAgentClient {
         let _: Response = try await send(req)
     }
 
-    func streamChat(message: String) -> AsyncThrowingStream<ChatStreamEvent, Error> {
-        struct Body: Encodable { let message: String }
-        return stream(body: { try JSONEncoder().encode(Body(message: message)) })
+    /// Ends with `URLError(.timedOut)` after `timeout` seconds, however alive the connection looks.
+    /// `images`: JPEGs sent as `data:image/jpeg;base64,...` (at most `ChatPhotoKit.limit`); the key is left
+    /// out when there are none. `files`: documents as `{ name, mime, text }` (at most `ChatFileKit.limit`),
+    /// left out when there are none. With photos or files, `message` may be empty.
+    func streamChat(message: String, images: [Data] = [], files: [PendingChatFile] = [], clientMessageID: String, timeout: TimeInterval) -> AsyncThrowingStream<ChatStreamEvent, Error> {
+        struct Body: Encodable { let message: String; let clientMessageId: String; let images: [String]?; let files: [ChatFilePayload]? }
+        return stream(timeout: timeout, body: {
+            try JSONEncoder().encode(Body(message: message, clientMessageId: clientMessageID,
+                                          images: Self.imagePayload(images), files: Self.filePayload(files)))
+        })
+    }
+
+    /// One document in a chat request: `{ "name": "...", "mime": "application/pdf", "text": "..." }`.
+    struct ChatFilePayload: Encodable {
+        let name: String
+        let mime: String
+        let text: String
+    }
+
+    private static func imagePayload(_ images: [Data]) -> [String]? {
+        images.isEmpty ? nil : images.prefix(ChatPhotoKit.limit).map(ChatPhotoKit.dataURL)
+    }
+
+    private static func filePayload(_ files: [PendingChatFile]) -> [ChatFilePayload]? {
+        files.isEmpty ? nil : files.prefix(ChatFileKit.limit).map { ChatFilePayload(name: $0.name, mime: $0.mime, text: $0.text) }
     }
 
     /// Saves the user's reactions on one of Naiwa's replies and lets Naiwa respond to the `added` ones.
     /// No `user_message` event; `done` carries `nil` when Naiwa chose to stay silent.
-    func streamReactionTurn(messageID: String, reactions: [String], added: [String]) -> AsyncThrowingStream<ChatStreamEvent, Error> {
-        struct Reaction: Encodable { let messageId: String; let reactions: [String]; let added: [String] }
+    /// `part` / `partText`: the bubble of a split reply the emoji went on, so Naiwa answers about that line.
+    func streamReactionTurn(messageID: String, reactions: [String], added: [String],
+                            part: Int? = nil, partText: String? = nil) -> AsyncThrowingStream<ChatStreamEvent, Error> {
+        struct Reaction: Encodable {
+            let messageId: String; let reactions: [String]; let added: [String]
+            let part: Int?; let partText: String?
+        }
         struct Body: Encodable { let reaction: Reaction }
-        return stream(body: {
-            try JSONEncoder().encode(Body(reaction: Reaction(messageId: messageID, reactions: reactions, added: added)))
+        return stream(timeout: 60, body: {
+            try JSONEncoder().encode(Body(reaction: Reaction(messageId: messageID, reactions: reactions, added: added,
+                                                             part: part, partText: partText)))
         })
     }
 
-    private func stream(body makeBody: @escaping () throws -> Data) -> AsyncThrowingStream<ChatStreamEvent, Error> {
+    private func stream(timeout: TimeInterval = 120, body makeBody: @escaping () throws -> Data) -> AsyncThrowingStream<ChatStreamEvent, Error> {
         AsyncThrowingStream { continuation in
-            Task {
+            let reader = Task {
                 do {
+                    try await Self.simulateFailureIfNeeded()
                     let body = try makeBody()
                     var req = try makeRequest(path: "/api/chat/stream", method: "POST", body: body)
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-                    req.timeoutInterval = 120
+                    req.timeoutInterval = min(120, max(5, timeout))
                     req.assumesHTTP3Capable = false
+                    #if DEBUG
+                    if NetSim.stall {
+                        try await Task.sleep(for: .seconds(3600))
+                    }
+                    #endif
 
                     let (bytes, response) = try await Self.streamSession.bytes(for: req)
                     guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                        if code == 401 {
-                            throw CloudClientError.unauthorized("Session expired. Please sign in again.")
+                        var head = Data()
+                        for try await byte in bytes { head.append(byte); if head.count >= 600 { break } }
+                        netLog.error("stream HTTP \(code): \(String(data: head, encoding: .utf8) ?? "", privacy: .public)")
+                        if let http = response as? HTTPURLResponse, Self.isWorker401(http, head) {
+                            throw CloudClientError.unauthorized("")
                         }
-                        throw CloudClientError.httpError(code, "Stream failed (\(code))")
+                        throw CloudClientError.httpError(code, "")
                     }
 
                     var currentEvent = ""
@@ -501,6 +626,18 @@ struct CloudAgentClient {
                 } catch {
                     continuation.finish(throwing: error)
                 }
+            }
+            // The worker's heartbeat keeps a stalled turn's connection alive: cap the whole stream.
+            let watchdog = Task {
+                try? await Task.sleep(for: .seconds(timeout))
+                guard !Task.isCancelled else { return }
+                netLog.error("chat stream hit its \(Int(timeout)) s cap")
+                continuation.finish(throwing: URLError(.timedOut))
+                reader.cancel()
+            }
+            continuation.onTermination = { _ in
+                reader.cancel()
+                watchdog.cancel()
             }
         }
     }

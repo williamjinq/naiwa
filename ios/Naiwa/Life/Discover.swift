@@ -7,6 +7,9 @@ struct DiscoverView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var newRoutine = false
     @State private var showFeeds = false
+    @AppStorage(DiscoverDemo.storageKey) private var demo = false
+    /// `-naiwaDemoFeed 1` opens on the feed instead of the cards, for screenshots.
+    @State private var cardMode = !UserDefaults.standard.bool(forKey: "naiwaDemoFeed")
 
     private var palette: NaiwaPalette { NaiwaPalette(scheme) }
     private var reports: [Pick] { life.reports(store.runs, routines: store.routines) }
@@ -14,8 +17,90 @@ struct DiscoverView: View {
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+                header
+                if demo {
+                    DiscoverDemoView(cardMode: cardMode)
+                } else {
+                    realFeed
+                }
+            }
+            .background(palette.canvas.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("发现")
+            .navigationDestination(for: Pick.self) { PickDetail(pick: $0) }
+            .navigationDestination(isPresented: $showFeeds) { FeedsView() }
+            .sheet(isPresented: $newRoutine) { RoutineEditor() }
+            .task { await life.updateFeeds() }
+        }
+    }
+
+    /// Date, title and controls in one row, in place of a navigation bar that would leave the top empty.
+    private var header: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Date(), format: .dateTime.month().day().weekday(.wide))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.softInk)
+                Text("发现")
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(palette.ink)
+            }
+            Spacer()
+            if demo { modeSwitch }
+            Menu {
+                Button { newRoutine = true } label: { Label("新建定时任务", systemImage: "clock.badge.plus") }
+                Button { showFeeds = true } label: { Label("管理 RSS 订阅", systemImage: "dot.radiowaves.up.forward") }
+                Divider()
+                Toggle(isOn: $demo.animation(.snappy)) { Label("演示数据", systemImage: "tray.full") }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(palette.subtleFill))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("添加")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+    }
+
+    /// Cards ⇄ feed, as two icons in one capsule.
+    private var modeSwitch: some View {
+        HStack(spacing: 2) {
+            ForEach([true, false], id: \.self) { cards in
+                let on = cardMode == cards
+                Button {
+                    withAnimation(.snappy) { cardMode = cards }
+                } label: {
+                    Image(systemName: cards ? "rectangle.stack" : "list.bullet")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(on ? palette.onInk : palette.softInk)
+                        .frame(width: 34, height: 32)
+                        .background(Capsule().fill(on ? palette.ink : .clear))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(cards ? "卡片" : "信息流")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(palette.subtleFill))
+        .sensoryFeedback(.selection, trigger: cardMode)
+    }
+
+    private var realFeed: some View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    if MacLink.shared.reach == .offline {
+                        Label("连不上你的 Mac，先看之前的内容。", systemImage: "wifi.exclamationmark")
+                            .font(.system(size: 14))
+                            .foregroundStyle(palette.softInk)
+                    }
                     if reports.isEmpty && articles.isEmpty {
                         emptyState
                     }
@@ -39,24 +124,10 @@ struct DiscoverView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 28)
             }
-            .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle("发现")
-            .toolbar {
-                Menu {
-                    Button { newRoutine = true } label: { Label("新建定时任务", systemImage: "clock.badge.plus") }
-                    Button { showFeeds = true } label: { Label("管理 RSS 订阅", systemImage: "dot.radiowaves.up.forward") }
-                } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("添加")
-            }
-            .navigationDestination(for: Pick.self) { PickDetail(pick: $0) }
-            .navigationDestination(isPresented: $showFeeds) { FeedsView() }
-            .sheet(isPresented: $newRoutine) { RoutineEditor() }
             .refreshable {
                 await store.refresh(announce: false)
                 await life.updateFeeds(force: true)
             }
-            .task { await life.updateFeeds() }
-        }
     }
 
     private func sectionTitle(_ text: String) -> some View {
@@ -260,7 +331,7 @@ struct RoutineEditor: View {
                     }
                     DatePicker("时间", selection: $time, displayedComponents: .hourAndMinute)
                 } footer: {
-                    Text("到点由云端的奶蛙执行，结果出现在「发现」里。")
+                    Text("到点由你 Mac 上的奶蛙执行，Mac 要开着，结果出现在「发现」里。")
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }

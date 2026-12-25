@@ -163,14 +163,17 @@ extension CloudAgentClient {
 // MARK: - Store
 
 extension AgentStore {
-    func loadPersonalInfo() async {
-        guard isAuthenticated, !isDemo else { return }
+    /// False when the list couldn't be read (what's shown may be stale or empty for that reason).
+    @discardableResult
+    func loadPersonalInfo() async -> Bool {
+        guard isAuthenticated, !isDemo else { return true }
         do {
             let payload = try await client.fetchPersonalInfo()
             personalInfo = payload.items
             personalInfoReads = payload.reads
+            return true
         } catch {
-            print("personal info load failed: \(error)")
+            return false
         }
     }
 
@@ -203,6 +206,7 @@ struct PersonalInfoSection: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var editor: PersonalInfoEditorTarget?
     @State private var detail: PersonalInfoItem?
+    @State private var loadFailed = false
 
     private var palette: NaiwaPalette { NaiwaPalette(colorScheme) }
     /// How much of each card shows above the next one in the stack.
@@ -237,7 +241,16 @@ struct PersonalInfoSection: View {
                 }
             }
 
-            if store.personalInfo.isEmpty {
+            if loadFailed {
+                HStack {
+                    Text("没读到证件夹，可能是连不上你的 Mac。").font(.system(size: 13)).foregroundStyle(palette.softInk)
+                    Spacer()
+                    Button("重试") { Task { loadFailed = !(await store.loadPersonalInfo()) } }
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.ink)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            if store.personalInfo.isEmpty, !loadFailed {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("还没有证件")
                         .font(.system(size: 15, weight: .semibold))
@@ -252,7 +265,7 @@ struct PersonalInfoSection: View {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .stroke(palette.dashed, style: StrokeStyle(lineWidth: 1, dash: [3.5, 3.5]))
                 )
-            } else {
+            } else if !store.personalInfo.isEmpty {
                 ZStack(alignment: .top) {
                     ForEach(Array(sorted.enumerated()), id: \.element.id) { i, item in
                         DocumentCard(item: item)
@@ -272,7 +285,7 @@ struct PersonalInfoSection: View {
             }
         }
         .task {
-            await store.loadPersonalInfo()
+            loadFailed = !(await store.loadPersonalInfo())
             #if DEBUG
             if store.isDemo, let tab = UserDefaults.standard.string(forKey: "naiwaDemoTab"), tab.hasPrefix("doc:") {
                 detail = store.personalInfo.first { $0.id == String(tab.dropFirst(4)) }
@@ -521,7 +534,7 @@ private struct PersonalInfoEditorSheet: View {
                     TextField("备注", text: $notes, axis: .vertical)
                         .lineLimit(2...5)
                 } footer: {
-                    Text("加密保存在云端，不会写进记忆。\(store.agentName) 订票、填表时会自己读取，每次读取都有记录。")
+                    Text("加密保存在你的 Mac 上，不会写进记忆。\(store.agentName) 订票、填表时会自己读取，每次读取都有记录。")
                 }
                 if let error {
                     Section { Text(error).foregroundStyle(.red).font(.footnote) }

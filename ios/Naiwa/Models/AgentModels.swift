@@ -72,7 +72,8 @@ struct Routine: Identifiable, Codable, Hashable {
 
     var minutesUntilNextRun: Int {
         guard let date = ISO8601Parser.parse(nextRunAt) else { return intervalMinutes }
-        let diff = Int(date.timeIntervalSinceNow / 60)
+        // Rounded up: a task set for 3 hours from now reads 3 小时后, not 2 after the first second ticks by.
+        let diff = Int((date.timeIntervalSinceNow / 60).rounded(.up))
         return max(0, diff)
     }
 }
@@ -121,12 +122,39 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     let createdAt: String
     /// Emoji reactions in the order added. On an assistant message they're the user's; on a user message, Naiwa's.
     var reactions: [String] = []
+    /// Photos sent with the message: server paths like `/api/chat/images/<messageId>-<n>.jpg`, loaded with
+    /// the session token (see `ChatImageLoader`). nil when it has none.
+    var images: [String]? = nil
+    /// Documents sent with the message (metadata only; their text went to the model). nil when it has none.
+    var files: [ChatFileMeta]? = nil
 
     var isUser: Bool { role == "user" }
 }
 
+/// A document attached to a message: its name, type and how many characters of text it carried.
+struct ChatFileMeta: Codable, Hashable {
+    let name: String
+    let mime: String
+    let chars: Int
+
+    init(name: String, mime: String, chars: Int) {
+        self.name = name
+        self.mime = mime
+        self.chars = chars
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = (try? c.decode(String.self, forKey: .name)) ?? "文件"
+        mime = (try? c.decode(String.self, forKey: .mime)) ?? "text/plain"
+        chars = (try? c.decode(Int.self, forKey: .chars)) ?? 0
+    }
+
+    private enum CodingKeys: String, CodingKey { case name, mime, chars }
+}
+
 extension ChatMessage {
-    private enum CodingKeys: String, CodingKey { case id, role, content, toolEvents, createdAt, reactions }
+    private enum CodingKeys: String, CodingKey { case id, role, content, toolEvents, createdAt, reactions, images, files }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -136,6 +164,11 @@ extension ChatMessage {
         toolEvents = try c.decode([ToolEvent].self, forKey: .toolEvents)
         createdAt = try c.decode(String.self, forKey: .createdAt)
         reactions = try c.decodeIfPresent([String].self, forKey: .reactions) ?? []
+        // Lenient: a missing, null or malformed list is just no photos.
+        let images = (try? c.decodeIfPresent([String].self, forKey: .images)) ?? nil
+        self.images = images?.isEmpty == false ? images : nil
+        let files = (try? c.decodeIfPresent([ChatFileMeta].self, forKey: .files)) ?? nil
+        self.files = files?.isEmpty == false ? files : nil
     }
 }
 
@@ -145,7 +178,7 @@ enum LLMProvider: String, Codable, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .cloud: return "Cloud Default (Gemini 4 Neon)"
+        case .cloud: return "Mac 上的默认模型"
         case .gemini: return "Personal Google / Vertex Gemini"
         case .openai: return "Personal OpenAI / Compatible"
         case .anthropic: return "Personal Anthropic Claude"
@@ -218,7 +251,7 @@ struct AgentTask: Identifiable, Codable, Hashable {
     var statusText: String {
         switch status {
         case "queued": return "排队中"
-        case "running": return "进行中"
+        case "running": return "在做"
         case "waiting_approval": return "等你确认"
         case "waiting_input": return computer?.needsYou == true ? "等你接手" : "等你回复"
         case "done": return "已完成"
@@ -236,10 +269,19 @@ struct AgentTask: Identifiable, Codable, Hashable {
             return question ?? "等你回复"
         case "waiting_approval": return progressNote ?? "有一步等你确认"
         case "done": return resultSummary ?? "做完了"
-        case "failed": return error ?? "这次没做成"
+        case "failed": return shownError ?? "这次没做成"
         case "cancelled": return "已经停下了"
         default: return progressNote ?? "准备开始"
         }
+    }
+
+    /// The failure as the user should read it: the agent's own Chinese sentence, never a raw
+    /// server/database error (e.g. "D1_ERROR: Your account has exceeded…").
+    var shownError: String? {
+        guard let error, !error.isEmpty else { return nil }
+        let cjk = error.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        let technical = ["Error", "ERROR", "error:", "exceeded", "{", "http", "Exception", "timeout", "SQL"].contains { error.contains($0) }
+        return cjk && !technical ? error : "这次没做成，稍后再试一次"
     }
 }
 
@@ -292,10 +334,30 @@ enum ISO8601Parser {
 
     static func shortTime(_ raw: String) -> String {
         guard let date = parse(raw) else { return "" }
+        return hourMinute.string(from: date)
+    }
+
+    /// "14:20" today, "昨天 14:20", else "12月15日 14:20": a bare time on an old row reads as today.
+    static func dayTime(_ raw: String) -> String {
+        guard let date = parse(raw) else { return "" }
+        let time = hourMinute.string(from: date)
+        if Calendar.current.isDateInToday(date) { return time }
+        if Calendar.current.isDateInYesterday(date) { return "昨天 " + time }
+        return monthDay.string(from: date) + " " + time
+    }
+
+    private static let hourMinute: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
-    }
+        return formatter
+    }()
+
+    private static let monthDay: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日"
+        return formatter
+    }()
 }
 
 struct DreamResult: Decodable {

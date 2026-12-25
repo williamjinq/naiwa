@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: - Full screen live view + takeover
 
-/// The task's browser, full screen, like an in-app browser. The cloud browser is a phone sized to this very
+/// The task's browser, full screen, like an in-app browser. The Mac's browser is a phone sized to this very
 /// screen, so its page shows 1:1: taps, swipes and the iPhone keyboard work on it directly when the user has it.
 struct ComputerScreenView: View {
     @Bindable var store: AgentStore
@@ -147,6 +147,8 @@ struct ComputerScreenView: View {
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(.white.opacity(0.14)))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("关闭")
 
@@ -155,7 +157,7 @@ struct ComputerScreenView: View {
                     if meta?.isSecure == true {
                         Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))
                     }
-                    Text(meta?.host ?? store.task(taskID)?.title ?? "云电脑")
+                    Text(meta?.host ?? store.task(taskID)?.title ?? "Mac 的浏览器")
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                 }
@@ -210,7 +212,7 @@ struct ComputerScreenView: View {
             .clipped()
             .onAppear { pageFrame = geo.frame(in: .global) }
             .onChange(of: geo.size) { _, _ in pageFrame = geo.frame(in: .global) }
-            // The cloud phone takes this exact size, so its page shows 1:1.
+            // The page takes this exact size, so its page shows 1:1.
             .task(id: "\(Int(geo.size.width))x\(Int(geo.size.height))-\(isLive)") {
                 await sendViewport(geo.size)
             }
@@ -366,10 +368,10 @@ struct ComputerScreenView: View {
             Image(systemName: "power")
                 .font(.system(size: 26, weight: .medium))
                 .foregroundStyle(.white.opacity(0.7))
-            Text("任务结束，这台电脑已经关了")
+            Text("任务结束，浏览器已经关了")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.white)
-            Text("登录状态已存好，下次任务还能用")
+            Text("登录留在你的 Mac 上，下次任务还能用")
                 .font(.system(size: 12.5))
                 .foregroundStyle(.white.opacity(0.55))
         }

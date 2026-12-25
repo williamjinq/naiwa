@@ -73,29 +73,45 @@ extension AgentStore {
             // Approval cards in the timeline need their action states.
             if detail.steps.contains(where: { $0.actionId != nil }) { await loadActions() }
         } catch {
-            bannerNotice = error.localizedDescription
+            // The detail opens on what the list already had; the chat's banner says when the network is down.
+            netLog.error("task detail load failed: \(String(describing: error), privacy: .public)")
         }
     }
 
     /// Adds details, changes the plan, or answers the task's question; the worker reads it next step.
-    func sendToTask(_ id: String, text: String) async -> Bool {
+    /// Returns nil when sent, else a short message for the task's page (it's a sheet over the chat).
+    func sendToTask(_ id: String, text: String) async -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        guard !trimmed.isEmpty else { return nil }
+        if isDemo {
+            // The scripted demo has no server: the note lands in the timeline like a sent one.
+            appendStep(TaskStep(id: "step_\(UUID().uuidString.prefix(6))", taskId: id, kind: "steer", name: nil, label: "你补充了",
+                                status: "pending", detail: trimmed, color: .sky, actionId: nil,
+                                createdAt: ISO8601DateFormatter().string(from: Date())))
+            return nil
+        }
         do {
             let step = try await client.messageTask(id: id, text: trimmed)
             appendStep(step)
-            return true
+            return nil
         } catch {
-            bannerNotice = error.localizedDescription
-            return false
+            return "没发出去：\(FriendlyError.message(for: error))"
         }
     }
 
-    func cancelTask(_ id: String) async {
+    /// Returns nil when stopped, else a short message for the task's page.
+    @discardableResult
+    func cancelTask(_ id: String) async -> String? {
+        if isDemo, var task = task(id) {
+            task.status = "cancelled"
+            upsertTask(task)
+            return nil
+        }
         do {
             upsertTask(try await client.cancelTask(id: id))
+            return nil
         } catch {
-            bannerNotice = error.localizedDescription
+            return "没停下：\(FriendlyError.message(for: error))"
         }
     }
 
@@ -374,7 +390,7 @@ extension AgentStore {
             for a in [
                 PendingAction(id: "act_chat", toolKey: "calendar_create_event", label: "新建日程", summary: "周日 15:00–16:00 · 看牙医\n日历：iPhone 日历", allowAlways: true,
                               status: "pending", result: nil, createdAt: Self.iso(-50), decidedAt: nil),
-                PendingAction(id: "act_sub", toolKey: "mcp:c1:create_order", label: "下单门票", summary: "SFMOMA 成人票 × 2 · 周六 10:00 · $60", allowAlways: false,
+                PendingAction(id: "act_sub", toolKey: "mac_run", label: "在你的 Mac 上执行命令", summary: "mkdir -p ~/Documents/票据 && mv ~/Downloads/SFMOMA*.pdf ~/Documents/票据/\n\n把买好的门票从「下载」挪到「票据」文件夹", allowAlways: false,
                               status: "pending", result: nil, createdAt: Self.iso(-110), decidedAt: nil,
                               taskId: "t_sub1", rootTaskId: "t_run2", taskTitle: "订 SFMOMA 门票", rootTaskTitle: "调研湾区周末展览"),
                 PendingAction(id: "act_mail", toolKey: "gmail_send", label: "发送邮件", summary: "收件人：landlord@example.com\n主题：Re: 12 月房租\n好的，我周五前转账，谢谢！", allowAlways: false,

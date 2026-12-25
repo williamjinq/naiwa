@@ -57,7 +57,7 @@ struct ModelSettingsSheet: View {
             Form {
                 Section {
                     Picker("模型来源", selection: $source) {
-                        Text("Naiwa 云端").tag(Source.cloud)
+                        Text(MacLink.shared.isPaired ? "Mac 上的配置" : "服务器配置").tag(Source.cloud)
                         Text("自带模型").tag(Source.own)
                     }
                     .pickerStyle(.segmented)
@@ -66,8 +66,8 @@ struct ModelSettingsSheet: View {
                 } footer: {
                     if source == .cloud {
                         Text(store.settings.cloudBrainReady
-                             ? "用这台 Naiwa 服务器配置的模型，不用自己填 Key。"
-                             : "这台服务器还没配置云端模型（LLM_API_KEY），先用「自带模型」吧。")
+                             ? "用你 Mac 上配好的模型，手机这边不用再填 Key。"
+                             : "你的 Mac 还没配置模型。可以在这里选「自带模型」填 Key，或在 Mac 上配置。")
                     }
                 }
 
@@ -149,7 +149,7 @@ struct ModelSettingsSheet: View {
         } header: {
             Text("API Key")
         } footer: {
-            Text("Key 加密存在你的 Naiwa 云端，不会留在手机上，App 也读不回来。换了接口类型或服务地址要重新填。")
+            Text("Key 加密存在你的 Mac，不会留在手机上，App 也读不回来。换了接口类型或服务地址要重新填。")
         }
 
         Section {

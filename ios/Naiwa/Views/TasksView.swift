@@ -52,13 +52,16 @@ private struct TaskCard: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(palette.softInk)
                     }
+                    // Always two lines tall and full width, so the card doesn't jump as steps come in.
                     Text(task?.oneLiner ?? "点开看进度")
                         .font(.system(size: 13))
                         .foregroundStyle(palette.softInk)
-                        .lineLimit(2)
+                        .lineLimit(2, reservesSpace: task?.isActive ?? true)
                         .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .contentTransition(.opacity)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(palette.softInk.opacity(0.7))
@@ -127,6 +130,8 @@ struct TaskDetailView: View {
     @State private var sending = false
     @State private var showBrief = false
     @State private var confirmCancel = false
+    /// Stopping or sending didn't go through (offline): said above the composer, not in the chat behind.
+    @State private var failure: String?
     @FocusState private var inputFocused: Bool
 
     private var palette: NaiwaPalette { NaiwaPalette(colorScheme) }
@@ -143,7 +148,7 @@ struct TaskDetailView: View {
                     }
                     // A takeover request shows as the screen card's own button, not as a question.
                     if task.status == "waiting_input", let q = task.question, !(task.computer?.needsYou ?? false) {
-                        callout(icon: "questionmark.bubble.fill", title: "它在问你", text: q)
+                        callout(icon: "questionmark.bubble.fill", title: "奶蛙在问你", text: q)
                     }
                     // A sub-task's approvals, which the sub-task's own timeline holds: approve from here too.
                     let subApprovals = store.pendingApprovals(for: task).filter { $0.taskId != task.id }
@@ -154,7 +159,7 @@ struct TaskDetailView: View {
                             }
                         }
                     }
-                    if let error = task.error, task.status == "failed" {
+                    if let error = task.shownError, task.status == "failed" {
                         callout(icon: "exclamationmark.triangle.fill", title: "没做成", text: error)
                     }
                     if let result = task.result, !result.isEmpty {
@@ -173,7 +178,23 @@ struct TaskDetailView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(palette.canvas.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
-            if task?.isActive ?? false { composer }
+            if task?.isActive ?? false {
+                VStack(spacing: 0) {
+                    if let failure {
+                        Label(failure, systemImage: "exclamationmark.circle")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 8)
+                            .background(.ultraThinMaterial)
+                            .transition(.opacity)
+                    }
+                    composer
+                }
+                .animation(.snappy(duration: 0.25), value: failure)
+                .onChange(of: draft) { _, _ in failure = nil }
+            }
         }
         .navigationTitle(task.map { $0.origin == "routine" ? "⏰ \($0.title)" : $0.title } ?? "任务")
         .navigationBarTitleDisplayMode(.inline)
@@ -186,7 +207,13 @@ struct TaskDetailView: View {
             }
         }
         .confirmationDialog("停止这个任务？", isPresented: $confirmCancel, titleVisibility: .visible) {
-            Button("停止任务", role: .destructive) { Haptics.thud(); Task { await store.cancelTask(taskID) } }
+            Button("停止任务", role: .destructive) {
+                Haptics.thud()
+                Task {
+                    failure = await store.cancelTask(taskID)
+                    if failure != nil { Haptics.error() }
+                }
+            }
         }
         .task { await store.loadTask(taskID) }
     }
@@ -202,7 +229,7 @@ struct TaskDetailView: View {
                     Text(note)
                         .font(.system(size: 13))
                         .foregroundStyle(palette.softInk)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
                 Spacer()
             }
@@ -218,7 +245,7 @@ struct TaskDetailView: View {
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(palette.softInk)
                         Spacer()
-                        Text(ISO8601Parser.shortTime(task.createdAt))
+                        Text(ISO8601Parser.dayTime(task.createdAt))
                             .font(.system(size: 12))
                             .foregroundStyle(palette.softInk)
                     }
@@ -270,7 +297,7 @@ struct TaskDetailView: View {
                 .accessibilityLabel("复制结果")
             }
             MarkdownMessageView(raw: result, baseSize: 15.5, textColor: palette.ink, secondaryColor: palette.softInk)
-                .tint(Color(hex: 0x5AC8FA))
+                .tint(palette.link)
                 .textSelection(.enabled)
         }
         .padding(16)
@@ -286,7 +313,7 @@ struct TaskDetailView: View {
         let children = store.taskChildren[taskID] ?? []
         if !children.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("子任务 · 并行")
+                Text("分头在做")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(palette.softInk)
                 ForEach(children) { child in
@@ -379,25 +406,48 @@ struct TaskDetailView: View {
             switch step.status {
             case "error": return "exclamationmark"
             case "awaiting": return "hand.raised.fill"
-            default: return "wrench.and.screwdriver.fill"
+            default: return Self.toolSymbol(name: step.name ?? "", label: step.label)
             }
         }
     }
 
+    /// A calm glyph for what the step did (search, read a page, look at memory…), by tool name or label.
+    static func toolSymbol(name: String, label: String) -> String {
+        let n = name.lowercased()
+        func has(_ parts: String...) -> Bool { parts.contains { n.contains($0) || label.contains($0) } }
+        if has("browser", "网页", "点击", "computer_run", "运行") { return "desktopcomputer" }
+        if has("fetch", "读了网页", "读了") { return "doc.text" }
+        if has("search", "搜了", "查了") { return "magnifyingglass" }
+        if has("memory", "记忆", "记下") { return "brain" }
+        if has("chat", "聊天记录") { return "bubble.left.and.bubble.right" }
+        if has("time", "时间", "clock") { return "clock" }
+        if has("calendar", "日历") { return "calendar" }
+        if has("reminder", "提醒") { return "checklist" }
+        if has("weather", "天气") { return "cloud.sun" }
+        if has("email", "mail", "邮件") { return "envelope" }
+        if has("file", "文件") { return "doc" }
+        if has("routine", "定时") { return "alarm" }
+        if has("map", "route", "路线", "地图") { return "map" }
+        if has("book", "预订", "订了") { return "fork.knife" }
+        if has("space", "空间", "card", "卡片") { return "square.grid.2x2" }
+        if has("task", "任务") { return "list.bullet" }
+        return "circle.dotted"
+    }
+
+    /// Steps are neutral; only a real failure is red, and a wait for the user amber.
     private func stepTint(_ step: TaskStep) -> Color {
         if step.status == "error" { return Color(hex: 0xFF6B57) }
         if step.status == "awaiting" { return Color(hex: 0xE0A000) }
         switch step.kind {
         case "steer": return Color(hex: 0xC97D00)
-        case "approval": return Color(hex: 0x3BBF7F)
-        case "note": return palette.softInk
-        default: return Color(hex: 0x3A7BFF)
+        case "approval": return step.status == "done" ? Color(hex: 0x3BBF7F) : palette.softInk
+        default: return palette.softInk
         }
     }
 
     private var composer: some View {
         HStack(spacing: 10) {
-            TextField(task?.status == "waiting_input" ? "回复它的问题…" : "补充给这个任务…", text: $draft, axis: .vertical)
+            TextField(task?.status == "waiting_input" ? "回复奶蛙…" : "补充给这个任务…", text: $draft, axis: .vertical)
                 .lineLimit(1...4)
                 .focused($inputFocused)
                 .font(.system(size: 15.5))
@@ -410,7 +460,8 @@ struct TaskDetailView: View {
                 sending = true
                 Haptics.tap()
                 Task {
-                    if await store.sendToTask(taskID, text: text) { draft = "" }
+                    failure = await store.sendToTask(taskID, text: text)
+                    if failure == nil { draft = "" } else { Haptics.error() }
                     sending = false
                 }
             } label: {
@@ -498,5 +549,193 @@ struct TaskListRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Edit a routine
+
+/// Rename a 定时 task or change what it checks. When it runs stays as it was set up in the chat.
+struct RoutineEditSheet: View {
+    let store: AgentStore
+    let routine: Routine
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var name: String
+    @State private var prompt: String
+    @State private var saving = false
+    @State private var error: String?
+
+    init(store: AgentStore, routine: Routine) {
+        self.store = store
+        self.routine = routine
+        _name = State(initialValue: routine.name)
+        _prompt = State(initialValue: routine.prompt)
+    }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canSave: Bool {
+        !trimmedName.isEmpty && !trimmedPrompt.isEmpty && !saving
+            && (trimmedName != routine.name || trimmedPrompt != routine.prompt)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("名称", text: $name)
+                    TextField("要做什么", text: $prompt, axis: .vertical)
+                        .lineLimit(3...8)
+                } footer: {
+                    if let error {
+                        Text(error).foregroundStyle(Color.red)
+                    } else {
+                        Text(routine.isOneTime ? "单次" : routine.scheduleLabel)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(NaiwaPalette(colorScheme).canvas.ignoresSafeArea())
+            .navigationTitle("编辑定时任务")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving {
+                        ProgressView()
+                    } else {
+                        Button("保存") {
+                            saving = true
+                            error = nil
+                            Task {
+                                error = await store.updateRoutine(routine, name: trimmedName, prompt: trimmedPrompt)
+                                if error == nil {
+                                    Haptics.success()
+                                    dismiss()
+                                } else {
+                                    Haptics.error()
+                                }
+                                saving = false
+                            }
+                        }
+                        .fontWeight(.semibold)
+                        .disabled(!canSave)
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackground(NaiwaPalette(colorScheme).canvas)
+    }
+}
+
+// MARK: - New routine
+
+/// Sets up a 定时 task from its page instead of the chat: a name, what to do, and when (every day at a
+/// time, or every few hours). Same look as 编辑.
+struct RoutineCreateSheet: View {
+    let store: AgentStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var name = ""
+    @State private var prompt = ""
+    @State private var repeatDaily = true
+    @State private var time = Calendar.current.date(bySettingHour: 8, minute: 30, second: 0, of: Date()) ?? Date()
+    @State private var hours = 3
+    @State private var saving = false
+    @State private var error: String?
+    @FocusState private var nameFocused: Bool
+
+    private static let hourChoices = [1, 2, 3, 4, 6, 8, 12]
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canSave: Bool { !trimmedName.isEmpty && !trimmedPrompt.isEmpty && !saving }
+
+    private var schedule: RoutineSchedule {
+        if repeatDaily {
+            let c = Calendar.current.dateComponents([.hour, .minute], from: time)
+            return .daily(hour: c.hour ?? 8, minute: c.minute ?? 30)
+        }
+        return .everyHours(hours)
+    }
+
+    /// "第一次：明天 08:30", so it's clear when it first runs.
+    private var nextRunText: String {
+        let next = schedule.nextRun(after: Date())
+        let day = Calendar.current.isDateInToday(next) ? "今天" : (Calendar.current.isDateInTomorrow(next) ? "明天" : "")
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return "第一次：\(day) \(f.string(from: next))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("名称，比如「出门前看天气」", text: $name)
+                        .focused($nameFocused)
+                        .submitLabel(.next)
+                    TextField("要做什么，比如「每天看上海天气，下雨就提醒我带伞」", text: $prompt, axis: .vertical)
+                        .lineLimit(3...8)
+                }
+                Section {
+                    Picker("重复", selection: $repeatDaily) {
+                        Text("每天").tag(true)
+                        Text("每隔几小时").tag(false)
+                    }
+                    if repeatDaily {
+                        DatePicker("时间", selection: $time, displayedComponents: .hourAndMinute)
+                    } else {
+                        Picker("间隔", selection: $hours) {
+                            ForEach(Self.hourChoices, id: \.self) { h in
+                                Text(h == 1 ? "1 小时" : "\(h) 小时").tag(h)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("什么时候")
+                } footer: {
+                    if let error {
+                        Text(error).foregroundStyle(Color.red)
+                    } else {
+                        Text("\(schedule.label)，\(nextRunText)")
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(NaiwaPalette(colorScheme).canvas.ignoresSafeArea())
+            .navigationTitle("新建定时任务")
+            .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: repeatDaily) { _, _ in Haptics.select() }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving {
+                        ProgressView()
+                    } else {
+                        Button("创建") {
+                            saving = true
+                            error = nil
+                            Task {
+                                error = await store.createRoutine(name: trimmedName, prompt: trimmedPrompt, schedule: schedule)
+                                if error == nil {
+                                    Haptics.success()
+                                    dismiss()
+                                } else {
+                                    Haptics.error()
+                                }
+                                saving = false
+                            }
+                        }
+                        .fontWeight(.semibold)
+                        .disabled(!canSave)
+                    }
+                }
+            }
+            .onAppear { nameFocused = true }
+        }
+        .presentationDetents([.large])
+        .presentationBackground(NaiwaPalette(colorScheme).canvas)
     }
 }

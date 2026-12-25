@@ -43,6 +43,7 @@ private struct HoldToTalkModifier: ViewModifier {
                 if holding {
                     voice.start(frame: frame)
                 } else {
+                    (voice.isCancelling ? Haptic.recordCancel : Haptic.recordSend).play()
                     Task {
                         if let clip = await voice.finish() {
                             onClip(clip)
@@ -51,8 +52,8 @@ private struct HoldToTalkModifier: ViewModifier {
                 }
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
-            .sensoryFeedback(.impact(weight: .medium), trigger: isHolding) { _, holding in holding }
-            .sensoryFeedback(.selection, trigger: voice.isCancelling)
+            .haptic(.recordStart, trigger: isHolding) { _, holding in holding }
+            .haptic(.select, trigger: voice.isCancelling)
     }
 }
 
@@ -64,8 +65,13 @@ struct VoiceOverlay: View {
         voice.isListening || voice.error != nil
     }
 
+    private var showsTranscript: Bool {
+        voice.isListening && voice.error == nil && !voice.transcript.isEmpty
+    }
+
     private var tint: Color {
         if voice.error != nil { return Color.black.opacity(0.75) }
+        // Blue while listening, red once a swipe up will cancel (red reads as 取消).
         return voice.isCancelling ? Color(hex: 0xFF6B57) : Color(hex: 0x3A7BFF)
     }
 
@@ -99,6 +105,22 @@ struct VoiceOverlay: View {
                         .alignmentGuide(.top) { $0[.bottom] - (input.midY - 46) }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
 
+                    // Live Doubao transcript: the latest words stay visible, older ones scroll off the top.
+                    if showsTranscript {
+                        Text(voice.transcript)
+                            .font(.system(size: 17, weight: .regular))
+                            .foregroundStyle(.white)
+                            .shadow(color: tint.opacity(0.45), radius: 6)
+                            .lineLimit(3)
+                            .truncationMode(.head)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(3)
+                            .padding(.horizontal, 32)
+                            .frame(width: proxy.size.width)
+                            .alignmentGuide(.top) { $0[.bottom] - (input.midY - 46 - 30) }
+                            .transition(.opacity)
+                    }
+
                     VoiceWaveformView(level: voice.level, isMuted: voice.isCancelling || voice.error != nil)
                         .frame(width: max(input.width - 36, 120), height: 32)
                         .position(x: input.midX, y: input.midY)
@@ -111,6 +133,7 @@ struct VoiceOverlay: View {
         .animation(.snappy(duration: 0.18), value: isShown)
         .animation(.snappy(duration: 0.12), value: voice.isCancelling)
         .animation(.snappy(duration: 0.2), value: voice.error)
+        .animation(.easeOut(duration: 0.25), value: showsTranscript)
         .allowsHitTesting(false)
     }
 }
@@ -192,5 +215,82 @@ private struct VoiceWaveformView: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Above the tab bar
+
+extension View {
+    /// Draws `content` in a transparent window over the whole app, the native tab bar included.
+    /// Touches pass through unless `interactive` (e.g. while a message menu is open).
+    /// Uses global coordinates, so frames measured `.global` in the app line up.
+    func windowOverlay<Overlay: View>(interactive: Bool, @ViewBuilder content: @escaping () -> Overlay) -> some View {
+        background(WindowOverlayHost(interactive: interactive, content: content))
+    }
+}
+
+private struct WindowOverlayHost<Overlay: View>: UIViewRepresentable {
+    let interactive: Bool
+    let content: () -> Overlay
+
+    final class Coordinator {
+        var window: UIWindow?
+        var host: UIHostingController<AnyView>?
+    }
+
+    final class Anchor: UIView {
+        var onWindow: ((UIWindow?) -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onWindow?(window)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ view: Anchor, context: Context) {
+        let coordinator = context.coordinator
+        let root = AnyView(content().environment(\.colorScheme, context.environment.colorScheme))
+        let interactive = interactive
+        view.onWindow = { window in
+            guard let scene = window?.windowScene else {
+                coordinator.window?.isHidden = true
+                return
+            }
+            install(in: scene, root: root, interactive: interactive, coordinator: coordinator)
+        }
+        if let scene = view.window?.windowScene {
+            install(in: scene, root: root, interactive: interactive, coordinator: coordinator)
+        }
+    }
+
+    private func install(in scene: UIWindowScene, root: AnyView, interactive: Bool, coordinator: Coordinator) {
+        if let host = coordinator.host, let window = coordinator.window, window.windowScene === scene {
+            host.rootView = root
+        } else {
+            let host = UIHostingController(rootView: root)
+            host.view.backgroundColor = .clear
+            let window = UIWindow(windowScene: scene)
+            window.windowLevel = .normal + 1
+            window.backgroundColor = .clear
+            window.rootViewController = host
+            coordinator.host = host
+            coordinator.window = window
+        }
+        coordinator.window?.isUserInteractionEnabled = interactive
+        coordinator.window?.isHidden = false
+    }
+
+    static func dismantleUIView(_ view: Anchor, coordinator: Coordinator) {
+        coordinator.window?.isHidden = true
+        coordinator.window = nil
+        coordinator.host = nil
     }
 }

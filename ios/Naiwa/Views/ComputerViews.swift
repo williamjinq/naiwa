@@ -4,7 +4,7 @@ import UIKit
 
 // MARK: - Models
 
-/// A background task's cloud computer (a disposable Linux sandbox with Chrome).
+/// The Mac's browser as a background task is using it (an old cloud server gives each task a sandbox instead).
 struct TaskComputer: Codable, Hashable {
     /// starting | active | takeover | closed
     let status: String
@@ -306,7 +306,7 @@ struct ComputerLiveCard: View {
                         }
                     }
                     if closed {
-                        Text("电脑已关闭")
+                        Text("浏览器已关闭")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10).padding(.vertical, 5)
@@ -332,7 +332,7 @@ struct ComputerLiveCard: View {
             }
             .buttonStyle(ScreenPressStyle())
             .disabled(closed)
-            .accessibilityLabel(computer.needsYou ? "接手云电脑" : "查看云电脑屏幕")
+            .accessibilityLabel(computer.needsYou ? "接手 Mac 的浏览器" : "查看 Mac 的浏览器")
 
             if computer.needsYou, !closed {
                 Button {
@@ -340,7 +340,7 @@ struct ComputerLiveCard: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "hand.point.up.left.fill")
-                        Text(computer.takeoverReason.map { "接手：\($0)" } ?? "接手电脑")
+                        Text(computer.takeoverReason.map { "接手：\($0)" } ?? "接手浏览器")
                             .lineLimit(1)
                     }
                     .font(.system(size: 15, weight: .semibold))
@@ -384,7 +384,7 @@ struct ComputerLiveCard: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Text("云电脑")
+            Text("Mac 的浏览器")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(palette.softInk)
             if !closed && computer.isOpen { LiveDot() }
@@ -400,7 +400,7 @@ struct ComputerLiveCard: View {
         if closed || !computer.isOpen { return "已关闭" }
         switch computer.status {
         case "takeover": return "等你接手"
-        case "starting": return "开机中"
+        case "starting": return "启动中"
         default: return "Naiwa 在操作"
         }
     }
@@ -598,8 +598,8 @@ private struct ComputerDeviceCard: View {
         let palette = NaiwaPalette(colorScheme)
         let current = busy.first
         DeviceCard(
-            symbol: "desktopcomputer",
-            name: "电脑",
+            symbol: "macmini",
+            name: MacLink.shared.isPaired ? MacLink.shared.name : "电脑",
             status: statusText(current),
             statusTint: current?.computer?.needsYou == true ? Color(hex: 0xC97D00) : (current != nil ? Color(hex: 0x2E9E5B) : nil),
             live: current != nil
@@ -620,7 +620,7 @@ private struct ComputerDeviceCard: View {
                 ComputerLiveCard(store: store, taskID: current.id, computer: computer, showsHeader: false)
                     .id(current.id)
                 if busy.count > 1 {
-                    Text("另外还有 \(busy.count - 1) 个任务同时在用电脑")
+                    Text("另外还有 \(busy.count - 1) 个任务同时在用浏览器")
                         .font(.system(size: 12))
                         .foregroundStyle(palette.softInk)
                 }
@@ -652,7 +652,7 @@ private struct ComputerDeviceCard: View {
         guard let computer = task?.computer else { return "空闲" }
         switch computer.status {
         case "takeover": return "等你接手"
-        case "starting": return "开机中"
+        case "starting": return "启动中"
         default: return "工作中"
         }
     }
@@ -710,7 +710,7 @@ private struct ComputerDeviceCard: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(palette.softInk.opacity(0.8))
                 }
-                Text("每个任务用一台临时电脑，用完就关；文件和登录留在这里，下个任务接着用。")
+                Text("文件和登录都存在你的 Mac 上，下个任务接着用。")
                     .font(.system(size: 11.5))
                     .foregroundStyle(palette.softInk.opacity(0.8))
             }
@@ -770,7 +770,7 @@ private struct IdleComputerScreen: View {
 
     var body: some View {
         let dark = colorScheme == .dark
-        IdleDesktop(dark: dark, status: "休息中", symbol: "moon.zzz.fill") { size in
+        IdleDesktop(dark: dark, status: "空闲", symbol: "cup.and.saucer.fill") { size in
             VStack(spacing: 0) {
                 IdleMenuBar(agentName: agentName, dark: dark)
                 Spacer(minLength: 0)
@@ -780,7 +780,7 @@ private struct IdleComputerScreen: View {
                 Spacer(minLength: 0)
             }
         }
-        .accessibilityLabel("电脑休息中，有任务时自动开机")
+        .accessibilityLabel("Mac 空闲中，有任务时自动打开浏览器")
     }
 }
 
@@ -790,7 +790,7 @@ private struct IdlePhoneScreen: View {
 
     var body: some View {
         let dark = colorScheme == .dark
-        IdleDesktop(dark: dark, status: "即将开通", symbol: "sparkles") { size in
+        IdleDesktop(dark: dark, status: "即将开通", symbol: "clock") { size in
             let h = size.height * 0.8
             IdlePhone(dark: dark)
                 .frame(width: h * 0.49, height: h)

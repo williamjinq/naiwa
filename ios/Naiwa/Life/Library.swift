@@ -73,6 +73,7 @@ struct LibraryView: View {
     @State private var q = ""
     @State private var add = false
     @State private var edit: Pick?
+    @State private var removing: Pick?
     var body: some View {
         List {
             ForEach(life.data.saved
@@ -80,9 +81,10 @@ struct LibraryView: View {
                 }) { p in
                     NavigationLink { PickDetail(pick: p) } label: { PickRow(pick: p) }
                         .swipeActions {
-                            Button("移除", role: .destructive) { life.data.saved.removeAll { $0.id == p.id }}; Button("编辑") {
+                            Button("移除") { removing = p }.tint(.red)
+                            Button("编辑") {
                                 edit = p
-                            }.tint(.indigo)
+                            }.tint(.gray)
                         }
                 }
         }.overlay { if life.data.saved.isEmpty { ContentUnavailableView(
@@ -91,7 +93,14 @@ struct LibraryView: View {
             description: Text("在发现里收藏文章和报告，或在其他 App 里用系统分享菜单选「奶蛙」。")
         ) }}
         .navigationTitle("收藏").searchable(text: $q, prompt: "搜索收藏")
-        .toolbar { Button { add = true } label: { Image(systemName: "plus") }}
+        .toolbar { Button { add = true } label: { Image(systemName: "plus") }.accessibilityLabel("添加收藏") }
+        .confirmationDialog("移除「\(removing?.title ?? "")」？",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("移除收藏", role: .destructive) {
+                if let p = removing { withAnimation { life.data.saved.removeAll { $0.id == p.id } } }
+            }
+        }
         .sheet(isPresented: $add) { CaptureView() }.sheet(item: $edit) { p in CaptureView(pick: p) }
     }
 }
@@ -202,8 +211,9 @@ struct FeedsView: View {
         List {
             Section("添加刊物或创作者") {
                 TextField("https://… RSS 或 Atom", text: $address).textInputAutocapitalization(.never).keyboardType(.URL)
-                Button("添加订阅") { subscribe(address) }.disabled(loading || address.isEmpty)
-                if loading { ProgressView() }
+                Button { subscribe(address) } label: {
+                    if loading { HStack(spacing: 8) { ProgressView(); Text("正在读取…") } } else { Text("添加订阅") }
+                }.disabled(loading || address.isEmpty)
                 if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
             }
             Section {
@@ -224,7 +234,7 @@ struct FeedsView: View {
                             Text(source.0)
                             Spacer()
                             Image(systemName: added ? "checkmark.circle.fill":"plus.circle")
-                                .foregroundStyle(added ? Color.green:Color.secondary)
+                                .foregroundStyle(Color.secondary)
                         }
                     }.disabled(loading || added)
                 }
@@ -248,7 +258,7 @@ struct FeedsView: View {
                 life.data.articles.insert(contentsOf: items.filter { !ids.contains($0.id) }, at: 0)
                 address = ""
                 life.data.lastRead = Date()
-            } catch { failure = "没读到订阅，请检查 HTTPS 地址和网络。" + error.localizedDescription }
+            } catch { failure = "没读到订阅，请检查 HTTPS 地址和网络。" }
         }
     }
 }

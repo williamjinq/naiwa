@@ -42,7 +42,7 @@ struct AgentEventHaptics: ViewModifier {
             .onChange(of: store.tasks) { _, tasks in tasksChanged(tasks) }
             .onChange(of: store.pendingApprovals.map(\.id)) { _, ids in approvalsChanged(ids) }
             .onChange(of: store.replyLandings) { _, _ in
-                if chatInFront, scenePhase == .active { Haptics.soft() }
+                if chatInFront, scenePhase == .active { Haptic.messageArrived.play() }
             }
             .onChange(of: store.bannerNotice) { _, notice in
                 if let notice, !notice.isEmpty { Haptics.error() }

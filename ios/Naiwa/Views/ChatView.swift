@@ -23,7 +23,20 @@ struct ChatView: View {
     @State private var selectTextTarget: SheetTarget?
     /// Background task opened from a chat card.
     @State private var openTask: TaskSheetTarget?
+    @State private var confirmClearChat = false
     @FocusState private var isInputFocused: Bool
+    /// Photos waiting above the composer (see Components/ChatPhotos.swift), and the 「+」 panel.
+    @State private var pendingPhotos: [PendingChatPhoto] = []
+    /// Documents picked under 文件, waiting next to the photos (text extracted, see `ChatFileKit`).
+    @State private var pendingFiles: [PendingChatFile] = []
+    @State private var showsAttachPanel = false
+    /// The open panel's height from the screen's bottom edge, fixed when it opens.
+    @State private var panelHeight: CGFloat = 340
+    @State private var panelMounted = false
+    @State private var showsCamera = false
+    @State private var showsFileImporter = false
+    /// The screen's full height (safe areas included, so the keyboard doesn't change it): sizes the 「+」 panel.
+    @State private var screenHeight: CGFloat = 0
 
     // 消息电梯 — feed position and the jump-to-latest button.
     /// Follow new content (sending, streaming, keyboard). Any drag lets go; landing back at the bottom re-pins.
@@ -43,7 +56,7 @@ struct ChatView: View {
 
     private let starterOptions = [
         "帮我记住我喜欢喝冰燕麦拿铁",
-        "搜一下旧金山周末有什么好玩的",
+        "看看我 Mac 的下载文件夹里都有什么",
         "每天早上帮我整理今日三件要事",
     ]
 
@@ -53,9 +66,13 @@ struct ChatView: View {
     private var canvasBg: Color { palette.canvas }
     private var assistantCardBg: Color { palette.card }
     private var userCardBg: Color { palette.userBubble }
+    private var onUserBubble: Color { palette.onUserBubble }
     private var primaryText: Color { palette.ink }
     private var secondaryText: Color { palette.softInk }
     private var cardStroke: Color { palette.stroke }
+    private var accentMark: Color { StickerTheme.naiwaYellow }
+    /// Links on a white (or dark) bubble: readable on both, unlike the old sky blue.
+    private var linkColor: Color { palette.link }
     private var dashedStroke: Color { palette.dashed }
 
     private func acceptDraft() {
@@ -76,33 +93,86 @@ struct ChatView: View {
         ZStack(alignment: .top) {
             canvasBg.ignoresSafeArea()
 
-            // Messages scroll all the way down *under* the floating glass composer
-            messageFeed
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 8) {
-                        if let replyTarget {
-                            replyStrip(replyTarget)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+            // Messages scroll all the way down *under* the floating glass composer. The 「+」 panel hangs
+            // under the composer, and opening it lifts feed + composer + panel as one block (a plain
+            // offset: the feed's scroll geometry doesn't change, so nothing re-pins or jumps afterwards).
+            // The lift is `panelHeight` above the screen's bottom edge, less what the tab bar or the
+            // keyboard already holds: worked out from the safe area in the same layout pass, it moves on
+            // whichever curve moved that (the panel's or the keyboard's), so swapping the two keeps still.
+            GeometryReader { geo in
+                let lift = showsAttachPanel ? max(0, panelHeight - geo.safeAreaInsets.bottom) : 0
+                messageFeed
+                    // Counter to the lift, so the fade under the header stays put on screen.
+                    .mask { topFadeMask.offset(y: lift) }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        VStack(spacing: 8) {
+                            if let replyTarget {
+                                replyStrip(replyTarget)
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                            if hasPendingAttachments {
+                                PendingPhotoTray(photos: $pendingPhotos, files: $pendingFiles, style: photoStyle)
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                            composerBar
                         }
-                        composerBar
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
+                        .background(alignment: .bottom) { bottomBlurScrim }
+                        .overlay(alignment: .bottom) {
+                            // Hangs from under the composer down to the screen's edge.
+                            // Mounted from the first open on and never inserted in the same update
+                            // as an open: an inserted view would land at its final spot instead of
+                            // riding the block's lift. Closed, it's see-through and out of touch.
+                            Color.clear.frame(height: 0).overlay(alignment: .top) {
+                                if panelMounted {
+                                    attachPanel
+                                        .opacity(showsAttachPanel ? 1 : 0)
+                                        .allowsHitTesting(showsAttachPanel)
+                                        .accessibilityHidden(!showsAttachPanel)
+                                }
+                            }
+                        }
+                        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: replyTarget?.id)
+                        .animation(.snappy(duration: 0.2), value: hasPendingAttachments)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
-                    .padding(.bottom, 10)
-                    .background(alignment: .bottom) { bottomBlurScrim }
-                    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: replyTarget?.id)
-                }
+                    .offset(y: -lift)
+            }
+            // The panel covers the tab bar the way the keyboard does: the bar fades out but keeps its
+            // place, so the bottom safe area never changes in a later, unanimated pass.
+            .background { TabBarFader(hidden: showsAttachPanel) }
 
-            // Floating Muse-style top chrome with subtle top scrim
+            // Floating Muse-style top chrome with subtle top scrim.
             floatingTopChrome
 
-            // Full-screen hold-to-talk glow & live waveform overlay
-            VoiceOverlay(voice: voice)
-
-            messageActionOverlay
+            // Offline / server trouble: pinned under the header, not at the top of the history where nobody sees it.
+            if let notice = store.bannerNotice, !notice.isEmpty {
+                connectionBanner(notice)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 106)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.3), value: store.bannerNotice)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        } action: { height in
+            screenHeight = height
+        }
+        // Hold-to-talk glow and the long-press menu sit above everything, the native tab bar included.
+        .windowOverlay(interactive: false) { VoiceOverlay(voice: voice) }
+        .windowOverlay(interactive: pressedMessage != nil) {
+            messageActionOverlay.environment(store).environment(life)
         }
         .agentEventHaptics(store, chatInFront: profileSheet == nil && !showInspirationSheet
             && reactionPickerTarget == nil && openTask == nil && selectTextTarget == nil)
+        .confirmationDialog("清空所有对话记录？", isPresented: $confirmClearChat, titleVisibility: .visible) {
+            Button("清空对话", role: .destructive) {
+                Haptic.thud.play()
+                Task { await store.clearChat() }
+            }
+        }
         .sheet(item: $spaceText) { target in
             SpaceComposer(input: target.text) { room in
                 life.addRoom(room)
@@ -117,16 +187,22 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showInspirationSheet) {
             NaiwaInspirationSheet { query in
+                // Fills the composer to edit or send, rather than sending straight away.
                 showInspirationSheet = false
-                send(query)
+                voiceMode = false
+                draft = query
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(0.45))
+                    isInputFocused = true
+                }
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
         }
         .sheet(item: $reactionPickerTarget) { target in
-            ReactionPickerSheet(current: store.messages.first { $0.id == target.id }?.reactions ?? []) { emoji in
-                store.toggleReaction(emoji, on: target.id)
+            ReactionPickerSheet(current: currentReactions(target.id, part: target.part)) { emoji in
+                react(emoji, on: target.id, part: target.part)
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -155,13 +231,44 @@ struct ChatView: View {
                 case let tab? where tab.hasPrefix("task:"): openTask = TaskSheetTarget(id: String(tab.dropFirst(5)))
                 default: break
                 }
+                await debugChatHooks()
+            }
+            // `-naiwaAutoSend <text>` sends one message after launch, for testing on the simulator.
+            if let text = UserDefaults.standard.string(forKey: "naiwaAutoSend"), !text.isEmpty {
+                try? await Task.sleep(for: .seconds(2))
+                send(text)
             }
             #endif
         }
-        .onAppear { acceptDraft() }
+        .onAppear {
+            if draft.isEmpty { draft = ChatDraft.load(store.currentUser?.id) }
+            acceptDraft()
+        }
+        .onChange(of: draft) { _, text in ChatDraft.save(text, for: store.currentUser?.id) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            Self.keyboardHeight = frame.height
+        }
         .onChange(of: life.draft) { _, _ in acceptDraft() }
         .onChange(of: isInputFocused) { _, focused in
-            if focused { voiceMode = false }
+            if focused {
+                voiceMode = false
+                // The keyboard replaces the 「+」 panel: it rises over it, then the panel goes.
+                if showsAttachPanel { Task { await panelGaveWayToKeyboard() } }
+            }
+        }
+        .fullScreenCover(isPresented: $showsCamera) {
+            ChatCameraPicker { image in
+                showsCamera = false
+                guard let image, let jpeg = ChatPhotoKit.jpeg(image), pendingPhotos.count < ChatPhotoKit.limit else { return }
+                withAnimation(.snappy) { pendingPhotos.append(PendingChatPhoto(jpeg: jpeg)) }
+            }
+            .ignoresSafeArea()
+        }
+        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ChatFileKit.allowedTypes,
+                      allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            addPickedFiles(urls)
         }
     }
 
@@ -192,25 +299,37 @@ struct ChatView: View {
         .allowsHitTesting(false)
     }
 
+    private func connectionBanner(_ notice: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(accentMark)
+            Text(notice)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(secondaryText)
+                .lineLimit(2)
+            Spacer(minLength: 8)
+            Button("重试") {
+                Task { await store.refresh() }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(primaryText)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .background(assistantCardBg, in: Capsule())
+        .overlay(Capsule().strokeBorder(cardStroke, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.06), radius: 10, y: 3)
+    }
+
     // MARK: - Floating Top Chrome (Muse signature layout)
 
     private var showsActivityPill: Bool { !store.activeTasks.isEmpty || !store.pendingApprovals.isEmpty }
 
     private var floatingTopChrome: some View {
         ZStack(alignment: .top) {
-            LinearGradient(
-                stops: [
-                    .init(color: canvasBg, location: 0),
-                    .init(color: canvasBg.opacity(0.88), location: 0.55),
-                    .init(color: canvasBg.opacity(0), location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 112)
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
-
             ZStack(alignment: .top) {
                 // Dead-center Naiwa avatar (app-icon squircle) + glass name pill below → opens Profile.
                 // The pill must not overlap: the logo's eyes sit at the bottom edge.
@@ -226,18 +345,16 @@ struct ChatView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(cardStroke, lineWidth: 1))
                         .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.55 : 0.14), radius: 10, x: 0, y: 4)
+                        .modifier(AgentWorkingBob(working: AgentActivity.live(store) != nil))
 
-                    Text(store.agentName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(primaryText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .modifier(MuseGlassCapsuleModifier(colorScheme: colorScheme))
+                    // The live status sits here, by the avatar: 「奶蛙 · 在搜索…」.
+                    AgentStatusPill(store: store, background: NamePillBackground(colorScheme: colorScheme),
+                                    primary: primaryText, secondary: secondaryText)
                 }
                 .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(store.agentName) Profile")
+                .accessibilityLabel("\(store.agentName)的主页\(AgentActivity.live(store).map { "，" + $0 } ?? "")")
                 .frame(maxWidth: .infinity)
 
                 // Symmetric left/right controls overlaid so center avatar stays strictly centered
@@ -277,39 +394,48 @@ struct ChatView: View {
         }
     }
 
+    /// The header has no backdrop: the feed itself fades out toward the top of the screen, so bubbles
+    /// dissolve before they reach the avatar and its name instead of colliding with them.
+    private var topFadeMask: some View {
+        VStack(spacing: 0) {
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .clear, location: 0.4),
+                    .init(color: .black.opacity(0.15), location: 0.65),
+                    .init(color: .black, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 190)
+            Color.black
+        }
+        .ignoresSafeArea()
+    }
+
     // MARK: - Message Feed
 
     private var messageFeed: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if let notice = store.bannerNotice, !notice.isEmpty {
-                        HStack(spacing: 8) {
-                            Image(systemName: "wifi.exclamationmark")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Color.red)
-                            Text(notice)
-                                .font(.system(size: 13, weight: .medium))
+                // Eager, not Lazy: a LazyVStack only estimates rows it hasn't drawn, so scrolling to the
+                // bottom landed short or long and the feed jumped (a gap under the header) as rows came
+                // in with their real heights. History is capped server-side, so laying it all out is cheap.
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(store.messages.enumerated()), id: \.element.id) { index, msg in
+                        if let day = daySeparator(at: index) {
+                            Text(day)
+                                .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(secondaryText)
-                                .lineLimit(2)
-                            Spacer()
-                            Button("重试") {
-                                Task { await store.refresh() }
-                            }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(primaryText)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, index == 0 ? 0 : 6)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(assistantCardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-
-                    ForEach(store.messages) { msg in
                         messageCard(msg)
                             .overlay {
                                 if highlightedMessageID == msg.id {
                                     RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                        .strokeBorder(StickerTheme.naiwaYellow, lineWidth: 2.5)
+                                        .strokeBorder(accentMark, lineWidth: 2.5)
                                         .padding(-3)
                                         .transition(.opacity)
                                         .allowsHitTesting(false)
@@ -318,8 +444,15 @@ struct ChatView: View {
                             .id(msg.id)
                     }
 
-                    // Muse-style dashed-border quick action card until the first question is asked
-                    if !store.messages.contains(where: { $0.role == "user" }) && !store.isStreaming {
+                    // Signed in but the history hasn't landed yet (a slow first load, quiet retries on a
+                    // cellular cold start): 奶蛙 is "typing", not an empty chat. The banner takes over only
+                    // once the retries have run out.
+                    if awaitingHistory {
+                        feedLoadingBubble
+                    }
+
+                    // Muse-style dashed-border quick action card until the first question is asked.
+                    if !awaitingHistory && !store.messages.contains(where: { $0.role == "user" }) && !store.isStreaming {
                         museQuickActionCard
                     }
 
@@ -329,19 +462,27 @@ struct ChatView: View {
                 }
                 .padding(.horizontal, 16)
                 .background(ScrollerGrabber(ref: feedScroller))
+                // A card landing is laid out a beat after its event arrives; once the turn ends, make sure
+                // the last card sits above the composer instead of peeking out under it.
+                .onChange(of: store.isStreaming) { _, streaming in turnStreamingChanged(streaming, proxy: proxy) }
+                // The keyboard comes up to write: go to the latest message along with it.
+                .onChange(of: isInputFocused) { _, focused in if focused { bringToLatest(proxy: proxy) } }
             }
-            // Room beneath the floating avatar header.
-            .safeAreaPadding(.top, 82)
+            // Room beneath the floating avatar header: the mascot and its name pill end ~92 pt down,
+            // so the first message (and its day line) starts clear of them and of most of the backdrop's fade.
+            .safeAreaPadding(.top, store.bannerNotice?.isEmpty == false ? 162 : 110)
+            .modifier(StartAtBottom())
             .scrollDismissesKeyboard(.interactively)
             .onTapGesture {
                 isInputFocused = false
+                setAttachPanel(false)
             }
             .modifier(FeedScrollTracking(
                 onPosition: { position in feedPositionChanged(position, proxy: proxy) },
-                onPhase: { phase in scrollPhaseChanged(phase) }
+                onPhase: { phase in scrollPhaseChanged(phase, proxy: proxy) }
             ))
             // A message was sent or arrived. Yours always brings you down; Naiwa's only if you were already
-            // following — otherwise it's counted on the jump button instead of yanking you out of history.
+            // following — otherwise the jump button shows instead of yanking you out of history.
             .onChange(of: store.messages.count) { old, new in
                 guard new > old else {
                     unseenReplyIDs.removeAll { id in !store.messages.contains { $0.id == id } }
@@ -356,12 +497,19 @@ struct ChatView: View {
                     }
                 } else {
                     unseenReplyIDs += added.filter { !$0.isUser }.map(\.id)
+                    if added.contains(where: { !$0.isUser }) { Haptic.messageArrived.play() }
                 }
             }
             // Follow the reply as it streams in — unless you scrolled up to read.
-            .onChange(of: store.messages.last?.content.count) { _, _ in
+            // (Tool events count too: task and approval cards land without new text.)
+            .onChange(of: (store.messages.last?.content.count ?? 0) + 100_000 * (store.messages.last?.toolEvents.count ?? 0)) { _, _ in
                 guard store.isStreaming, pinnedToBottom else { return }
                 proxy.scrollTo("bottom", anchor: .bottom)
+            }
+            // A turn just failed: its 重试 chip lands under the last bubble, so bring it above the composer.
+            .onChange(of: store.failedTurns.count) { old, new in
+                guard new > old, pinnedToBottom else { return }
+                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onAppear {
                 proxy.scrollTo("bottom", anchor: .bottom)
@@ -383,7 +531,7 @@ struct ChatView: View {
             }
             .overlay(alignment: .bottom) {
                 if showsJumpButton {
-                    JumpToLatestButton(unseen: unseenReplyIDs.count, colorScheme: colorScheme) {
+                    JumpToLatestButton(colorScheme: colorScheme) {
                         jumpToLatest(proxy: proxy)
                     }
                     .padding(.bottom, 10)
@@ -391,11 +539,49 @@ struct ChatView: View {
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.78), value: showsJumpButton)
-            .sensoryFeedback(.impact(weight: .light), trigger: jumpTaps)
+            .haptic(.tap, trigger: jumpTaps)
             #if DEBUG
             .task { await demoElevator(proxy: proxy) }
             #endif
         }
+    }
+
+    /// Signed in, nothing on screen yet, and the first load is still going.
+    private var awaitingHistory: Bool {
+        !store.isDemo && store.messages.isEmpty && store.bannerNotice == nil && !store.isConnected
+    }
+
+    private var feedLoadingBubble: some View {
+        HStack {
+            bubbleChrome(isUser: false) {
+                TypingDotsView(color: secondaryText)
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 2)
+            }
+            Spacer(minLength: 28)
+        }
+        .transition(.opacity)
+        .accessibilityLabel("正在加载")
+    }
+
+    // MARK: - Day separators
+
+    /// "昨天 11:40" / "今天 09:36" above the first message of each day.
+    private func daySeparator(at index: Int) -> String? {
+        let messages = store.messages
+        guard messages.indices.contains(index), let date = ISO8601Parser.parse(messages[index].createdAt) else { return nil }
+        if index > 0, let prev = ISO8601Parser.parse(messages[index - 1].createdAt),
+           Calendar.current.isDate(prev, inSameDayAs: date) { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        if Calendar.current.isDateInToday(date) {
+            f.dateFormat = "今天 HH:mm"
+        } else if Calendar.current.isDateInYesterday(date) {
+            f.dateFormat = "昨天 HH:mm"
+        } else {
+            f.dateFormat = "M月d日 HH:mm"
+        }
+        return f.string(from: date)
     }
 
     // MARK: - 消息电梯
@@ -407,37 +593,55 @@ struct ChatView: View {
     private func feedPositionChanged(_ position: FeedPosition, proxy: ScrollViewProxy) {
         let old = feedPosition
         feedPosition = position
-        if scrollPhaseIsUser {
-            pinnedToBottom = position.isNearBottom
-        } else if position.isNearBottom {
-            pinnedToBottom = true
-        }
+        // While you're scrolling nothing is decided; that happens once it comes to rest (scrollPhaseChanged).
+        if !scrollPhaseIsUser, position.isNearBottom, !old.isNearBottom { pinnedToBottom = true }
         if pinnedToBottom { unseenReplyIDs = [] }
-        // Keyboard / reply strip changed the visible height: stay on the latest message.
-        if pinnedToBottom, old.visibleHeight != 0, abs(old.visibleHeight - position.visibleHeight) > 1 {
-            withAnimation(.smooth(duration: 0.25)) {
-                proxy.scrollTo("bottom", anchor: .bottom)
-            }
+        // Whatever changed the height (a message, a card landing late, the keyboard, the reply strip):
+        // following means the latest message stays in view.
+        if old.contentHeight != position.contentHeight || old.visibleHeight != position.visibleHeight {
+            followLatest(proxy: proxy)
         }
     }
 
-    private func scrollPhaseChanged(_ phase: FeedScrollPhase) {
+    /// Eases down to the latest message if the feed is following and has fallen behind.
+    private func followLatest(proxy: ScrollViewProxy) {
+        guard pinnedToBottom, !scrollPhaseIsUser, !feedPosition.isAtBottom else { return }
+        withAnimation(.smooth(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
+    }
+
+    private func turnStreamingChanged(_ streaming: Bool, proxy: ScrollViewProxy) {
+        guard !streaming, pinnedToBottom else { return }
+        withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("bottom", anchor: .bottom) }
+    }
+
+    private func scrollPhaseChanged(_ phase: FeedScrollPhase, proxy: ScrollViewProxy) {
         let isUser = phase != .idle
+        var caughtUnderFinger = false
         if phase == .dragging && !scrollPhaseIsUser {
             // You grabbed the feed (even mid-jump): stop following until you land back at the bottom.
+            feedScroller.touchBegan(following: pinnedToBottom && !jumpInFlight)
             jumpInFlight = false
             pinnedToBottom = false
         } else if !isUser && scrollPhaseIsUser && !jumpInFlight {
-            pinnedToBottom = feedPosition.isNearBottom
+            let stayed = feedScroller.stillFollowing()
+            pinnedToBottom = stayed || feedPosition.isNearBottom
+            if pinnedToBottom { unseenReplyIDs = [] }
+            caughtUnderFinger = stayed
         }
         // A fling the jump just cut short can still report one last "coasting"; that's not you.
         scrollPhaseIsUser = isUser && !(jumpInFlight && phase == .coasting)
+        // Whatever arrived while your finger was down. A small nudge up is left where you put it.
+        if caughtUnderFinger { followLatest(proxy: proxy) }
     }
 
     /// Straight to the bottom, starting this instant: any fling still coasting is stopped first so the
     /// jump animation doesn't have to fight the momentum (or wait for it).
     private func jumpToLatest(proxy: ScrollViewProxy) {
         jumpTaps += 1
+        bringToLatest(proxy: proxy)
+    }
+
+    private func bringToLatest(proxy: ScrollViewProxy) {
         feedScroller.stopMomentum()
         jumpInFlight = true
         scrollPhaseIsUser = false
@@ -456,6 +660,74 @@ struct ChatView: View {
     }
 
     #if DEBUG
+    /// `-naiwaChatFocus 1` raises the keyboard; `-naiwaChatStream 1` streams a fake reply, for testing the feed's anchoring.
+    private func debugChatHooks() async {
+        let defaults = UserDefaults.standard
+        // `-naiwaChatInspire 1` opens the 💡 prompt sheet.
+        if defaults.bool(forKey: "naiwaChatInspire") { showInspirationSheet = true }
+        if defaults.bool(forKey: "naiwaChatFocus") {
+            try? await Task.sleep(for: .seconds(1.2))
+            isInputFocused = true
+            // `-naiwaChatFocus 2` lowers it again, to see where the feed settles.
+            if defaults.integer(forKey: "naiwaChatFocus") == 2 {
+                try? await Task.sleep(for: .seconds(1.5))
+                isInputFocused = false
+            }
+        }
+        // `-naiwaChatPhotos 1` opens the 「+」 panel; `2` also fills the tray above the composer.
+        let photos = defaults.integer(forKey: "naiwaChatPhotos")
+        // `3` opens and closes the panel a few times; `4` also switches panel ⇄ keyboard (motion QA).
+        if photos >= 3 {
+            try? await Task.sleep(for: .seconds(2.5))
+            for _ in 0..<3 {
+                setAttachPanel(true)
+                try? await Task.sleep(for: .seconds(1.5))
+                if photos == 4 {
+                    isInputFocused = true
+                    try? await Task.sleep(for: .seconds(1.5))
+                    setAttachPanel(true)
+                    try? await Task.sleep(for: .seconds(1.5))
+                }
+                setAttachPanel(false)
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            return
+        }
+        if photos > 0 {
+            try? await Task.sleep(for: .seconds(1.2))
+            setAttachPanel(true)
+            if photos >= 2 {
+                pendingFiles = [PendingChatFile(name: "五日行程-最终版.pdf", mime: "application/pdf",
+                                                text: String(repeating: "行程", count: 6_200))]
+                // A full tray (the per-message limit), each a different hue.
+                pendingPhotos = (0..<ChatPhotoKit.limit).compactMap { i in
+                    let sample = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600)).image { ctx in
+                        UIColor(hue: CGFloat(i) / CGFloat(ChatPhotoKit.limit), saturation: 0.35, brightness: 0.98, alpha: 1).setFill()
+                        ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 600))
+                        UIColor(hue: CGFloat(i) / CGFloat(ChatPhotoKit.limit), saturation: 0.7, brightness: 0.9, alpha: 1).setFill()
+                        ctx.cgContext.fillEllipse(in: CGRect(x: 150, y: 150, width: 300, height: 300))
+                    }
+                    return ChatPhotoKit.jpeg(sample).map { PendingChatPhoto(jpeg: $0) }
+                }
+            }
+        }
+        guard defaults.bool(forKey: "naiwaChatStream") else { return }
+        try? await Task.sleep(for: .seconds(3))
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        store.messages.append(ChatMessage(id: "dbg_u", role: "user", content: "附近还有安静点的咖啡店吗", toolEvents: [], createdAt: stamp))
+        store.isStreaming = true
+        store.messages.append(ChatMessage(id: "dbg_a", role: "assistant", content: "", toolEvents: [], createdAt: stamp))
+        let reply = "有的。你收藏过两家：\n\n1. 衡山路上的一家浅烘手冲，靠窗有四个位子，下午三点后人少。\n2. 武康路尽头那家，老洋房二楼，适合坐一下午。\n\n要我把第一家加进周六的路线吗？"
+        try? await Task.sleep(for: .seconds(0.8))
+        for end in stride(from: 3, through: reply.count, by: 3) {
+            guard let i = store.messages.lastIndex(where: { $0.id == "dbg_a" }) else { return }
+            store.messages[i].content = String(reply.prefix(end))
+            try? await Task.sleep(for: .milliseconds(120))
+        }
+        if let i = store.messages.lastIndex(where: { $0.id == "dbg_a" }) { store.messages[i].content = reply }
+        store.isStreaming = false
+    }
+
     /// `-naiwaDemoElevator away` scrolls up and drops in a reply, for screenshots of the jump button.
     private func demoElevator(proxy: ScrollViewProxy) async {
         guard store.isDemo, UserDefaults.standard.string(forKey: "naiwaDemoElevator") == "away",
@@ -469,6 +741,14 @@ struct ChatView: View {
     #endif
 
     private func messageCard(_ msg: ChatMessage) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            messageRow(msg)
+            // The turn failed: 重试 right under the bubble that says so.
+            if store.failedTurns[msg.id] != nil { ChatTurnRetryButton { Task { await store.retryFailedTurn(msg.id) } } }
+        }
+    }
+
+    private func messageRow(_ msg: ChatMessage) -> some View {
         let isUser = msg.role == "user"
 
         return HStack {
@@ -476,16 +756,17 @@ struct ChatView: View {
 
             messageBubble(msg)
                 .overlay(alignment: isUser ? .bottomLeading : .bottomTrailing) {
-                    if !msg.reactions.isEmpty {
-                        ReactionBadge(emojis: msg.reactions, fill: assistantCardBg, ring: canvasBg)
-                            .offset(x: isUser ? -6 : 6, y: 17)
-                            .transition(.scale(scale: 0.2, anchor: isUser ? .leading : .trailing).combined(with: .opacity))
-                    }
+                    // A split reply wears it on its last bubble instead (see `splitBubble`).
+                    if !isSplitReply(msg) { reactionBadge(msg) }
                 }
                 .modifier(MessageLongPress(isEnabled: canShowActions(msg) && !isSplitReply(msg)) { frame in
                     isInputFocused = false
                     pressedMessage = PressedMessage(id: msg.id, frame: frame)
                 })
+                .modifier(MessageAccessibility(
+                    isEnabled: canShowActions(msg) && !isSplitReply(msg), actions: actions(for: msg),
+                    onReact: isUser || msg.id.hasPrefix("tmp_") ? nil : { reactionPickerTarget = SheetTarget(id: msg.id, text: "") }
+                ))
                 // The lifted copy in the overlay stands in for it meanwhile.
                 .opacity(pressedMessage?.id == msg.id && pressedMessage?.part == nil ? 0 : 1)
 
@@ -493,6 +774,19 @@ struct ChatView: View {
         }
         .padding(.bottom, msg.reactions.isEmpty ? 0 : 14)
         .animation(.spring(response: 0.4, dampingFraction: 0.7), value: msg.reactions.isEmpty)
+    }
+
+    /// The reactions at a bubble's bottom corner. On your message they're 奶蛙's (in its card colour);
+    /// on 奶蛙's reply they're yours (in your bubble colour), pinned to the trailing corner.
+    /// `emojis`: one bubble's share of a split reply's reactions (see `AgentStore.reactions(on:part:of:)`).
+    @ViewBuilder
+    private func reactionBadge(_ msg: ChatMessage, emojis: [String]? = nil) -> some View {
+        let emojis = emojis ?? msg.reactions
+        if !emojis.isEmpty {
+            ReactionBadge(emojis: emojis, fill: msg.isUser ? assistantCardBg : userCardBg, ring: canvasBg)
+                .offset(x: msg.isUser ? -6 : 6, y: 17)
+                .transition(.scale(scale: 0.2, anchor: msg.isUser ? .leading : .trailing).combined(with: .opacity))
+        }
     }
 
     private func replyBubbles(_ msg: ChatMessage) -> [String] {
@@ -512,11 +806,36 @@ struct ChatView: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(bubbles.enumerated()), id: \.offset) { index, text in
                     splitBubble(msg, text: text, isLast: index == bubbles.count - 1)
+                        .overlay(alignment: .bottomTrailing) {
+                            // Each bubble wears the emoji you put on it, like separate texts.
+                            reactionBadge(msg, emojis: store.reactions(on: msg, part: index, of: bubbles.count))
+                        }
                         .modifier(MessageLongPress(isEnabled: canShowActions(msg)) { frame in
                             isInputFocused = false
                             pressedMessage = PressedMessage(id: msg.id, frame: frame, part: index)
                         })
+                        .modifier(MessageAccessibility(
+                            isEnabled: canShowActions(msg), actions: actions(for: msg, part: index),
+                            onReact: msg.id.hasPrefix("tmp_") ? nil : { reactionPickerTarget = SheetTarget(id: msg.id, text: "", part: index) }
+                        ))
                         .opacity(pressedMessage?.id == msg.id && pressedMessage?.part == index ? 0 : 1)
+                }
+            }
+        } else if let photos = messagePhotos(msg) {
+            // Photos above your words; a photo-only message has no text bubble (unless it's a voice one still being heard).
+            VStack(alignment: .trailing, spacing: 6) {
+                ChatMessagePhotos(local: photos.local, paths: photos.paths, client: store.client, placeholder: palette.subtleFill)
+                if let files = messageFiles(msg) { ChatMessageFiles(files: files, style: photoStyle) }
+                if !msg.content.isEmpty || msg.id == store.transcribingMessageID || msg.id == store.unheardMessageID {
+                    bubbleChrome(isUser: true) { singleBubbleContent(msg, text: msg.content) }
+                }
+            }
+        } else if let files = messageFiles(msg) {
+            // Documents above your words, like photos; a files-only message has no text bubble.
+            VStack(alignment: .trailing, spacing: 6) {
+                ChatMessageFiles(files: files, style: photoStyle)
+                if !msg.content.isEmpty || msg.id == store.transcribingMessageID || msg.id == store.unheardMessageID {
+                    bubbleChrome(isUser: true) { singleBubbleContent(msg, text: msg.content) }
                 }
             }
         } else {
@@ -528,7 +847,7 @@ struct ChatView: View {
         bubbleChrome(isUser: false) {
             VStack(alignment: .leading, spacing: 10) {
                 MarkdownMessageView(raw: text, baseSize: 16.5, textColor: primaryText, secondaryColor: secondaryText)
-                    .tint(Color(hex: 0x5AC8FA))
+                    .tint(linkColor)
                 if isLast { replyCards(msg) }
             }
         }
@@ -573,27 +892,27 @@ struct ChatView: View {
                     .padding(.vertical, 5)
                     .padding(.horizontal, 2)
             } else if msg.content.isEmpty && !isUser {
-                Text("这条没回成，再发一次试试？")
+                Text("这条没回上来，再发一次？")
                     .font(.system(size: 15))
                     .foregroundStyle(secondaryText)
             } else if isUser && msg.id == store.transcribingMessageID {
-                VoiceTranscribingIndicator(color: palette.onUserBubble.opacity(0.55))
+                VoiceTranscribingIndicator(color: onUserBubble.opacity(0.55))
                     .padding(.vertical, 5)
                     .padding(.horizontal, 2)
             } else if isUser && msg.id == store.unheardMessageID {
                 Label("没听清，再说一次？", systemImage: "waveform.slash")
                     .font(.system(size: 15))
-                    .foregroundStyle(palette.onUserBubble.opacity(0.55))
+                    .foregroundStyle(onUserBubble.opacity(0.55))
             } else if isUser {
                 let parts = MessageQuote.split(msg.content)
                 if let quote = parts.quote {
                     HStack(spacing: 8) {
                         RoundedRectangle(cornerRadius: 1.5)
-                            .fill(palette.onUserBubble.opacity(0.3))
+                            .fill(onUserBubble.opacity(0.3))
                             .frame(width: 3)
                         Text(quote)
                             .font(.system(size: 14))
-                            .foregroundStyle(palette.onUserBubble.opacity(0.6))
+                            .foregroundStyle(onUserBubble.opacity(0.6))
                             .lineLimit(2)
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -602,7 +921,7 @@ struct ChatView: View {
                 // (MarkdownMessageView fills the available width).
                 Text(parts.body)
                     .font(.system(size: 16.5))
-                    .foregroundStyle(palette.onUserBubble)
+                    .foregroundStyle(onUserBubble)
                     .lineSpacing(4.5)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -612,13 +931,35 @@ struct ChatView: View {
                     textColor: primaryText,
                     secondaryColor: secondaryText
                 )
-                .tint(Color(hex: 0x5AC8FA))
+                .tint(linkColor)
             }
             if !isUser { replyCards(msg) }
         }
     }
 
     // MARK: - Long-press actions & reactions
+
+    /// Your reaction on 奶蛙's reply. The worker runs a reaction turn.
+    /// `part`: the bubble of a split reply it went on; it shows there, and the turn is about that line.
+    private func react(_ emoji: String, on id: String, part: Int? = nil) {
+        if let part, let msg = store.messages.first(where: { $0.id == id }) {
+            let bubbles = replyBubbles(msg)
+            if bubbles.count > 1, bubbles.indices.contains(part) {
+                // Already on another bubble (or still on one after this): only the placement changes.
+                guard store.notePartReaction(emoji, on: id, part: part, of: bubbles.count) else { return }
+                store.reactionPartHint[id] = (part, bubbles[part])
+            }
+        }
+        store.toggleReaction(emoji, on: id)
+    }
+
+    /// The emoji already on the pressed bubble (or the whole reply), for the picker's selected state.
+    private func currentReactions(_ id: String, part: Int?) -> [String] {
+        guard let msg = store.messages.first(where: { $0.id == id }) else { return [] }
+        let bubbles = replyBubbles(msg)
+        guard let part, bubbles.count > 1 else { return msg.reactions }
+        return store.reactions(on: msg, part: part, of: bubbles.count)
+    }
 
     private func canShowActions(_ msg: ChatMessage) -> Bool {
         !msg.content.isEmpty && msg.id != store.transcribingMessageID && msg.id != store.unheardMessageID
@@ -631,12 +972,12 @@ struct ChatView: View {
             MessageActionOverlay(
                 pressed: pressed,
                 isUser: isUser,
-                currentReactions: msg.reactions,
+                currentReactions: currentReactions(msg.id, part: pressed.part),
                 // Reactions go on Naiwa's saved replies; your own messages get Naiwa's reactions.
                 showsReactions: !isUser && !msg.id.hasPrefix("tmp_"),
                 actions: actions(for: msg, part: pressed.part),
-                onReact: { emoji in store.toggleReaction(emoji, on: msg.id) },
-                onMoreReactions: { reactionPickerTarget = SheetTarget(id: msg.id, text: "") },
+                onReact: { emoji in react(emoji, on: msg.id, part: pressed.part) },
+                onMoreReactions: { reactionPickerTarget = SheetTarget(id: msg.id, text: "", part: pressed.part) },
                 onDismiss: { pressedMessage = nil }
             ) {
                 let bubbles = replyBubbles(msg)
@@ -694,7 +1035,7 @@ struct ChatView: View {
     private func replyStrip(_ target: ChatMessage) -> some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 1.5)
-                .fill(StickerTheme.naiwaYellow)
+                .fill(accentMark)
                 .frame(width: 3, height: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(target.role == "user" ? "回复 自己" : "回复 \(store.settings.personaName)")
@@ -714,20 +1055,22 @@ struct ChatView: View {
                     .foregroundStyle(secondaryText)
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(palette.subtleFill))
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("取消回复")
         }
         .padding(.leading, 14)
-        .padding(.trailing, 10)
-        .padding(.vertical, 8)
+        .padding(.trailing, 4)
+        .padding(.vertical, 2)
         .modifier(GlassShape(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), colorScheme: colorScheme))
     }
 
     private var museQuickActionCard: some View {
         HStack {
             VStack(alignment: .leading, spacing: 12) {
-                Text("想先让我帮你做什么？")
+                Text("想先试哪件？")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(primaryText)
 
@@ -772,41 +1115,26 @@ struct ChatView: View {
         return isEditing ? "发消息" : "发消息… 或按住说话"
     }
 
+    private var hasDraftText: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     private var composerBar: some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
 
         return HStack(spacing: 8) {
-            // Left "+" button (Muse layout)
-            Menu {
-                Button {
-                    if let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !pasted.isEmpty {
-                        draft = draft.isEmpty ? pasted : "\(draft) \(pasted)"
-                        voiceMode = false
-                        isInputFocused = true
-                    }
-                } label: {
-                    Label("粘贴剪贴板", systemImage: "doc.on.clipboard")
-                }
-
-                Button {
-                    isInputFocused = false
-                    profileSheet = .about
-                } label: {
-                    Label("记忆与预定任务", systemImage: "sparkles")
-                }
-
-                Button(role: .destructive) {
-                    Task { await store.clearChat() }
-                } label: {
-                    Label("清空对话", systemImage: "trash")
-                }
+            // Left "+": the panel with 相机 / 相册 / recent photos.
+            Button {
+                Haptic.tap.play()
+                setAttachPanel(!showsAttachPanel)
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 20, weight: .regular))
                     .foregroundStyle(primaryText)
-                    .frame(width: 36, height: 36)
+                    .rotationEffect(.degrees(showsAttachPanel ? 45 : 0))
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showsAttachPanel ? "收起" : "照片和文件")
             .opacity(isHoldingVoice ? 0 : 1)
 
             // Center: idle capsule takes hold-to-talk directly, tap focuses keyboard
@@ -821,6 +1149,7 @@ struct ChatView: View {
                 .lineLimit(1...4)
                 .focused($isInputFocused)
                 .submitLabel(.send)
+                .pastesImages(addPastedImage)
                 // Return key sends; a real newline only comes from the send button's long-press menu
                 .onChange(of: draft) { oldValue, newValue in
                     guard newValue.count == oldValue.count + 1,
@@ -838,38 +1167,20 @@ struct ChatView: View {
                 .allowsHitTesting(isEditing)
                 .opacity(voiceMode || isHoldingVoice ? 0 : 1)
 
+                // Same size as the placeholder it replaces, so switching modes doesn't read as a font jump.
                 Text("按住说话")
-                    .font(.system(size: 16.5, weight: .semibold))
+                    .font(.system(size: 16.5, weight: .medium))
                     .foregroundStyle(primaryText)
                     .frame(maxWidth: .infinity)
                     .allowsHitTesting(false)
                     .opacity(voiceMode && !isHoldingVoice ? 1 : 0)
             }
 
-            // Right: Send when typing; otherwise waveform ⇄ keyboard toggle
-            if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !voiceMode {
+            // Right: waveform ⇄ keyboard unless typing; Send when there's text or photos (photos keep the
+            // toggle too, so you can still talk about them).
+            if !(hasDraftText && !voiceMode) {
                 Button {
-                    send(draft)
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(primaryText))
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button {
-                        allowNextNewline = true
-                        draft += "\n"
-                        isInputFocused = true
-                    } label: {
-                        Label("换行", systemImage: "return")
-                    }
-                }
-                .transition(.scale.combined(with: .opacity))
-            } else {
-                Button {
+                    Haptic.select.play()
                     withAnimation(.snappy(duration: 0.25)) {
                         if voiceMode {
                             voiceMode = false
@@ -884,14 +1195,42 @@ struct ChatView: View {
                         .contentTransition(.symbolEffect(.replace))
                         .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(primaryText)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(voiceMode ? "切换到键盘" : "切换到按住说话")
                 .opacity(isHoldingVoice ? 0 : 1)
             }
+            if (hasDraftText && !voiceMode) || hasPendingAttachments {
+                Button {
+                    send(draft)
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(primaryText))
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("发送")
+                .contextMenu {
+                    Button {
+                        allowNextNewline = true
+                        draft += "\n"
+                        isInputFocused = true
+                    } label: {
+                        Label("换行", systemImage: "return")
+                    }
+                }
+                .opacity(isHoldingVoice ? 0 : 1)
+                .transition(.scale.combined(with: .opacity))
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
         .frame(minHeight: 52)
         // Liquid Glass composer; while holding it melts into the VoiceOverlay glow + live waveform
         .modifier(MuseGlassComposerModifier(colorScheme: colorScheme, isHidden: isHoldingVoice))
@@ -905,19 +1244,159 @@ struct ChatView: View {
             sendVoice(clip)
         }
         .animation(.snappy(duration: 0.2), value: draft.isEmpty)
+        .animation(.snappy(duration: 0.2), value: hasPendingAttachments)
         .animation(.snappy(duration: 0.2), value: voiceMode)
         .animation(.snappy(duration: 0.18), value: isHoldingVoice)
+    }
+
+    // MARK: - Photos
+
+    private var photoStyle: ChatPhotoStyle {
+        ChatPhotoStyle(
+            ink: primaryText,
+            softInk: secondaryText,
+            tileFill: palette.subtleFill,
+            accent: accentMark,
+            placeholder: palette.subtleFill
+        )
+    }
+
+    /// One curve for the panel opening and closing, close to the keyboard's own: the feed, the composer
+    /// and the panel move in it as one block (see the lift in `body`).
+    private static let panelMotion = Animation.spring(response: 0.34, dampingFraction: 1)
+
+    private func setAttachPanel(_ shown: Bool) {
+        guard showsAttachPanel != shown else { return }
+        if shown {
+            panelHeight = preferredPanelHeight
+            if !panelMounted {
+                // Lay it out (closed) first, then open it from there on the next turn.
+                panelMounted = true
+                DispatchQueue.main.async { setAttachPanel(true) }
+                return
+            }
+        }
+        withAnimation(Self.panelMotion) {
+            if shown {
+                isInputFocused = false
+                voiceMode = false
+            }
+            showsAttachPanel = shown
+        }
+    }
+
+    /// The keyboard took over from the open panel: it slid up over the panel, which only now goes,
+    /// unanimated, hidden under it. The composer doesn't move, as it sits on whichever is higher.
+    private func panelGaveWayToKeyboard() async {
+        try? await Task.sleep(for: .seconds(0.5))
+        guard isInputFocused, showsAttachPanel else { return }
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) { showsAttachPanel = false }
+    }
+
+    private var hasPendingAttachments: Bool { !pendingPhotos.isEmpty || !pendingFiles.isEmpty }
+
+    /// Height of the last keyboard, so the panel stands exactly where it does and swapping the two
+    /// doesn't move the composer (as in Doubao / WeChat).
+    @MainActor private static var keyboardHeight: CGFloat = 0
+
+    /// From the screen's bottom edge to just under the composer: the keyboard's height once one has
+    /// been up, else about 40% of the screen.
+    private var preferredPanelHeight: CGFloat {
+        if Self.keyboardHeight >= 240 { return Self.keyboardHeight }
+        guard screenHeight > 0 else { return 340 }
+        return min(max(screenHeight * 0.4, 290), 460)
+    }
+
+    /// Under the composer, where the keyboard would be: 相机 / 相册 / 文件, then the newest photos, down
+    /// past the home indicator to the screen's edge.
+    private var attachPanel: some View {
+        ChatAttachPanel(
+            photos: $pendingPhotos,
+            style: photoStyle,
+            isOpen: showsAttachPanel,
+            fileRoom: ChatFileKit.limit - pendingFiles.count,
+            openCamera: {
+                guard pendingPhotos.count < ChatPhotoKit.limit else { return }
+                isInputFocused = false
+                showsCamera = true
+            },
+            openFiles: {
+                isInputFocused = false
+                showsFileImporter = true
+            }
+        )
+        .padding(.horizontal, 14)
+        .frame(height: panelHeight, alignment: .top)
+        .background(alignment: .top) { canvasBg }
+    }
+
+    /// 粘贴 in the composer: a copied picture joins the waiting photos.
+    private func addPastedImage(_ image: UIImage) {
+        guard pendingPhotos.count < ChatPhotoKit.limit else {
+            life.notice = "每条消息最多 \(ChatPhotoKit.limit) 张照片。"
+            return
+        }
+        guard let jpeg = ChatPhotoKit.jpeg(image) else { return }
+        withAnimation(.snappy) { pendingPhotos.append(PendingChatPhoto(jpeg: jpeg)) }
+    }
+
+    /// Picked under 文件: images join the photos (same limit and JPEG), PDFs and text files are read
+    /// into their text. Past the limits the rest is skipped, with a note.
+    private func addPickedFiles(_ urls: [URL]) {
+        var skipped = 0
+        var unreadable = 0
+        for url in urls {
+            switch try? ChatFileKit.read(url) {
+            case .photo(let jpeg)?:
+                guard pendingPhotos.count < ChatPhotoKit.limit else { skipped += 1; continue }
+                withAnimation(.snappy) { pendingPhotos.append(PendingChatPhoto(jpeg: jpeg)) }
+            case .file(let file)?:
+                guard pendingFiles.count < ChatFileKit.limit else { skipped += 1; continue }
+                guard !file.text.isEmpty else { unreadable += 1; continue }
+                withAnimation(.snappy) { pendingFiles.append(file) }
+            case nil:
+                unreadable += 1
+            }
+        }
+        if skipped > 0 {
+            life.notice = "每条消息最多 \(ChatPhotoKit.limit) 张照片、\(ChatFileKit.limit) 个文件。"
+        } else if unreadable > 0 {
+            life.notice = "有 \(unreadable) 个文件读不出文字，没有加上。"
+        }
+    }
+
+    /// Your message's documents: the server's list, else what was picked on this phone (in flight).
+    private func messageFiles(_ msg: ChatMessage) -> [ChatFileMeta]? {
+        guard msg.isUser else { return nil }
+        if let files = msg.files, !files.isEmpty { return files }
+        if let local = store.localFiles[msg.id], !local.isEmpty { return local }
+        return nil
+    }
+
+    /// Your message's photos: the JPEGs sent from this phone if they're still here, else the server's.
+    private func messagePhotos(_ msg: ChatMessage) -> (local: [Data], paths: [String])? {
+        guard msg.isUser else { return nil }
+        let local = store.localImages[msg.id] ?? []
+        let paths = msg.images ?? []
+        return local.isEmpty && paths.isEmpty ? nil : (local, paths)
     }
 
     /// Released hold-to-talk: the bubble goes out right away and shows a loading state until recognized.
     private func sendVoice(_ clip: VoiceClip) {
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let quote = replyTarget.map(MessageQuote.block(for:)) ?? ""
+        let images = pendingPhotos.map(\.jpeg)
+        let files = pendingFiles
         draft = ""
         replyTarget = nil
+        pendingPhotos = []
+        pendingFiles = []
+        setAttachPanel(false)
         isInputFocused = false
         Task {
-            await store.sendVoice { [voice] in
+            await store.sendVoice(images: images, files: files) { [voice] in
                 guard let spoken = await voice.transcribe(clip)?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !spoken.isEmpty else { return nil }
                 return quote + (typed.isEmpty ? spoken : "\(typed) \(spoken)")
@@ -925,95 +1404,109 @@ struct ChatView: View {
         }
     }
 
+    /// Sends the words with whatever photos and files are waiting; with those the words may be empty.
     private func send(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let quote = replyTarget.map(MessageQuote.block(for:)) ?? ""
+        let images = pendingPhotos.map(\.jpeg)
+        let files = pendingFiles
+        guard !text.isEmpty || !images.isEmpty || !files.isEmpty else { return }
+        let quote = text.isEmpty ? "" : replyTarget.map(MessageQuote.block(for:)) ?? ""
         draft = ""
-        replyTarget = nil
-        isInputFocused = false
-        Haptics.tap()
+        if !text.isEmpty { replyTarget = nil }
+        pendingPhotos = []
+        pendingFiles = []
+        setAttachPanel(false)
+        // The keyboard stays up (if it was), so you can keep talking; tap the feed or drag it to put it away.
+        Haptic.tap.play()
         Task {
-            await store.sendChat(quote + text)
+            await store.sendChat(quote + text, images: images, files: files)
         }
+    }
+}
+
+/// What's typed but not sent, kept across launches.
+private enum ChatDraft {
+    private static let key = "naiwa.chatDraft"
+
+    static func load(_ user: String?) -> String {
+        guard let user, let saved = UserDefaults.standard.dictionary(forKey: key), saved["user"] as? String == user else { return "" }
+        return saved["text"] as? String ?? ""
+    }
+
+    static func save(_ text: String, for user: String?) {
+        guard let user, !text.isEmpty else { return UserDefaults.standard.removeObject(forKey: key) }
+        UserDefaults.standard.set(["user": user, "text": text], forKey: key)
     }
 }
 
 // MARK: - Muse Glass & Glyph Helpers
 
-/// Where the feed sits, coarsened so scrolling only re-renders the chat when a threshold is crossed.
-private struct FeedPosition: Equatable {
-    var isNearBottom = true
-    /// About a full screen up: worth offering the jump button.
-    var isFar = false
-    /// Clearly scrolled off the bottom (a few lines): enough to flag replies arriving below.
-    var isAway = false
-    /// Height left between the header and the composer/keyboard.
-    var visibleHeight: CGFloat = 0
-}
-
-private enum FeedScrollPhase { case idle, dragging, coasting }
-
-/// Weak handle on the feed's UIScrollView, for what SwiftUI can't do: stopping a fling.
-private final class ScrollerRef {
-    weak var scrollView: UIScrollView?
-
-    func stopMomentum() {
-        guard let sv = scrollView, sv.isDecelerating || sv.isDragging else { return }
-        sv.setContentOffset(sv.contentOffset, animated: false)
-    }
-}
-
-/// Invisible view inside the scroll content that finds its enclosing UIScrollView.
-private struct ScrollerGrabber: UIViewRepresentable {
-    let ref: ScrollerRef
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {
-        guard ref.scrollView == nil else { return }
-        DispatchQueue.main.async {
-            var node = view.superview
-            while let current = node, !(current is UIScrollView) { node = current.superview }
-            ref.scrollView = node as? UIScrollView
+/// Opens the feed on the latest message without a visible jump; short chats still sit at the top.
+private struct StartAtBottom: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            // .sizeChanges: when the composer grows (the 「+」 panel, the keyboard, the reply strip) the
+            // feed stays on its latest message within the same animation, instead of chasing it afterwards.
+            content
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        } else {
+            content
         }
     }
 }
 
-/// iOS 18 scroll observation for the elevator. On iOS 17 nothing reports, so the feed keeps
-/// always following the bottom and the elevator stays out of the way.
-private struct FeedScrollTracking: ViewModifier {
-    let onPosition: (FeedPosition) -> Void
-    let onPhase: (FeedScrollPhase) -> Void
+/// Fades the enclosing tab bar out and back without hiding it: `.toolbar(.hidden, for: .tabBar)`
+/// also shrinks the bottom safe area, in a later UIKit pass off the panel's curve, which made the
+/// composer and the feed jump at the end. A transparent bar keeps its place (and lets touches through).
+private struct TabBarFader: UIViewRepresentable {
+    let hidden: Bool
 
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content
-                .onScrollGeometryChange(for: FeedPosition.self) { g in
-                    let visible = g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
-                    let distance = g.contentSize.height + g.contentInsets.bottom - (g.contentOffset.y + g.containerSize.height)
-                    return FeedPosition(
-                        isNearBottom: distance < 56,
-                        isFar: distance > max(560, visible * 0.9),
-                        isAway: distance > 200,
-                        visibleHeight: visible.rounded()
-                    )
-                } action: { _, new in
-                    onPosition(new)
-                }
-                .onScrollPhaseChange { _, phase in
-                    switch phase {
-                    case .tracking, .interacting: onPhase(.dragging)
-                    case .decelerating: onPhase(.coasting)
-                    default: onPhase(.idle)
-                    }
-                }
-        } else {
-            content
+    func makeUIView(context: Context) -> FaderView { FaderView() }
+
+    func updateUIView(_ view: FaderView, context: Context) {
+        view.barHidden = hidden
+    }
+
+    static func dismantleUIView(_ view: FaderView, coordinator: ()) {
+        view.barHidden = false
+    }
+
+    final class FaderView: UIView {
+        var barHidden = false {
+            didSet { if barHidden != oldValue { apply(animated: true) } }
+        }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            // Leaving the screen (another tab, a pushed view) never leaves the bar invisible.
+            if window == nil { tabBar?.alpha = 1; tabBar?.isUserInteractionEnabled = true } else { apply(animated: false) }
+        }
+
+        private var tabBar: UITabBar? {
+            var responder: UIResponder? = self
+            while let current = responder {
+                if let controller = current as? UITabBarController { return controller.tabBar }
+                responder = current.next
+            }
+            return nil
+        }
+
+        private func apply(animated: Bool) {
+            guard let bar = tabBar else { return }
+            bar.isUserInteractionEnabled = !barHidden
+            let alpha: CGFloat = barHidden ? 0 : 1
+            guard animated else { bar.alpha = alpha; return }
+            UIView.animate(withDuration: barHidden ? 0.18 : 0.28, delay: barHidden ? 0 : 0.06, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                bar.alpha = alpha
+            }
         }
     }
 }
@@ -1119,6 +1612,15 @@ private struct MuseGlassCapsuleModifier: ViewModifier {
 
 /// Glass background for the multi-line composer. Uses `.identity` glass while hidden so the
 /// material fades out cleanly during hold-to-talk instead of swapping to an opaque card.
+/// The name pill under the avatar.
+private struct NamePillBackground: ViewModifier {
+    let colorScheme: ColorScheme
+
+    func body(content: Content) -> some View {
+        content.modifier(MuseGlassCapsuleModifier(colorScheme: colorScheme))
+    }
+}
+
 private struct MuseGlassComposerModifier: ViewModifier {
     let colorScheme: ColorScheme
     let isHidden: Bool
@@ -1144,6 +1646,19 @@ private struct MuseGlassComposerModifier: ViewModifier {
 }
 
 // MARK: - Profile Sheet (tap the center avatar / name pill)
+
+/// Tab bar glyph at our own size. The tab bar re-applies its own symbol configuration to SF Symbols
+/// (ignoring the point size and forcing `.fill`), so the symbol is rasterized into a template bitmap.
+enum TabGlyph {
+    static func image(_ name: String, weight: UIImage.SymbolWeight) -> UIImage {
+        let config = UIImage.SymbolConfiguration(pointSize: 18, weight: weight)
+        guard let symbol = UIImage(systemName: name, withConfiguration: config)?
+            .withTintColor(.black, renderingMode: .alwaysOriginal) else { return UIImage() }
+        let renderer = UIGraphicsImageRenderer(size: symbol.size)
+        return renderer.image { _ in symbol.draw(at: .zero) }
+            .withRenderingMode(.alwaysTemplate)
+    }
+}
 
 /// Top tabs inside a profile bottom tab.
 enum ProfileSubTab: Hashable {
@@ -1189,6 +1704,9 @@ struct SubTabBar: View {
                     }
                     .font(.system(size: 14, weight: on ? .semibold : .medium))
                     .foregroundStyle(on ? palette.canvas : palette.softInk)
+                    // Only the pill slides. Animating the label's weight/colour makes SwiftUI redraw
+                    // interpolated glyphs on the CPU every frame of the switch.
+                    .animation(nil, value: on)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
                     .background {
@@ -1208,24 +1726,82 @@ struct SubTabBar: View {
     }
 }
 
+/// The pages under a `SubTabBar`. Every page you've opened stays built and only the selected one is
+/// shown, so a switch only flips visibility: no view tree, UISwitch, menu or text layout is rebuilt
+/// (that rebuild, not data loading, was the lag). The other pages are built in the background shortly
+/// after the bar appears, one at a time, so even the first switch is instant.
+///
+/// Takes the selection as a binding and reads it only inside each slot, so a switch re-renders the
+/// slots, not the view that owns the pages (or the store-driven sections inside them).
+struct SubTabPages<Content: View>: View {
+    @Binding var selection: ProfileSubTab
+    let tabs: [ProfileSubTab]
+    @ViewBuilder let content: (ProfileSubTab) -> Content
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+                SubTabSlot(selection: $selection, tab: tab, warmAfter: .milliseconds(600 + 150 * index), content: content(tab))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct SubTabSlot<Content: View>: View {
+    @Binding var selection: ProfileSubTab
+    let tab: ProfileSubTab
+    /// When to build this page if it hasn't been shown yet (after the sheet has settled).
+    let warmAfter: Duration
+    let content: Content
+    @State private var built = false
+
+    var body: some View {
+        let on = selection == tab
+        ZStack(alignment: .topLeading) {
+            if on || built {
+                content
+                    .opacity(on ? 1 : 0)
+                    .animation(on ? .easeOut(duration: 0.18) : nil, value: on)
+                    // Hidden pages take no height, so the scroll view sizes to the shown page.
+                    .frame(height: on ? nil : 0, alignment: .top)
+                    .allowsHitTesting(on)
+                    .accessibilityHidden(!on)
+            }
+        }
+        .onChange(of: on, initial: true) { _, now in if now { built = true } }
+        .task {
+            guard !built else { return }
+            try? await Task.sleep(for: warmAfter)
+            built = true
+        }
+    }
+}
+
 enum ProfileTab: Hashable, Identifiable {
     case about, tasks, approvals, connectors, settings
     var id: Self { self }
 }
 
-/// The single Naiwa home for everything the agent owns, split into bottom tabs:
-/// 关于你 (profile + memories) · 任务 (background tasks + routines) · 审批 (write actions) · 连接器 · 设置.
+/// One page of what the agent keeps: 关于你 (profile + memories), 任务 (background tasks + routines), 审批 (write
+/// actions), 连接器 or 设置. The app's tabs and 我的 embed it; the chat opens single pages as a sheet.
 struct NaiwaProfileSheet: View {
     @Bindable var store: AgentStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var tab: ProfileTab
+    /// Shows one page with no avatar header, tab bar or close button.
+    private let embedded: Bool
     @State private var showAllRuns = false
     @State private var confirmClear = false
     @State private var confirmSignOut = false
     @State private var dreamResult: DreamResult?
     @State private var memoryEditor: MemoryEditorTarget?
+    @State private var editingRoutine: Routine?
+    @State private var creatingRoutine = false
+    /// A 定时 action that didn't go through (deleting offline), shown over this sheet rather than the chat behind it.
+    @State private var routineNotice: String?
     @State private var openTask: TaskSheetTarget?
     @State private var showAllFinished = false
     @State private var showAllFinishedRoutines = false
@@ -1233,6 +1809,7 @@ struct NaiwaProfileSheet: View {
     @State private var aboutSub: ProfileSubTab = .profile
     @State private var showModelSettings = false
     @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system.rawValue
+    @AppStorage(DiscoverDemo.storageKey) private var discoverDemo = false
     @State private var tasksSub: ProfileSubTab = .tasks
     @State private var approvalsSub: ProfileSubTab = .pending
 
@@ -1246,8 +1823,9 @@ struct NaiwaProfileSheet: View {
     private var dashedStroke: Color { palette.dashed }
     private var subtleFill: Color { palette.subtleFill }
 
-    init(store: AgentStore, initialTab: ProfileTab = .about) {
+    init(store: AgentStore, initialTab: ProfileTab = .about, embedded: Bool = false) {
         self.store = store
+        self.embedded = embedded
         _tab = State(initialValue: initialTab)
         #if DEBUG
         if store.isDemo, UserDefaults.standard.string(forKey: "naiwaDemoTab") == "devices" { _tasksSub = State(initialValue: .devices) }
@@ -1258,29 +1836,29 @@ struct NaiwaProfileSheet: View {
         store.memories.sorted { ($0.pinned ? 0 : 1, $1.updatedAt) < ($1.pinned ? 0 : 1, $0.updatedAt) }
     }
 
-    var body: some View {
-        TabView(selection: $tab) {
+    /// One page of the sheet. Embedded pages (bottom tabs, pushed rows in 我的) skip the avatar header.
+    @ViewBuilder private func page(_ target: ProfileTab) -> some View {
+        switch target {
+        case .about:
             subTabPage(selection: $aboutSub, tabs: [
                 SubTab(.profile, "资料"),
                 SubTab(.memories, "记忆", count: store.memories.count),
-            ]) {
-                switch aboutSub {
+            ]) { sub in
+                switch sub {
                 case .memories: memoriesSection
                 default:
                     profileSection
                     PersonalInfoSection(store: store)
                 }
             }
-            .tabItem { tabLabel("关于你", "person.crop.circle", .about) }
-            .tag(ProfileTab.about)
-
+        case .tasks:
             subTabPage(selection: $tasksSub, tabs: [
                 SubTab(.tasks, "任务", count: activeTasks.isEmpty ? nil : activeTasks.count),
                 SubTab(.routines, "定时", count: upcomingRoutines.isEmpty ? nil : upcomingRoutines.count),
                 SubTab(.files, "文件"),
                 SubTab(.devices, "设备"),
-            ]) {
-                switch tasksSub {
+            ]) { sub in
+                switch sub {
                 case .routines: routinesSection
                 case .files:
                     FilesHistorySection(store: store) { messageID in
@@ -1298,19 +1876,17 @@ struct NaiwaProfileSheet: View {
                         runsSection
                     }
                     if activeTasks.isEmpty && finishedTasks.isEmpty && store.runs.isEmpty {
-                        emptyCard("还没有任务", hint: "让 \(store.agentName) 去查资料、比价、订东西，它会在后台做，进度都在这里")
+                        emptyCard("还没有任务", hint: "让 \(store.agentName) 查资料、比价、整理文件，进度都在这看")
                     }
                 }
             }
-            .tabItem { tabLabel("任务", "list.bullet.clipboard", .tasks) }
-            .tag(ProfileTab.tasks)
-
+        case .approvals:
             subTabPage(selection: $approvalsSub, tabs: [
                 SubTab(.pending, "待确认", count: store.pendingApprovals.isEmpty ? nil : store.pendingApprovals.count),
                 SubTab(.history, "历史"),
                 SubTab(.allowed, "始终允许", count: store.alwaysAllowed.isEmpty ? nil : store.alwaysAllowed.count),
-            ]) {
-                switch approvalsSub {
+            ]) { sub in
+                switch sub {
                 case .history:
                     if store.approvalHistory.isEmpty {
                         emptyCard("还没有审批记录", hint: "你同意或拒绝过的操作会留在这里")
@@ -1319,34 +1895,35 @@ struct NaiwaProfileSheet: View {
                     }
                 case .allowed:
                     if store.alwaysAllowed.isEmpty {
-                        emptyCard("没有始终允许的操作", hint: "确认时选「以后都允许」，同类操作就不再问你")
+                        emptyCard("没有始终允许的操作", hint: "确认时选「始终允许」，同类事不再问你")
                     } else {
                         alwaysAllowedSection
                     }
                 default: pendingApprovalsSection
                 }
             }
-            .tabItem { tabLabel("审批", "checkmark.shield", .approvals) }
-            .badge(store.pendingApprovals.count)
-            .tag(ProfileTab.approvals)
-
+        case .connectors:
             ConnectorsTab(store: store) { header }
                 .background { canvasBg.ignoresSafeArea() }
-                .tabItem { tabLabel("连接器", "square.grid.2x2", .connectors) }
-                .tag(ProfileTab.connectors)
-
+        case .settings:
             tabPage {
                 settingsSection
                 accountActions
             }
-            .tabItem { tabLabel("设置", "gearshape", .settings) }
-            .tag(ProfileTab.settings)
+        }
+    }
+
+    var body: some View {
+        Group {
+            page(tab)
         }
         .tint(ink)
         .sensoryFeedback(.selection, trigger: tab)
-        .overlay(alignment: .topTrailing) { closeButton }
+        .overlay(alignment: .topTrailing) { if !embedded { closeButton } }
         .background { canvasBg.ignoresSafeArea() }
         .task {
+            // Embedded pages (the app's own tabs) appear on every tab switch; the sheet catches up once instead.
+            guard !embedded else { return }
             await store.refresh()
             await store.loadActions()
         }
@@ -1366,6 +1943,20 @@ struct NaiwaProfileSheet: View {
         .sheet(item: $memoryEditor) { target in
             MemoryEditorSheet(store: store, target: target)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $editingRoutine) { RoutineEditSheet(store: store, routine: $0) }
+        .sheet(isPresented: $creatingRoutine) { RoutineCreateSheet(store: store) }
+        .overlay(alignment: .bottom) {
+            if let routineNotice {
+                routineNoticeToast(routineNotice)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.3), value: routineNotice)
+        .task(id: routineNotice) {
+            guard routineNotice != nil else { return }
+            try? await Task.sleep(for: .seconds(3))
+            routineNotice = nil
         }
         .sheet(isPresented: $showModelSettings) { ModelSettingsSheet(store: store) }
         .confirmationDialog("清空所有对话记录？", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -1387,31 +1978,30 @@ struct NaiwaProfileSheet: View {
     private func subTabPage<Content: View>(
         selection: Binding<ProfileSubTab>,
         tabs: [SubTab],
-        @ViewBuilder content: () -> Content
+        @ViewBuilder content: @escaping (ProfileSubTab) -> Content
     ) -> some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 header
                     .padding(.horizontal, 18)
-                    .padding(.top, 36)
-                    .padding(.bottom, 16)
+                    .padding(.top, embedded ? 0 : 36)
+                    .padding(.bottom, embedded ? 0 : 16)
                 Section {
-                    VStack(alignment: .leading, spacing: 28) { content() }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 12)
-                        .padding(.bottom, 32)
-                        .id(selection.wrappedValue)
-                        .transition(.opacity)
+                    SubTabPages(selection: selection, tabs: tabs.map(\.tab)) { sub in
+                        VStack(alignment: .leading, spacing: 28) { content(sub) }
+                            .padding(.horizontal, 18)
+                            .padding(.top, 12)
+                            .padding(.bottom, 32)
+                    }
                 } header: {
                     SubTabBar(selection: selection, tabs: tabs)
                         .padding(.horizontal, 18)
-                        .padding(.trailing, 36) // clear of the close button when pinned
+                        .padding(.trailing, embedded ? 0 : 36) // clear of the close button when pinned
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(canvasBg)
                 }
             }
-            .animation(.snappy(duration: 0.2), value: selection.wrappedValue)
         }
         .background { canvasBg.ignoresSafeArea() }
     }
@@ -1424,32 +2014,13 @@ struct NaiwaProfileSheet: View {
                 content()
             }
             .padding(.horizontal, 18)
-            .padding(.top, 36)
+            .padding(.top, embedded ? 8 : 36)
             .padding(.bottom, 32)
         }
         .background { canvasBg.ignoresSafeArea() }
     }
 
-    /// Smaller-than-default tab glyph; outline normally, filled only when selected.
-    /// The tab bar re-applies its own symbol configuration to SF Symbols (ignoring our point size and
-    /// forcing `.fill`), so the symbol is rasterized into a plain template bitmap at the size we want.
-    private func tabLabel(_ title: String, _ symbol: String, _ target: ProfileTab) -> some View {
-        let selected = tab == target
-        return Label {
-            Text(title)
-        } icon: {
-            Image(uiImage: Self.tabGlyph(selected ? "\(symbol).fill" : symbol, weight: selected ? .semibold : .regular))
-        }
-    }
 
-    private static func tabGlyph(_ name: String, weight: UIImage.SymbolWeight) -> UIImage {
-        let config = UIImage.SymbolConfiguration(pointSize: 18, weight: weight)
-        guard let symbol = UIImage(systemName: name, withConfiguration: config)?
-            .withTintColor(.black, renderingMode: .alwaysOriginal) else { return UIImage() }
-        let renderer = UIGraphicsImageRenderer(size: symbol.size)
-        return renderer.image { _ in symbol.draw(at: .zero) }
-            .withRenderingMode(.alwaysTemplate)
-    }
 
     private var closeButton: some View {
         Button { dismiss() } label: {
@@ -1468,7 +2039,11 @@ struct NaiwaProfileSheet: View {
 
     // MARK: Header
 
-    private var header: some View {
+    @ViewBuilder private var header: some View {
+        if !embedded { avatarHeader }
+    }
+
+    private var avatarHeader: some View {
         VStack(spacing: 10) {
             Image("NaiwaLogo")
                 .resizable()
@@ -1500,7 +2075,7 @@ struct NaiwaProfileSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 } else {
-                    Text("还没有画像。多聊几句，\(store.agentName) 会在夜里整理记忆，写下对你的了解。")
+                    Text("还没有画像，多聊几句，\(store.agentName) 就慢慢了解你了。")
                         .font(.system(size: 13.5, weight: .regular))
                         .foregroundStyle(softInk)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1521,7 +2096,7 @@ struct NaiwaProfileSheet: View {
                             if store.isDreaming {
                                 ProgressView().controlSize(.mini).tint(ink)
                             } else {
-                                Image(systemName: "sparkles").font(.system(size: 11, weight: .bold))
+                                Image(systemName: "tray.full").font(.system(size: 11, weight: .bold))
                             }
                             Text(store.isDreaming ? "整理中…" : "现在整理")
                                 .font(.system(size: 13, weight: .semibold))
@@ -1588,12 +2163,16 @@ struct NaiwaProfileSheet: View {
 
     private var routinesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("定时任务", count: nil)
+            HStack {
+                sectionTitle("定时任务", count: nil)
+                Spacer()
+                newRoutineButton
+            }
 
             if upcomingRoutines.isEmpty {
                 emptyCard(
-                    finishedRoutines.isEmpty ? "还没有定时任务" : "没有待运行的定时任务",
-                    hint: "说「每天早上 8 点帮我整理今日要事」或「明天 9 点帮我看看票开售没」就能创建"
+                    finishedRoutines.isEmpty ? "还没有定时任务" : "没有开着的定时任务",
+                    hint: "点「新建」，或在聊天里说「每天 8 点看天气」"
                 )
             } else {
                 ForEach(upcomingRoutines) { routine in
@@ -1665,14 +2244,14 @@ struct NaiwaProfileSheet: View {
             Menu {
                 Button {
                     Haptics.tap()
-                    Task { await store.runRoutineNow(routine) }
+                    report { await store.runRoutineNow(routine) }
                 } label: {
                     Label("再运行一次", systemImage: "play")
                 }
                 .disabled(isRunning)
                 Button(role: .destructive) {
                     Haptics.thud()
-                    Task { await store.deleteRoutine(routine.id) }
+                    deleteRoutine(routine)
                 } label: {
                     Label("删除", systemImage: "trash")
                 }
@@ -1712,7 +2291,7 @@ struct NaiwaProfileSheet: View {
 
                 Toggle("", isOn: Binding(
                     get: { routine.enabled },
-                    set: { _ in Haptics.select(); Task { await store.toggleRoutine(routine) } }
+                    set: { _ in Haptics.select(); report { await store.toggleRoutine(routine) } }
                 ))
                 .labelsHidden()
                 .tint(palette.accent)
@@ -1745,7 +2324,7 @@ struct NaiwaProfileSheet: View {
             HStack(spacing: 8) {
                 Button {
                     Haptics.tap()
-                    Task { await store.runRoutineNow(routine) }
+                    report { await store.runRoutineNow(routine) }
                 } label: {
                     HStack(spacing: 5) {
                         if isRunning {
@@ -1753,7 +2332,7 @@ struct NaiwaProfileSheet: View {
                         } else {
                             Image(systemName: "play.fill").font(.system(size: 10, weight: .black))
                         }
-                        Text(isRunning ? "运行中…" : "立即运行")
+                        Text(isRunning ? "在跑…" : "跑一次")
                             .font(.system(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(ink)
@@ -1767,9 +2346,12 @@ struct NaiwaProfileSheet: View {
                 Spacer()
 
                 Menu {
+                    Button { editingRoutine = routine } label: {
+                        Label("编辑", systemImage: "pencil")
+                    }
                     Button(role: .destructive) {
                         Haptics.thud()
-                        Task { await store.deleteRoutine(routine.id) }
+                        deleteRoutine(routine)
                     } label: {
                         Label("删除定时任务", systemImage: "trash")
                     }
@@ -1779,11 +2361,64 @@ struct NaiwaProfileSheet: View {
                         .foregroundStyle(softInk)
                         .frame(width: 32, height: 28)
                 }
+                .accessibilityLabel("更多")
             }
         }
         .padding(16)
         .background(card)
         .opacity(routine.enabled ? 1 : 0.65)
+    }
+
+    private var newRoutineButton: some View {
+        Button {
+            Haptics.tap()
+            creatingRoutine = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "plus").font(.system(size: 11, weight: .bold))
+                Text("新建").font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(ink)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(subtleFill))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("新建定时任务")
+    }
+
+    /// Keeps the row until the server agrees.
+    private func deleteRoutine(_ routine: Routine) {
+        report { await store.deleteRoutine(routine.id) }
+    }
+
+    /// Runs a 定时 action; if it didn't go through, says so here in the sheet.
+    private func report(_ action: @escaping () async -> String?) {
+        Task {
+            if let message = await action() {
+                Haptics.error()
+                routineNotice = message
+            }
+        }
+    }
+
+    private func routineNoticeToast(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 14, weight: .semibold))
+            Text(text)
+                .font(.system(size: 14, weight: .medium))
+                .lineLimit(2)
+        }
+        .foregroundStyle(palette.canvas)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .background(Capsule().fill(ink))
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+        .onTapGesture { routineNotice = nil }
+        .accessibilityAddTraits(.isStaticText)
     }
 
     private func routineStatus(_ routine: Routine) -> String {
@@ -1800,7 +2435,7 @@ struct NaiwaProfileSheet: View {
 
     private var activeTasksSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("进行中", count: activeTasks.count)
+            sectionTitle("在做", count: activeTasks.count)
             taskList(activeTasks)
         }
     }
@@ -1854,7 +2489,7 @@ struct NaiwaProfileSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle("待你确认", count: store.pendingApprovals.isEmpty ? nil : store.pendingApprovals.count)
             if store.pendingApprovals.isEmpty {
-                emptyCard("没有要确认的事", hint: "\(store.agentName) 要替你发邮件、建日程、写 Notion 时，会先停下来在这里等你点头")
+                emptyCard("没有要确认的事", hint: "\(store.agentName) 要替你发邮件、建日程，或者在 Mac 上执行沙箱外的命令时，会先停下来在这里等你点头")
             } else {
                 ForEach(store.pendingApprovals) { action in
                     ApprovalCard(store: store, actionID: action.id, showsSource: true) { taskID in
@@ -1897,8 +2532,8 @@ struct NaiwaProfileSheet: View {
 
     private func decisionRow(_ action: PendingAction) -> some View {
         let (icon, tint, word): (String, Color, String) = switch action.status {
-        case "approved": ("checkmark.circle.fill", Color(hex: 0x3BBF7F), "已批准")
-        case "denied": ("xmark.circle.fill", softInk, "已拒绝")
+        case "approved": ("checkmark.circle.fill", Color(hex: 0x3BBF7F), "同意了")
+        case "denied": ("xmark.circle.fill", softInk, "没同意")
         default: ("exclamationmark.triangle.fill", Color(hex: 0xE5484D), "没成功")
         }
         let source = action.taskId == nil ? "聊天里" : action.isFromSubtask ? "子任务「\(action.taskTitle ?? "")」" : "任务「\(action.taskTitle ?? "")」"
@@ -1939,7 +2574,7 @@ struct NaiwaProfileSheet: View {
 
     private var alwaysAllowedSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("总是允许", count: nil)
+            sectionTitle("始终允许", count: nil)
             VStack(spacing: 0) {
                 ForEach(Array(store.alwaysAllowed.enumerated()), id: \.element) { index, key in
                     if index > 0 { Divider() }
@@ -1994,7 +2629,7 @@ struct NaiwaProfileSheet: View {
                                 .foregroundStyle(ink.opacity(0.72))
                                 .lineLimit(3)
                             if run.status == "running" {
-                                Text("进行中")
+                                Text("在跑")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(softInk)
                             } else if run.status != "success" && run.status != "done" && run.status != "completed" {
@@ -2044,7 +2679,7 @@ struct NaiwaProfileSheet: View {
             }
 
             if store.memories.isEmpty {
-                emptyCard("还没有记忆", hint: "跟它说「帮我记住…」，重要的事就会出现在这里")
+                emptyCard("还没有记忆", hint: "聊天里说「帮我记住…」，就会记在这")
             } else {
                 ForEach(sortedMemories) { mem in
                     memoryCard(mem)
@@ -2135,10 +2770,10 @@ struct NaiwaProfileSheet: View {
 
     private var settingsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("账号与大脑", count: nil)
+            sectionTitle("账号与模型", count: nil)
 
             VStack(spacing: 0) {
-                infoRow("账号", store.currentUser?.displayName ?? "Naiwa User")
+                infoRow("账号", store.currentUser?.displayName ?? "奶蛙用户")
                 if let email = store.currentUser?.email, !email.isEmpty {
                     Divider()
                     infoRow("邮箱", email)
@@ -2164,15 +2799,31 @@ struct NaiwaProfileSheet: View {
                 .padding(.top, 8)
 
             appearancePicker
+
+            sectionTitle("演示", count: nil)
+                .padding(.top, 8)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(isOn: $discoverDemo.animation(.snappy)) {
+                    Text("发现页演示数据").font(.system(size: 15, weight: .medium)).foregroundStyle(ink)
+                }
+                .tint(palette.accent)
+                Text("用示例卡片体验「发现」，不影响真实数据。")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(softInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(16)
+            .background(card)
         }
     }
 
-    /// "Naiwa 云端" or "自带 · <model>".
+    /// "这台 Mac 的默认模型" or "自带 · <model>".
     private var modelSummary: String {
         switch store.agentMode {
         case .openai, .anthropic, .gemini: return "自带 · \(store.settings.model)"
         case .demo: return "演示模式"
-        case .cloud: return "Naiwa 云端"
+        case .cloud: return "Mac 上的默认模型"
         }
     }
 
@@ -2296,17 +2947,24 @@ struct NaiwaProfileSheet: View {
 
     private func dateLabel(_ raw: String) -> String {
         guard let date = ISO8601Parser.parse(raw) else { return "" }
+        if Calendar.current.isDateInToday(date) { return "今天 " + Self.timeFormatter.string(from: date) }
+        if Calendar.current.isDateInYesterday(date) { return "昨天 " + Self.timeFormatter.string(from: date) }
+        return Self.dayTimeFormatter.string(from: date)
+    }
+
+    /// Built once: every task, routine and approval row formats a date on each body pass.
+    private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "zh_CN")
-        if Calendar.current.isDateInToday(date) {
-            f.dateFormat = "今天 HH:mm"
-        } else if Calendar.current.isDateInYesterday(date) {
-            f.dateFormat = "昨天 HH:mm"
-        } else {
-            f.dateFormat = "M月d日 HH:mm"
-        }
-        return f.string(from: date)
-    }
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+    private static let dayTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日 HH:mm"
+        return f
+    }()
 }
 
 // MARK: - Inspiration Sheet (right lightbulb button)
@@ -2432,13 +3090,13 @@ private struct NaiwaInspirationSheet: View {
 
     private var headline: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("今天想让奶蛙\n帮你做点什么？")
+            Text("不知道问什么？\n挑一个试试")
                 .font(.system(size: 34, weight: .bold))
                 .tracking(-0.6)
                 .lineSpacing(2)
                 .foregroundStyle(palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("挑一个开始，或者让它随便给你来一个。")
+            Text("挑一个，或者随便来一个。")
                 .font(.system(size: 15))
                 .foregroundStyle(palette.softInk)
         }
@@ -2451,7 +3109,7 @@ private struct NaiwaInspirationSheet: View {
     private var tabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                tab(title: "全部", emoji: "✨", isOn: selected == nil) { selected = nil }
+                tab(title: "全部", emoji: "🗂", isOn: selected == nil) { selected = nil }
                 ForEach(groups) { g in
                     tab(title: g.title, emoji: g.emoji, isOn: selected == g.title) {
                         selected = selected == g.title ? nil : g.title
@@ -2683,6 +3341,8 @@ struct MarkdownMessageView: View {
         case quote(String)
         case code(String)
         case rule
+        /// A markdown table, shown as one small card per row (a phone is too narrow for a real grid).
+        case table(header: [String], rows: [[String]])
     }
 
     var body: some View {
@@ -2740,6 +3400,63 @@ struct MarkdownMessageView: View {
                 .fill(secondaryColor.opacity(0.3))
                 .frame(height: 0.5)
                 .padding(.vertical, 4)
+        case .table(let header, let rows):
+            tableView(header: header, rows: rows)
+        }
+    }
+
+    /// Each row leads with its first cell; the other cells follow as 「列名　内容」 lines.
+    private func tableView(header: [String], rows: [[String]]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                VStack(alignment: .leading, spacing: 4) {
+                    if let first = row.first, !first.isEmpty {
+                        inline(first, size: baseSize - 0.5, weight: .semibold)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(Array(row.dropFirst().enumerated()), id: \.offset) { col, cell in
+                        if !cell.isEmpty {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                let name = header.indices.contains(col + 1) ? header[col + 1] : ""
+                                if !name.isEmpty {
+                                    inline(name, size: baseSize - 2.5, color: secondaryColor)
+                                        .frame(minWidth: 36, alignment: .leading)
+                                        .fixedSize()
+                                }
+                                inline(cell, size: baseSize - 1)
+                                    .lineSpacing(3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 9)
+                .overlay(alignment: .top) {
+                    if index > 0 { Rectangle().fill(secondaryColor.opacity(0.2)).frame(height: 0.5) }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(secondaryColor.opacity(0.08))
+        )
+    }
+
+    /// `| a | b |` → ["a", "b"]; nil for a line that isn't a table row.
+    private static func tableCells(_ line: String) -> [String]? {
+        guard line.hasPrefix("|"), line.count > 1 else { return nil }
+        var body = Substring(line.dropFirst())
+        if body.hasSuffix("|") { body = body.dropLast() }
+        return body.split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private static func isTableSeparator(_ cells: [String]) -> Bool {
+        !cells.isEmpty && cells.allSatisfy { cell in
+            !cell.isEmpty && cell.allSatisfy { $0 == "-" || $0 == ":" || $0 == " " } && cell.contains("-")
         }
     }
 
@@ -2807,11 +3524,30 @@ struct MarkdownMessageView: View {
         var paragraph: [String] = []
         var codeLines: [String]? = nil
 
+        var tableLines: [[String]] = []
+
         func flushParagraph() {
             if !paragraph.isEmpty {
                 blocks.append(.paragraph(paragraph.joined(separator: "\n")))
                 paragraph.removeAll()
             }
+        }
+
+        /// A run of `|` lines becomes a table once its second line is the `|---|` separator; otherwise
+        /// (or while that line is still streaming in) it stays plain text.
+        func flushTable() {
+            guard !tableLines.isEmpty else { return }
+            if tableLines.count >= 2, isTableSeparator(tableLines[1]) {
+                let rows = tableLines.dropFirst(2).filter { !isTableSeparator($0) }
+                if rows.isEmpty {
+                    blocks.append(.paragraph(tableLines[0].joined(separator: " · ")))
+                } else {
+                    blocks.append(.table(header: tableLines[0], rows: Array(rows)))
+                }
+            } else {
+                blocks.append(.paragraph(tableLines.map { "| " + $0.joined(separator: " | ") + " |" }.joined(separator: "\n")))
+            }
+            tableLines.removeAll()
         }
 
         for line in raw.components(separatedBy: "\n") {
@@ -2822,6 +3558,7 @@ struct MarkdownMessageView: View {
                     blocks.append(.code(lines.joined(separator: "\n")))
                     codeLines = nil
                 } else {
+                    flushTable()
                     flushParagraph()
                     codeLines = []
                 }
@@ -2831,6 +3568,13 @@ struct MarkdownMessageView: View {
                 codeLines?.append(line)
                 continue
             }
+
+            if let cells = tableCells(trimmed) {
+                if tableLines.isEmpty { flushParagraph() }
+                tableLines.append(cells)
+                continue
+            }
+            flushTable()
 
             if trimmed.isEmpty {
                 flushParagraph()
@@ -2881,6 +3625,7 @@ struct MarkdownMessageView: View {
             // Unclosed fence (e.g. still streaming) — render what we have.
             blocks.append(.code(lines.joined(separator: "\n")))
         }
+        flushTable()
         flushParagraph()
         return blocks
     }
@@ -2890,6 +3635,8 @@ struct MarkdownMessageView: View {
 private struct SheetTarget: Identifiable {
     let id: String
     let text: String
+    /// The bubble of a split reply it's about, if any.
+    var part: Int? = nil
 }
 
 // MARK: - Memory editor
@@ -2947,7 +3694,7 @@ private struct MemoryEditorSheet: View {
                     Toggle("置顶", isOn: $pinned)
                         .sensoryFeedback(.selection, trigger: pinned)
                 } footer: {
-                    Text("置顶的记忆排在最前面，在还没整理出画像前会直接带进每次对话。")
+                    Text("置顶的排最前，每次聊天奶蛙都会先记住。")
                 }
                 if let existing {
                     Section {
@@ -3002,8 +3749,6 @@ private struct MemoryEditorSheet: View {
 
 // MARK: - Active tasks pill (chat top-left)
 
-/// Shown in the chat's top-left only while background tasks are going. A task waiting on the user
-/// takes over the pill, since that one needs a tap.
 private struct ActiveTasksPill: View {
     let running: Int
     let waiting: Int
@@ -3019,7 +3764,7 @@ private struct ActiveTasksPill: View {
                     Circle()
                         .fill(StickerTheme.naiwaYellow)
                         .frame(width: 8, height: 8)
-                    Text("\(waiting) 个等你")
+                    Text("\(waiting) 件等你确认")
                 } else {
                     ProgressView()
                         .controlSize(.mini)
@@ -3036,6 +3781,6 @@ private struct ActiveTasksPill: View {
             .padding(.top, 4)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(waiting > 0 ? "\(waiting) 件事等你处理" : "\(running) 个后台任务进行中")
+        .accessibilityLabel(waiting > 0 ? "\(waiting) 件事等你处理" : "\(running) 个任务在做")
     }
 }

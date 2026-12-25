@@ -59,7 +59,7 @@ struct Room: Identifiable, Codable, Hashable {
         ("清单", "checklist"),
         ("行程", "map"),
         ("学习", "pencil.and.scribble"),
-        ("心愿", "sparkles"),
+        ("心愿", "heart"),
     ]
 }
 
@@ -70,6 +70,8 @@ struct LifeData: Codable {
     var articles: [Pick] = []
     /// Discover items the user dismissed, with when.
     var hidden: [String: Date] = [:]
+    /// Discover items the user liked (swiped right), with when. Optional so older files still decode.
+    var liked: [String: Date]?
     var lastRead = Date.distantPast
 }
 
@@ -86,9 +88,24 @@ struct LifeData: Codable {
     let folder: URL
     private var file: URL { folder.appendingPathComponent("life.json") }
 
-    init(account: String) {
+    private static func folder(for account: String) -> URL {
         let key = SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
-        folder = URL.applicationSupportDirectory.appendingPathComponent("Life/" + key)
+        return URL.applicationSupportDirectory.appendingPathComponent("Life/" + key)
+    }
+
+    /// Moving to another server gives the user a new account id: copy their things there, unless it already has some.
+    static func carryOver(from old: String, to new: String) {
+        let files = FileManager.default
+        let source = folder(for: old), target = folder(for: new)
+        guard old != new, files.fileExists(atPath: source.appendingPathComponent("life.json").path),
+              !files.fileExists(atPath: target.appendingPathComponent("life.json").path) else { return }
+        try? files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? files.removeItem(at: target) // an empty folder from an earlier launch
+        try? files.copyItem(at: source, to: target)
+    }
+
+    init(account: String) {
+        folder = Self.folder(for: account)
         let file = folder.appendingPathComponent("life.json")
         data = LifeData()
         cache.totalCostLimit = 32 * 1024 * 1024
@@ -125,7 +142,8 @@ struct LifeData: Codable {
     func image(_ path: String?) -> UIImage? {
         guard let path, !path.contains("/") else { return nil }
         if let image = cache.object(forKey: path as NSString) { return image }
-        guard let image = UIImage(contentsOfFile: folder.appendingPathComponent(path).path) else { return nil }
+        // Saved photos live in the account folder; demo covers are bundled assets.
+        guard let image = UIImage(contentsOfFile: folder.appendingPathComponent(path).path) ?? UIImage(named: path) else { return nil }
         cache.setObject(image, forKey: path as NSString, cost: Int(image.size.width * image.size.height) * 4)
         return image
     }
@@ -146,6 +164,14 @@ struct LifeData: Codable {
     }
 
     func hide(_ p: Pick) { data.hidden[p.id] = Date() }
+
+    func liked(_ p: Pick) -> Bool { data.liked?[p.id] != nil }
+
+    func setLiked(_ p: Pick, _ on: Bool) {
+        var likes = data.liked ?? [:]
+        likes[p.id] = on ? Date() : nil
+        data.liked = likes
+    }
 
     func addRoom(_ room: Room) { data.rooms.insert(room, at: 0) }
 

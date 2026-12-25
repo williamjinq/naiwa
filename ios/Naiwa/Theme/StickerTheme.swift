@@ -80,6 +80,8 @@ struct NaiwaPalette {
     var subtleFill: Color { isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05) }
     /// Brand butter-yellow for "on" states (toggles, selection accents).
     var accent: Color { StickerTheme.naiwaYellow }
+    /// Links in message text: at least 4.5:1 on the bubbles in both modes.
+    var link: Color { isDark ? Color(hex: 0x6CB8FF) : Color(hex: 0x0A66C2) }
     /// Text/icon color on top of an `ink`-filled primary button.
     var onInk: Color { isDark ? .black : .white }
 }

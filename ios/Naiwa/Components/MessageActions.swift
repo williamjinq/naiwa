@@ -28,9 +28,9 @@ enum ReactionPalette {
     static let sections: [(title: String, emoji: [String])] = [
         ("常用", ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🐸", "🎉", "👏", "🥹", "💯"]),
         ("表情", ["😀", "😄", "😁", "😆", "🥰", "😍", "🤩", "😎", "🤔", "🫠", "😴", "🤯",
-                  "😭", "😤", "😅", "🙃", "😇", "🤭", "🫡", "🥲", "😬", "🤗", "😌", "🙈"]),
+                  "😭", "😤", "😅", "🙃", "😇", "🤭", "🫡", "🥲", "😬", "🤗", "😌", "🙈", "🥶", "😋"]),
         ("手势", ["👌", "✌️", "🤞", "🤝", "🙌", "💪", "👀", "🫶", "👋", "🤙", "☝️", "👎"]),
-        ("心意", ["💛", "🧡", "💚", "💙", "💜", "🖤", "🤍", "💖", "✨", "⭐️", "🌟", "💫"]),
+        ("心意", ["💛", "🧡", "💚", "💙", "💜", "🖤", "🤍", "💖", "⭐️", "🌟", "💫"]),
         ("其他", ["☕️", "🧋", "🍜", "🍰", "🌈", "☀️", "🌙", "🌸", "🍀", "🎈", "🎁", "🚀"]),
     ]
 }
@@ -53,11 +53,32 @@ struct MessageLongPress: ViewModifier {
             .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 12) {
                 guard isEnabled else { return }
                 isPressing = false
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                Haptic.press.play()
                 onPress(frame)
             } onPressingChanged: { pressing in
                 isPressing = pressing && isEnabled
             }
+    }
+}
+
+// MARK: VoiceOver
+
+/// The long-press menu for VoiceOver, which can't long-press a bubble: the same actions, as custom actions.
+struct MessageAccessibility: ViewModifier {
+    let isEnabled: Bool
+    let actions: [MessageAction]
+    /// Opens the reaction picker; nil where reactions don't apply (your own messages).
+    let onReact: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content.accessibilityActions {
+            if isEnabled {
+                if let onReact { Button("添加表情回应", action: onReact) }
+                ForEach(actions.map(\.title), id: \.self) { title in
+                    Button(title) { actions.first { $0.title == title }?.run() }
+                }
+            }
+        }
     }
 }
 
@@ -189,7 +210,7 @@ struct MessageActionOverlay<Bubble: View>: View {
                 HStack(spacing: 2) {
                     ForEach(Array(ReactionPalette.quick.enumerated()), id: \.element) { index, emoji in
                         Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Haptic.select.play()
                             dismiss { onReact(emoji) }
                         } label: {
                             Text(emoji)
@@ -354,7 +375,7 @@ struct ReactionPickerSheet: View {
                             LazyVGrid(columns: columns, spacing: 4) {
                                 ForEach(section.emoji, id: \.self) { emoji in
                                     Button {
-                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        Haptic.select.play()
                                         onPick(emoji)
                                         dismiss()
                                     } label: {
