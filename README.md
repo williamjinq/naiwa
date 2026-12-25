@@ -17,14 +17,14 @@
 <table>
   <tr>
     <td align="center" width="20%"><img src="assets/screenshots/chat.png" alt="聊天"><br><sub><b>聊天</b><br>简单的直接回，费时的转成任务</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/tasks.png" alt="任务"><br><sub><b>任务</b><br>进行中、等你回复、已完成</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/approvals.png" alt="审批"><br><sub><b>审批</b><br>发邮件、下单、动你的文件前先问你</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/space.png" alt="做好的空间"><br><sub><b>小应用</b><br>一句话做出来，打勾、算账都能用</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/notices.png" alt="留意"><br><sub><b>留意</b><br>要你确认、回答或别错过的事</sub></td>
     <td align="center" width="20%"><img src="assets/screenshots/computer.png" alt="接手浏览器"><br><sub><b>接手</b><br>要登录时，在手机上操作 Mac 的浏览器</sub></td>
     <td align="center" width="20%"><img src="assets/screenshots/mac.png" alt="我的 Mac"><br><sub><b>我的 Mac</b><br>在不在线、用什么模型、登录了哪些网站</sub></td>
   </tr>
 </table>
 
-<sub>截图用的是 App 内置的演示数据。</sub>
+<sub>火锅清单是奶蛙实际做出来的，其余截图用的是 App 内置的演示数据。</sub>
 
 ## 这是什么
 
@@ -75,6 +75,8 @@ open Naiwa.xcodeproj
 
 ## 它能做什么
 
+- **空间**：说一句「做个京都行李清单」或「记一下聚餐谁付了多少」，它就写一个能用的小应用放进「空间」，可以打勾、记账、筛选。存之前会先在 Mac 上试运行，把每个按钮点一遍。之后在手机上改、在聊天里说「护照收好了」都行，两边改的是同一份数据。空间的页面自己不能联网。
+- **留意**：把等你的事放到一处：要批准的操作、它问你的问题、没做成的任务，还有它每天巡查日历、邮件、提醒事项和证件时发现的事，比如护照快到期、日程冲突、有人在等你回复。巡查只读不改，会用到你的模型，可以改频率或者关掉。
 - **聊天和后台任务**：简单的直接回答，费时的转成后台任务，可以拆开并行，做完回来汇报。Mac 重启后，没做完的任务会接着做。
 - **用浏览器**：它有自己的 Chrome，和你平时用的分开。你在手机上能实时看到页面；遇到登录或验证码，它会请你接手，登录状态会留给以后的任务。
 - **用命令行**：下载、处理数据、转换文件，成果放在 `~/Naiwa`，也能发到手机上。

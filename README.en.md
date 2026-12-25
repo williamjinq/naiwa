@@ -17,14 +17,14 @@
 <table>
   <tr>
     <td align="center" width="20%"><img src="assets/screenshots/chat.png" alt="Chat"><br><sub><b>Chat</b><br>Quick answers now, long jobs become tasks</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/tasks.png" alt="Tasks"><br><sub><b>Tasks</b><br>Running, waiting for you, done</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/approvals.png" alt="Approvals"><br><sub><b>Approvals</b><br>Asks before sending, buying or touching your files</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/space.png" alt="A finished space"><br><sub><b>Small apps</b><br>Made from one sentence; ticks and totals work</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/notices.png" alt="Heads-up"><br><sub><b>Heads-up</b><br>What needs your OK, an answer, or your eyes</sub></td>
     <td align="center" width="20%"><img src="assets/screenshots/computer.png" alt="Take over the browser"><br><sub><b>Takeover</b><br>Log in on the Mac's browser from your phone</sub></td>
     <td align="center" width="20%"><img src="assets/screenshots/mac.png" alt="My Mac"><br><sub><b>My Mac</b><br>Online or not, which model, which logins</sub></td>
   </tr>
 </table>
 
-<sub>Screenshots use the app's built-in demo data. The app's interface is in Chinese.</sub>
+<sub>The hotpot list is one Naiwa really made; the other screenshots use the app's built-in demo data. The app's interface is in Chinese.</sub>
 
 ## What it is
 
@@ -75,6 +75,8 @@ By default your phone reaches the Mac on the same Wi-Fi. To use it anywhere, ins
 
 ## What it does
 
+- **Spaces**: say "make me a packing list for Kyoto" or "keep track of who paid at dinner" and it writes a small working app into the Spaces (空间) tab, to tick, fill in or filter. Before saving, it test-runs the app on your Mac and presses its buttons. Change it on the phone or just say "passports are packed" in chat: both edit the same data. A space's page has no network access of its own.
+- **Heads-up (留意)**: everything waiting on you in one place: actions to approve, questions it asked, tasks that failed, and what its daily patrol of your calendar, mail, reminders and documents turned up, such as a passport about to expire, a clash, or someone still waiting for a reply. The patrol only reads. It uses your model, and you can change how often it runs or turn it off.
 - **Chat and background tasks**: answers quick things directly and turns long ones into tasks, split in parallel when that helps, then reports back. Unfinished tasks carry on after a restart.
 - **Browser**: it has a Chrome of its own, separate from yours. Watch the page live on your phone; when a login or CAPTCHA comes up it hands you the browser, and later tasks stay signed in.
 - **Shell**: downloads, data work, file conversion. Results land in `~/Naiwa` and can be sent to your phone.
