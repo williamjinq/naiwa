@@ -316,7 +316,7 @@ test('a routine runs once its time comes', { timeout: 40_000 }, async () => {
   });
 });
 
-test('a space: made once per request, edited by ops, checked before it is saved', { timeout: 60_000 }, async () => {
+test('a space: made once per request, edited by ops, checked before it is saved', { timeout: 90_000 }, async () => {
   type Space = { id: string; rev: number; summary: string; data: { items: Array<{ id: string; title: string; done: boolean }> } };
   const make = () => api('/api/spaces', { method: 'POST', body: JSON.stringify({ title: '行李', clientId: 'room-1', data: { items: [{ id: 'a', title: '护照' }, { id: 'b', title: '</script>牙刷' }] } }) });
   const [first, again] = [(await (await make()).json()) as { space: Space; page: string }, (await (await make()).json()) as { space: Space }];
@@ -340,7 +340,8 @@ test('a space: made once per request, edited by ops, checked before it is saved'
 
   // Typing, then tapping a button that the field's own change redraws: one tap is enough.
   const shell = first.page.slice(0, first.page.indexOf('<body>') + 6);
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const launch = () => chromium.launch({ channel: 'chrome', headless: true, timeout: 15_000 });
+  const browser = await launch().catch(launch);
   try {
     const page = await browser.newPage();
     await page.setContent(`${shell}<div id="x"></div><script>

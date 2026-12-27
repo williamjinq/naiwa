@@ -22,21 +22,36 @@ const MAX_PRESSES = 24;
 const BUDGET_MS = 20_000;
 
 export async function checkSpace(html: string): Promise<SpaceCheck> {
-  let browser: Browser | null = null;
+  const { browser, page } = await open(html).catch(() => open(html));
   try {
-    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--no-first-run', '--no-default-browser-check'] });
+    return await inspect(page);
+  } catch (err) {
+    if (err === FROZE) return { problems: ['The page froze (an endless loop or a very slow draw).'], warnings: [], summary: '', text: '' };
+    throw err;
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+const OPEN_MS = 12_000;
+
+/** Chrome now and then hangs while starting on a busy Mac: give up in time to try once more. */
+async function open(html: string): Promise<{ browser: Browser; page: Page }> {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, timeout: OPEN_MS, args: ['--no-first-run', '--no-default-browser-check'] });
+  let timer: NodeJS.Timeout | undefined;
+  const ready = async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true, locale: /<html lang="en">/.test(html) ? 'en-US' : 'zh-CN', serviceWorkers: 'block' });
     // The page itself comes from here; everything else it asks for goes nowhere.
     await context.route('**/*', (r) => (r.request().url() === ORIGIN ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }) : r.abort()));
-    const page = await context.newPage();
-    try {
-      return await inspect(page);
-    } catch (err) {
-      if (err === FROZE) return { problems: ['The page froze (an endless loop or a very slow draw).'], warnings: [], summary: '', text: '' };
-      throw err;
-    }
+    return { browser, page: await context.newPage() };
+  };
+  try {
+    return await Promise.race([ready(), new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('Chrome did not open a page.')), OPEN_MS)))]);
+  } catch (err) {
+    void browser.close().catch(() => {});
+    throw err;
   } finally {
-    await browser?.close().catch(() => {});
+    clearTimeout(timer);
   }
 }
 
