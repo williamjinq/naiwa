@@ -1,0 +1,13 @@
+name: An idea / 想法
+description: English or Chinese, either is fine. 中英文都可以。
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do? / 你想做成什么事？
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help? / 你觉得怎样会好用？

@@ -16,15 +16,15 @@
 
 <table>
   <tr>
-    <td align="center" width="20%"><img src="assets/screenshots/chat.png" alt="Chat"><br><sub><b>Chat</b><br>Quick answers now, long jobs become tasks</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/space.png" alt="A finished space"><br><sub><b>Small apps</b><br>Made from one sentence; ticks and totals work</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/notices.png" alt="Heads-up"><br><sub><b>Heads-up</b><br>What needs your OK, an answer, or your eyes</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/computer.png" alt="Take over the browser"><br><sub><b>Takeover</b><br>Log in on the Mac's browser from your phone</sub></td>
-    <td align="center" width="20%"><img src="assets/screenshots/mac.png" alt="My Mac"><br><sub><b>My Mac</b><br>Online or not, which model, which logins</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/en/chat.png" alt="Chat"><br><sub><b>Chat</b><br>Quick answers now, long jobs become tasks</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/en/space.png" alt="A finished space"><br><sub><b>Small apps</b><br>Made from one sentence; ticks and totals work</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/en/notices.png" alt="Heads-up"><br><sub><b>Heads-up</b><br>What needs your OK, an answer, or your eyes</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/en/computer.png" alt="Take over the browser"><br><sub><b>Takeover</b><br>Log in on the Mac's browser from your phone</sub></td>
+    <td align="center" width="20%"><img src="assets/screenshots/en/mac.png" alt="My Mac"><br><sub><b>My Mac</b><br>Online or not, which model, which logins</sub></td>
   </tr>
 </table>
 
-<sub>The hotpot list is one Naiwa really made; the other screenshots use the app's built-in demo data. The app's interface is in Chinese.</sub>
+<sub>Screenshots use the app's built-in demo data. The app comes in English and Chinese and follows your iPhone's language.</sub>
 
 ## What it is
 
@@ -42,9 +42,7 @@ You need a Mac with macOS 13.5 or later (Intel or Apple silicon), [Node.js](http
 **1. Install on the Mac**
 
 ```sh
-git clone https://github.com/williamjinq/naiwa.git
-cd naiwa
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/williamjinq/naiwa/main/install.sh | bash
 naiwa setup     # pick a model and paste its key (DeepSeek, OpenAI, Anthropic, Gemini, or a local Ollama)
 naiwa up        # run in the background, now and at every login
 ```
@@ -54,13 +52,16 @@ naiwa up        # run in the background, now and at every login
 You need Xcode 16 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
-cd ios
+git clone https://github.com/williamjinq/naiwa.git
+cd naiwa/ios
 cp Config/Local.xcconfig.example Config/Local.xcconfig   # your bundle ID and team ID
 xcodegen generate
 open Naiwa.xcodeproj
 ```
 
 **3. Pair**
+
+Want a look first? **Try the demo** on the app's first screen needs no Mac.
 
 Run `naiwa pair` on the Mac and scan the QR code in the app. Each code lasts 10 minutes and connects one phone.
 
@@ -75,8 +76,8 @@ By default your phone reaches the Mac on the same Wi-Fi. To use it anywhere, ins
 
 ## What it does
 
-- **Spaces**: say "make me a packing list for Kyoto" or "keep track of who paid at dinner" and it writes a small working app into the Spaces (空间) tab, to tick, fill in or filter. Before saving, it test-runs the app on your Mac and presses its buttons. Change it on the phone or just say "passports are packed" in chat: both edit the same data. A space's page has no network access of its own.
-- **Heads-up (留意)**: everything waiting on you in one place: actions to approve, questions it asked, tasks that failed, and what its daily patrol of your calendar, mail, reminders and documents turned up, such as a passport about to expire, a clash, or someone still waiting for a reply. The patrol only reads. It uses your model, and you can change how often it runs or turn it off.
+- **Spaces**: say "make me a packing list for Kyoto" or "keep track of who paid at dinner" and it writes a small working app into the Spaces tab, to tick, fill in or filter. Before saving, it test-runs the app on your Mac and presses its buttons. Change it on the phone or just say "passports are packed" in chat: both edit the same data. A space's page has no network access of its own.
+- **Heads-up**: everything waiting on you in one place: actions to approve, questions it asked, tasks that failed, and what its daily patrol of your calendar, mail, reminders and documents turned up, such as a passport about to expire, a clash, or someone still waiting for a reply. The patrol only reads. It uses your model, and you can change how often it runs or turn it off.
 - **Chat and background tasks**: answers quick things directly and turns long ones into tasks, split in parallel when that helps, then reports back. Unfinished tasks carry on after a restart.
 - **Browser**: it has a Chrome of its own, separate from yours. Watch the page live on your phone; when a login or CAPTCHA comes up it hands you the browser, and later tasks stay signed in.
 - **Shell**: downloads, data work, file conversion. Results land in `~/Naiwa` and can be sent to your phone.
@@ -108,7 +109,7 @@ To let it read another folder, add it to `readable` in `~/.naiwa/config.json`, e
 | `naiwa restart` | Restart after changing settings or updating |
 | `naiwa down` | Stop, and don't start at login |
 
-To update: `git pull && ./install.sh && naiwa restart`. The database upgrades itself.
+To update: `curl -fsSL https://raw.githubusercontent.com/williamjinq/naiwa/main/install.sh | bash && naiwa restart`. The database upgrades itself.
 To back up: `naiwa down`, then copy `~/.naiwa` and `~/Naiwa`. `~/.naiwa` holds keys and logins; don't share it.
 
 ## Optional features
@@ -125,7 +126,6 @@ Put a key in `~/.naiwa/.env` and run `naiwa restart` to turn its feature on. All
 - `worker/`: the agent's backend. Runs locally on Cloudflare's open-source Workers runtime; no Cloudflare account needed.
 - `ios/`: the iPhone app (SwiftUI, iOS 17+).
 - `eval/`: evals for the chat agent.
-- `server/`: an earlier standalone Node server, not used by the Mac setup.
 
 The backend can also be deployed to Cloudflare (see `worker/wrangler.example.toml`), but there is no Mac there, so the shell and browser are unavailable.
 

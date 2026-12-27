@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem / 安全问题
+    url: https://github.com/williamjinq/naiwa/security/advisories/new
+    about: Please report it privately. 请私下报告，不要开公开 issue。

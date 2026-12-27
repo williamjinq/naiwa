@@ -1,0 +1,29 @@
+name: Something doesn't work / 遇到问题
+description: English or Chinese, either is fine. 中英文都可以。
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / 发生了什么，本来应该怎样？
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again / 怎么复现
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `naiwa status` / `naiwa status` 的输出
+      description: Remove addresses you don't want public. 不想公开的地址请删掉。
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: The last lines of `naiwa logs` / `naiwa logs` 最后几行
+      description: Check for private content first. 贴之前先看看有没有隐私内容。
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: macOS, iOS and which Mac / macOS、iOS 版本和 Mac 型号

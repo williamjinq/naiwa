@@ -24,7 +24,7 @@
   </tr>
 </table>
 
-<sub>火锅清单是奶蛙实际做出来的，其余截图用的是 App 内置的演示数据。</sub>
+<sub>火锅清单是奶蛙实际做出来的，其余截图用的是 App 内置的演示数据。界面有中文和英文，跟随 iPhone 的语言。</sub>
 
 ## 这是什么
 
@@ -42,9 +42,7 @@
 **1. 在 Mac 上安装**
 
 ```sh
-git clone https://github.com/williamjinq/naiwa.git
-cd naiwa
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/williamjinq/naiwa/main/install.sh | bash
 naiwa setup     # 选模型，填 API key（DeepSeek、OpenAI、Anthropic、Gemini，或本机的 Ollama）
 naiwa up        # 在后台运行，以后登录 Mac 时自动启动
 ```
@@ -54,13 +52,16 @@ naiwa up        # 在后台运行，以后登录 Mac 时自动启动
 需要 Xcode 16 以上和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。
 
 ```sh
-cd ios
+git clone https://github.com/williamjinq/naiwa.git
+cd naiwa/ios
 cp Config/Local.xcconfig.example Config/Local.xcconfig   # 填你的 bundle ID 和 team ID
 xcodegen generate
 open Naiwa.xcodeproj
 ```
 
 **3. 配对**
+
+想先看看？App 首屏的「先看看演示」不需要 Mac。
 
 在 Mac 上运行 `naiwa pair`，用 App 扫屏幕上的二维码。每个码 10 分钟内有效，只能连一部手机。
 
@@ -108,7 +109,7 @@ open Naiwa.xcodeproj
 | `naiwa restart` | 改了设置或更新代码后重启 |
 | `naiwa down` | 停止，并取消开机启动 |
 
-更新：`git pull && ./install.sh && naiwa restart`，数据库会自动升级。
+更新：`curl -fsSL https://raw.githubusercontent.com/williamjinq/naiwa/main/install.sh | bash && naiwa restart`，数据库会自动升级。
 备份：先 `naiwa down`，再复制 `~/.naiwa` 和 `~/Naiwa`。`~/.naiwa` 里有密钥和登录状态，别分享。
 
 ## 可选功能
@@ -125,7 +126,6 @@ open Naiwa.xcodeproj
 - `worker/`：助理的后端。用 Cloudflare 开源的 Workers 运行时在本机跑，不需要 Cloudflare 账号。
 - `ios/`：iPhone App（SwiftUI，iOS 17 以上）。
 - `eval/`：聊天效果的评测。
-- `server/`：早期的独立 Node 服务端，Mac 端不用它。
 
 后端也可以部署到 Cloudflare（见 `worker/wrangler.example.toml`），但那样没有 Mac 可用，命令行和浏览器都不能用。
 
