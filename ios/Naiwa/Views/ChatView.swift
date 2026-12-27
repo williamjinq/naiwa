@@ -421,54 +421,7 @@ struct ChatView: View {
     private var messageFeed: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                // Eager, not Lazy: a LazyVStack only estimates rows it hasn't drawn, so scrolling to the
-                // bottom landed short or long and the feed jumped (a gap under the header) as rows came
-                // in with their real heights. History is capped server-side, so laying it all out is cheap.
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Array(store.messages.enumerated()), id: \.element.id) { index, msg in
-                        if let day = daySeparator(at: index) {
-                            Text(day)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(secondaryText)
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, index == 0 ? 0 : 6)
-                        }
-                        messageCard(msg)
-                            .overlay {
-                                if highlightedMessageID == msg.id {
-                                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                        .strokeBorder(accentMark, lineWidth: 2.5)
-                                        .padding(-3)
-                                        .transition(.opacity)
-                                        .allowsHitTesting(false)
-                                }
-                            }
-                            .id(msg.id)
-                    }
-
-                    // Signed in but the history hasn't landed yet (a slow first load, quiet retries on a
-                    // cellular cold start): 奶蛙 is "typing", not an empty chat. The banner takes over only
-                    // once the retries have run out.
-                    if awaitingHistory {
-                        feedLoadingBubble
-                    }
-
-                    // Muse-style dashed-border quick action card until the first question is asked.
-                    if !awaitingHistory && !store.messages.contains(where: { $0.role == "user" }) && !store.isStreaming {
-                        museQuickActionCard
-                    }
-
-                    Color.clear
-                        .frame(height: 12)
-                        .id("bottom")
-                }
-                .padding(.horizontal, 16)
-                .background(ScrollerGrabber(ref: feedScroller))
-                // A card landing is laid out a beat after its event arrives; once the turn ends, make sure
-                // the last card sits above the composer instead of peeking out under it.
-                .onChange(of: store.isStreaming) { _, streaming in turnStreamingChanged(streaming, proxy: proxy) }
-                // The keyboard comes up to write: go to the latest message along with it.
-                .onChange(of: isInputFocused) { _, focused in if focused { bringToLatest(proxy: proxy) } }
+                feedContent(proxy: proxy)
             }
             // Room beneath the floating avatar header: the mascot and its name pill end ~92 pt down,
             // so the first message (and its day line) starts clear of them and of most of the backdrop's fade.
@@ -485,26 +438,10 @@ struct ChatView: View {
             ))
             // A message was sent or arrived. Yours always brings you down; Naiwa's only if you were already
             // following — otherwise the jump button shows instead of yanking you out of history.
-            .onChange(of: store.messages.count) { old, new in
-                guard new > old else {
-                    unseenReplyIDs.removeAll { id in !store.messages.contains { $0.id == id } }
-                    return
-                }
-                let added = store.messages.suffix(new - old)
-                if pinnedToBottom || added.contains(where: \.isUser) {
-                    pinnedToBottom = true
-                    unseenReplyIDs = []
-                    withAnimation(.easeOut(duration: 0.3)) {
-                        proxy.scrollTo("bottom", anchor: .bottom)
-                    }
-                } else {
-                    unseenReplyIDs += added.filter { !$0.isUser }.map(\.id)
-                    if added.contains(where: { !$0.isUser }) { Haptic.messageArrived.play() }
-                }
-            }
+            .onChange(of: store.messages.count) { old, new in messageCountChanged(from: old, to: new, proxy: proxy) }
             // Follow the reply as it streams in — unless you scrolled up to read.
             // (Tool events count too: task and approval cards land without new text.)
-            .onChange(of: (store.messages.last?.content.count ?? 0) + 100_000 * (store.messages.last?.toolEvents.count ?? 0)) { _, _ in
+            .onChange(of: lastMessageSize) { _, _ in
                 guard store.isStreaming, pinnedToBottom else { return }
                 proxy.scrollTo("bottom", anchor: .bottom)
             }
@@ -517,20 +454,7 @@ struct ChatView: View {
                 proxy.scrollTo("bottom", anchor: .bottom)
             }
             // The profile's file list asked to show where a file was sent.
-            .task(id: store.jumpToMessageID) {
-                guard let id = store.jumpToMessageID else { return }
-                try? await Task.sleep(for: .seconds(0.45)) // let the sheet get out of the way
-                store.jumpToMessageID = nil
-                guard store.messages.contains(where: { $0.id == id }) else { return }
-                feedScroller.stopMomentum()
-                pinnedToBottom = false
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) {
-                    proxy.scrollTo(id, anchor: .center)
-                }
-                withAnimation(.easeOut(duration: 0.2)) { highlightedMessageID = id }
-                try? await Task.sleep(for: .seconds(1.8))
-                withAnimation(.easeOut(duration: 0.5)) { highlightedMessageID = nil }
-            }
+            .task(id: store.jumpToMessageID) { await jumpToRequestedMessage(proxy: proxy) }
             .overlay(alignment: .bottom) {
                 if showsJumpButton {
                     JumpToLatestButton(colorScheme: colorScheme) {
@@ -546,6 +470,102 @@ struct ChatView: View {
             .task { await demoElevator(proxy: proxy) }
             #endif
         }
+    }
+
+    // The feed in pieces: as one expression it took the compiler over ten seconds, and older Xcodes gave up.
+
+    private func feedContent(proxy: ScrollViewProxy) -> some View {
+        // Eager, not Lazy: a LazyVStack only estimates rows it hasn't drawn, so scrolling to the
+        // bottom landed short or long and the feed jumped (a gap under the header) as rows came
+        // in with their real heights. History is capped server-side, so laying it all out is cheap.
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(store.messages.enumerated()), id: \.element.id) { index, msg in
+                feedRow(msg, at: index)
+            }
+
+            // Signed in but the history hasn't landed yet (a slow first load, quiet retries on a
+            // cellular cold start): 奶蛙 is "typing", not an empty chat. The banner takes over only
+            // once the retries have run out.
+            if awaitingHistory {
+                feedLoadingBubble
+            }
+
+            // Muse-style dashed-border quick action card until the first question is asked.
+            if !awaitingHistory && !store.messages.contains(where: { $0.role == "user" }) && !store.isStreaming {
+                museQuickActionCard
+            }
+
+            Color.clear
+                .frame(height: 12)
+                .id("bottom")
+        }
+        .padding(.horizontal, 16)
+        .background(ScrollerGrabber(ref: feedScroller))
+        // A card landing is laid out a beat after its event arrives; once the turn ends, make sure
+        // the last card sits above the composer instead of peeking out under it.
+        .onChange(of: store.isStreaming) { _, streaming in turnStreamingChanged(streaming, proxy: proxy) }
+        // The keyboard comes up to write: go to the latest message along with it.
+        .onChange(of: isInputFocused) { _, focused in if focused { bringToLatest(proxy: proxy) } }
+    }
+
+    @ViewBuilder private func feedRow(_ msg: ChatMessage, at index: Int) -> some View {
+        if let day = daySeparator(at: index) {
+            Text(day)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(secondaryText)
+                .frame(maxWidth: .infinity)
+                .padding(.top, index == 0 ? 0 : 6)
+        }
+        messageCard(msg)
+            .overlay {
+                if highlightedMessageID == msg.id {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(accentMark, lineWidth: 2.5)
+                        .padding(-3)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                }
+            }
+            .id(msg.id)
+    }
+
+    /// Grows as the last reply streams in or a card lands in it.
+    private var lastMessageSize: Int {
+        guard let last = store.messages.last else { return 0 }
+        return last.content.count + 100_000 * last.toolEvents.count
+    }
+
+    private func messageCountChanged(from old: Int, to new: Int, proxy: ScrollViewProxy) {
+        guard new > old else {
+            unseenReplyIDs.removeAll { id in !store.messages.contains { $0.id == id } }
+            return
+        }
+        let added = store.messages.suffix(new - old)
+        if pinnedToBottom || added.contains(where: \.isUser) {
+            pinnedToBottom = true
+            unseenReplyIDs = []
+            withAnimation(.easeOut(duration: 0.3)) {
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+        } else {
+            unseenReplyIDs += added.filter { !$0.isUser }.map(\.id)
+            if added.contains(where: { !$0.isUser }) { Haptic.messageArrived.play() }
+        }
+    }
+
+    private func jumpToRequestedMessage(proxy: ScrollViewProxy) async {
+        guard let id = store.jumpToMessageID else { return }
+        try? await Task.sleep(for: .seconds(0.45)) // let the sheet get out of the way
+        store.jumpToMessageID = nil
+        guard store.messages.contains(where: { $0.id == id }) else { return }
+        feedScroller.stopMomentum()
+        pinnedToBottom = false
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) {
+            proxy.scrollTo(id, anchor: .center)
+        }
+        withAnimation(.easeOut(duration: 0.2)) { highlightedMessageID = id }
+        try? await Task.sleep(for: .seconds(1.8))
+        withAnimation(.easeOut(duration: 0.5)) { highlightedMessageID = nil }
     }
 
     /// Signed in, nothing on screen yet, and the first load is still going.

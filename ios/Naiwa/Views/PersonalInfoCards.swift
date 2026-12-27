@@ -102,7 +102,7 @@ enum MRZ {
         guard let d = date, d.count >= 10 else { return "<<<<<<" }
         let p = d.split(separator: "-")
         guard p.count == 3 else { return "<<<<<<" }
-        return String(p[0].suffix(2)) + p[1] + String(p[2].prefix(2))
+        return "\(p[0].suffix(2))\(p[1])\(p[2].prefix(2))"
     }
 
     private static func check(_ s: String) -> String {
@@ -561,33 +561,42 @@ struct Guilloche: View {
 
     var body: some View {
         Canvas { ctx, size in
-            for k in 0..<22 {
-                var path = Path()
-                let phase = Double(k) * 0.42
-                let amp = 10 + Double(k % 5) * 3
-                let baseY = size.height * (0.1 + Double(k) / 26)
-                path.move(to: CGPoint(x: 0, y: baseY))
-                var x = 0.0
-                while x <= size.width {
-                    let y = baseY + amp * sin(x / 34 + phase) + 4 * sin(x / 9 + phase * 2)
-                    path.addLine(to: CGPoint(x: x, y: y))
-                    x += 3
-                }
-                ctx.stroke(path, with: .color(color), lineWidth: 0.5)
-            }
+            for k in 0..<22 { ctx.stroke(Self.wave(k, in: size), with: .color(color), lineWidth: 0.5) }
             let center = CGPoint(x: size.width * 0.78, y: size.height * 0.42)
-            for r in stride(from: 12.0, through: 70.0, by: 5) {
-                var rosette = Path()
-                for i in 0...180 {
-                    let t = Double(i) / 180 * 2 * .pi
-                    let rr = r + 3 * sin(t * 12)
-                    let p = CGPoint(x: center.x + rr * cos(t), y: center.y + rr * sin(t))
-                    i == 0 ? rosette.move(to: p) : rosette.addLine(to: p)
-                }
-                ctx.stroke(rosette, with: .color(color), lineWidth: 0.4)
+            for r in stride(from: CGFloat(12), through: 70, by: 5) {
+                ctx.stroke(Self.rosette(radius: r, around: center), with: .color(color), lineWidth: 0.4)
             }
         }
         .allowsHitTesting(false)
+    }
+
+    // Everything in CGFloat, a step at a time: older Xcodes give up on the mixed one-line versions.
+    private static func wave(_ index: Int, in size: CGSize) -> Path {
+        let k = CGFloat(index)
+        let phase: CGFloat = k * 0.42
+        let amp: CGFloat = 10 + CGFloat(index % 5) * 3
+        let baseY: CGFloat = size.height * (0.1 + k / 26)
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: baseY))
+        var x: CGFloat = 0
+        while x <= size.width {
+            let slow: CGFloat = amp * sin(x / 34 + phase)
+            let fast: CGFloat = 4 * sin(x / 9 + phase * 2)
+            path.addLine(to: CGPoint(x: x, y: baseY + slow + fast))
+            x += 3
+        }
+        return path
+    }
+
+    private static func rosette(radius: CGFloat, around center: CGPoint) -> Path {
+        var path = Path()
+        for i in 0...180 {
+            let t: CGFloat = CGFloat(i) / 180 * 2 * .pi
+            let r: CGFloat = radius + 3 * sin(t * 12)
+            let point = CGPoint(x: center.x + r * cos(t), y: center.y + r * sin(t))
+            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        return path
     }
 }
 
