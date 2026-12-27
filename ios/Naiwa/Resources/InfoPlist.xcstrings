@@ -145,6 +145,22 @@
           }
         }
       }
+    },
+    "NSHealthUpdateUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naiwa only reads your health totals. It doesn't add or change anything in Health."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "奶蛙只读取健康数据的每日汇总，不会写入或修改「健康」里的任何内容。"
+          }
+        }
+      }
     }
   }
 }

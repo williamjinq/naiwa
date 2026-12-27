@@ -57,6 +57,7 @@ targets:
         NSSpeechRecognitionUsageDescription: Naiwa transcribes your hold-to-talk voice messages into text.
         NSCalendarsFullAccessUsageDescription: Naiwa reads your calendar so it can answer questions about your schedule and plan your day.
         NSRemindersFullAccessUsageDescription: Naiwa reads your open reminders so it can include them in answers and daily briefs.
+        NSHealthUpdateUsageDescription: "Naiwa only reads your health totals. It doesn't add or change anything in Health."
         NSHealthShareUsageDescription: Naiwa reads daily totals (steps, activity, sleep, resting heart rate) to include them in answers and daily briefs.
         UILaunchScreen:
           UIColorName: ""
