@@ -49,7 +49,7 @@ naiwa up        # 在后台运行，以后登录 Mac 时自动启动
 
 **2. 把 App 装到 iPhone**
 
-需要 Xcode 16 以上和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。
+需要 Xcode 26 以上和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。
 
 ```sh
 git clone https://github.com/williamjinq/naiwa.git

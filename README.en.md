@@ -49,7 +49,7 @@ naiwa up        # run in the background, now and at every login
 
 **2. Install the app on your iPhone**
 
-You need Xcode 16 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 git clone https://github.com/williamjinq/naiwa.git
