@@ -157,7 +157,7 @@ struct ComputerScreenView: View {
                     if meta?.isSecure == true {
                         Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))
                     }
-                    Text(meta?.host ?? store.task(taskID)?.title ?? "Mac 的浏览器")
+                    Text(meta?.host ?? store.task(taskID)?.title ?? String(localized: "Mac 的浏览器"))
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                 }
@@ -176,6 +176,8 @@ struct ComputerScreenView: View {
                 Text(closed ? "已关闭" : isYours ? "你在操作" : "Naiwa 在操作")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .fixedSize()
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -312,9 +314,9 @@ struct ComputerScreenView: View {
                         .frame(maxWidth: .infinity)
                 }
                 HStack(spacing: 8) {
-                    toolButton("chevron.backward", label: "后退", enabled: isLive && meta?.canGoBack == true) { send(["type": "back"]) }
-                    toolButton("arrow.clockwise", label: "刷新", enabled: isLive) { send(["type": "reload"]) }
-                    toolButton(keyboard.active ? "keyboard.chevron.compact.down" : "keyboard", label: "键盘", enabled: true) {
+                    toolButton("chevron.backward", label: String(localized: "后退"), enabled: isLive && meta?.canGoBack == true) { send(["type": "back"]) }
+                    toolButton("arrow.clockwise", label: String(localized: "刷新"), enabled: isLive) { send(["type": "reload"]) }
+                    toolButton(keyboard.active ? "keyboard.chevron.compact.down" : "keyboard", label: String(localized: "键盘"), enabled: true) {
                         if !keyboard.active { keyboard.field = meta?.focus ?? keyboard.field }
                         keyboard.active.toggle()
                     }
@@ -392,9 +394,7 @@ struct ComputerScreenView: View {
 
     private func tap(at p: CGPoint) {
         queue.enqueue {
-            #if DEBUG
             if store.isDemo { return }
-            #endif
             do {
                 let result = try await store.client.computerInput(taskID: taskID, ["type": "tap", "x": p.x, "y": p.y])
                 if let select = result.select {
@@ -420,9 +420,7 @@ struct ComputerScreenView: View {
     /// In order: typing must land as typed.
     private func send(_ body: [String: Any]) {
         queue.enqueue {
-            #if DEBUG
             if store.isDemo { return }
-            #endif
             do {
                 try await store.client.computerInput(taskID: taskID, body)
             } catch {
@@ -440,9 +438,7 @@ struct ComputerScreenView: View {
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
         sentViewport = target
-        #if DEBUG
         if store.isDemo { return }
-        #endif
         _ = try? await store.client.computerInput(taskID: taskID, ["type": "viewport", "width": target.width, "height": target.height])
         nudge += 1
     }
@@ -624,7 +620,7 @@ private struct ProxyField: UIViewRepresentable {
             c.sent = ""
             if field.isFirstResponder { field.reloadInputViews() }
         }
-        let label = keyboard.field?.label.flatMap { $0.isEmpty ? nil : $0 } ?? "打字到网页里"
+        let label = keyboard.field?.label.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "打字到网页里")
         field.attributedPlaceholder = NSAttributedString(string: label, attributes: [.foregroundColor: UIColor.white.withAlphaComponent(0.4)])
         if keyboard.active && !field.isFirstResponder {
             DispatchQueue.main.async { field.becomeFirstResponder() }

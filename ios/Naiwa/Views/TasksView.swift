@@ -19,7 +19,7 @@ struct TaskCards: View {
         if !ids.isEmpty {
             VStack(spacing: 8) {
                 ForEach(ids, id: \.self) { id in
-                    TaskCard(task: store.task(id), fallbackTitle: events.first { $0.taskId == id }?.detail ?? "后台任务") {
+                    TaskCard(task: store.task(id), fallbackTitle: events.first { $0.taskId == id }?.detail ?? String(localized: "后台任务")) {
                         onOpen(id)
                     }
                 }
@@ -48,12 +48,12 @@ private struct TaskCard: View {
                             .foregroundStyle(palette.ink)
                             .lineLimit(1)
                         Spacer(minLength: 4)
-                        Text(task?.statusText ?? "后台任务")
+                        Text(task?.statusText ?? String(localized: "后台任务"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(palette.softInk)
                     }
                     // Always two lines tall and full width, so the card doesn't jump as steps come in.
-                    Text(task?.oneLiner ?? "点开看进度")
+                    Text(task?.oneLiner ?? String(localized: "点开看进度"))
                         .font(.system(size: 13))
                         .foregroundStyle(palette.softInk)
                         .lineLimit(2, reservesSpace: task?.isActive ?? true)
@@ -148,7 +148,7 @@ struct TaskDetailView: View {
                     }
                     // A takeover request shows as the screen card's own button, not as a question.
                     if task.status == "waiting_input", let q = task.question, !(task.computer?.needsYou ?? false) {
-                        callout(icon: "questionmark.bubble.fill", title: "奶蛙在问你", text: q)
+                        callout(icon: "questionmark.bubble.fill", title: String(localized: "奶蛙在问你"), text: q)
                     }
                     // A sub-task's approvals, which the sub-task's own timeline holds: approve from here too.
                     let subApprovals = store.pendingApprovals(for: task).filter { $0.taskId != task.id }
@@ -160,7 +160,7 @@ struct TaskDetailView: View {
                         }
                     }
                     if let error = task.shownError, task.status == "failed" {
-                        callout(icon: "exclamationmark.triangle.fill", title: "没做成", text: error)
+                        callout(icon: "exclamationmark.triangle.fill", title: String(localized: "没做成"), text: error)
                     }
                     if let result = task.result, !result.isEmpty {
                         resultCard(result)
@@ -196,7 +196,7 @@ struct TaskDetailView: View {
                 .onChange(of: draft) { _, _ in failure = nil }
             }
         }
-        .navigationTitle(task.map { $0.origin == "routine" ? "⏰ \($0.title)" : $0.title } ?? "任务")
+        .navigationTitle(task.map { $0.origin == "routine" ? "⏰ \($0.title)" : $0.title } ?? String(localized: "任务"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if task?.isActive ?? false {
@@ -590,7 +590,7 @@ struct RoutineEditSheet: View {
                     if let error {
                         Text(error).foregroundStyle(Color.red)
                     } else {
-                        Text(routine.isOneTime ? "单次" : routine.scheduleLabel)
+                        Text(routine.isOneTime ? String(localized: "单次") : routine.scheduleLabel)
                     }
                 }
             }
@@ -663,10 +663,10 @@ struct RoutineCreateSheet: View {
     /// "第一次：明天 08:30", so it's clear when it first runs.
     private var nextRunText: String {
         let next = schedule.nextRun(after: Date())
-        let day = Calendar.current.isDateInToday(next) ? "今天" : (Calendar.current.isDateInTomorrow(next) ? "明天" : "")
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return "第一次：\(day) \(f.string(from: next))"
+        let time = next.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(next) { return String(localized: "第一次：今天 \(time)") }
+        if Calendar.current.isDateInTomorrow(next) { return String(localized: "第一次：明天 \(time)") }
+        return String(localized: "第一次：\(time)")
     }
 
     var body: some View {

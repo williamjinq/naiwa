@@ -116,10 +116,10 @@ extension AgentStore {
     /// Display name for a connector kind ("todoist" → "Todoist").
     func connectorName(_ kind: String) -> String {
         if let entry = connectorCatalog.first(where: { $0.kind == kind }) {
-            return kind == "google_calendar" ? "Google 日历" : entry.name
+            return kind == "google_calendar" ? String(localized: "Google 日历") : entry.name
         }
         switch kind {
-        case "google_calendar": return "Google 日历"
+        case "google_calendar": return String(localized: "Google 日历")
         case "gmail": return "Gmail"
         case "outlook": return "Outlook"
         case "notion": return "Notion"
@@ -144,7 +144,7 @@ extension AgentStore {
             if let raw = res.authUrl, let authURL = URL(string: raw) {
                 let callback = try await OAuthCoordinator.shared.authorize(url: authURL, host: "connector")
                 if callback["status"] != "ok" {
-                    connectorError = callback["error"] ?? "连接没有完成"
+                    connectorError = callback["error"] ?? String(localized: "连接没有完成")
                     await loadConnectors()
                     return false
                 }
@@ -186,7 +186,7 @@ extension AgentStore {
     func connectFromSuggestion(eventID: String, kind: String) async {
         guard await connect(kind: kind) else { return }
         answerSuggestion(eventID: eventID, .connected)
-        await sendChat("我连好 \(connectorName(kind)) 了，继续吧")
+        await sendChat(String(localized: "我连好 \(connectorName(kind)) 了，继续吧"))
     }
 
     /// "暂不" on a suggestion card: hides it and asks the server not to suggest the app for a week.
@@ -248,19 +248,19 @@ extension AgentStore {
     /// (the card, a task page): the chat's banner is out of sight from the sheets and other tabs.
     @discardableResult
     func decide(actionID: String, _ decision: ActionDecision) async -> String? {
-        #if DEBUG
         if isDemo {
+            #if DEBUG
             // `-naiwaDemo 1 -naiwaSimulateOffline 1` plays the failure path too.
             if NetSim.offline {
                 decidingActions[actionID] = decision
                 try? await Task.sleep(for: .milliseconds(400))
                 decidingActions[actionID] = nil
-                return "\(decision == .deny ? "没拒绝成" : "没批成")：\(FriendlyError.offline)"
+                return decision == .deny ? String(localized: "没拒绝成：\(FriendlyError.offline)") : String(localized: "没批成：\(FriendlyError.offline)")
             }
+            #endif
             decideDemo(actionID: actionID, decision)
             return nil
         }
-        #endif
         // The card shows the decision right away; the server may take a while to run the action.
         decidingActions[actionID] = decision
         defer { decidingActions[actionID] = nil }
@@ -283,7 +283,8 @@ extension AgentStore {
             saveActionsCache()
             return nil
         } catch {
-            let message = "\(decision == .deny ? "没拒绝成" : "没批成")：\(FriendlyError.message(for: error))"
+            let reason = FriendlyError.message(for: error)
+            let message = decision == .deny ? String(localized: "没拒绝成：\(reason)") : String(localized: "没批成：\(reason)")
             // A card in the chat has no line of its own for this.
             bannerNotice = message
             return message
@@ -311,9 +312,9 @@ extension AgentStore {
     /// Readable name for an "always allow" tool key.
     func alwaysAllowLabel(_ key: String) -> String {
         switch key {
-        case "calendar_create_event": return "新建日程"
-        case "notion_create_page": return "新建 Notion 页面"
-        case "notion_append": return "追加到 Notion"
+        case "calendar_create_event": return String(localized: "新建日程")
+        case "notion_create_page": return String(localized: "新建 Notion 页面")
+        case "notion_append": return String(localized: "追加到 Notion")
         case let key where key.hasPrefix("app:"):
             // app:SLACK_SEND_MESSAGE → "Slack · send message"
             let slug = String(key.dropFirst(4))
@@ -355,7 +356,7 @@ extension AgentStore {
             if let i = routines.firstIndex(where: { $0.id == routine.id }) { routines[i] = updated }
             return nil
         } catch {
-            return "没存上：\(FriendlyError.message(for: error))"
+            return String(localized: "没存上：\(FriendlyError.message(for: error))")
         }
     }
 
@@ -378,7 +379,7 @@ extension AgentStore {
             routines.insert(routine, at: 0)
             return nil
         } catch {
-            return "没建成：\(FriendlyError.message(for: error))"
+            return String(localized: "没建成：\(FriendlyError.message(for: error))")
         }
     }
 }
@@ -397,9 +398,10 @@ enum RoutineSchedule: Equatable {
 
     var label: String {
         switch self {
-        case .daily(let h, let m): String(format: "每天 %02d:%02d", h, m)
-        case .everyHours(1): "每小时"
-        case .everyHours(let h): "每 \(h) 小时"
+        // The server finds the time in the label: always 24-hour "HH:mm", whatever the language.
+        case .daily(let h, let m): String(localized: "每天 \(String(format: "%02d:%02d", h, m))")
+        case .everyHours(1): String(localized: "每小时")
+        case .everyHours(let h): String(localized: "每 \(h) 小时")
         }
     }
 

@@ -19,10 +19,10 @@ struct ModelSettingsSheet: View {
         Preset(name: "OpenAI", url: "https://api.openai.com/v1"),
         Preset(name: "OpenRouter", url: "https://openrouter.ai/api/v1"),
         Preset(name: "DeepSeek", url: "https://api.deepseek.com/v1"),
-        Preset(name: "Kimi（Moonshot）", url: "https://api.moonshot.cn/v1"),
-        Preset(name: "通义千问（百炼）", url: "https://dashscope.aliyuncs.com/compatible-mode/v1"),
-        Preset(name: "智谱 GLM", url: "https://open.bigmodel.cn/api/paas/v4"),
-        Preset(name: "硅基流动", url: "https://api.siliconflow.cn/v1"),
+        Preset(name: String(localized: "Kimi（Moonshot）"), url: "https://api.moonshot.cn/v1"),
+        Preset(name: String(localized: "通义千问（百炼）"), url: "https://dashscope.aliyuncs.com/compatible-mode/v1"),
+        Preset(name: String(localized: "智谱 GLM"), url: "https://open.bigmodel.cn/api/paas/v4"),
+        Preset(name: String(localized: "硅基流动"), url: "https://api.siliconflow.cn/v1"),
     ]
 
     private static let ownProviders: [LLMProvider] = [.openai, .anthropic, .gemini]
@@ -197,7 +197,7 @@ struct ModelSettingsSheet: View {
     @ViewBuilder
     private func testResultRow(_ r: CloudAgentClient.BrainTestResult) -> some View {
         if r.ok && r.toolsOk != false {
-            Label("连通了\(r.latencyMs.map { "，\($0) ms" } ?? "")，工具调用正常", systemImage: "checkmark.circle.fill")
+            Label(r.latencyMs.map { String(localized: "连通了，\($0) ms，工具调用正常") } ?? String(localized: "连通了，工具调用正常"), systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
                 .font(.system(size: 14))
         } else if r.ok {
@@ -205,7 +205,7 @@ struct ModelSettingsSheet: View {
                 .foregroundStyle(.orange)
                 .font(.system(size: 14))
         } else {
-            Label(r.error ?? "连接失败", systemImage: "xmark.octagon.fill")
+            Label(r.error ?? String(localized: "连接失败"), systemImage: "xmark.octagon.fill")
                 .foregroundStyle(.red)
                 .font(.system(size: 14))
                 .textSelection(.enabled)
@@ -228,7 +228,7 @@ struct ModelSettingsSheet: View {
     private var hasUsableKey: Bool { !trimmedKey.isEmpty || savedKeyFits }
 
     private var keyPlaceholder: String {
-        savedKeyFits ? "已保存 \(store.settings.apiKeyHint)，不换就留空" : "粘贴 API Key"
+        savedKeyFits ? String(localized: "已保存 \(store.settings.apiKeyHint)，不换就留空") : String(localized: "粘贴 API Key")
     }
 
     private var formComplete: Bool {
@@ -255,7 +255,7 @@ struct ModelSettingsSheet: View {
         do {
             let res = try await store.client.listModels(draft)
             models = res.models
-            if res.models.isEmpty && !quiet { error = res.error.map { "获取模型列表失败：\($0)" } ?? "这个服务没返回模型列表，手动填模型名就行。" }
+            if res.models.isEmpty && !quiet { error = res.error.map { String(localized: "获取模型列表失败：\($0)") } ?? String(localized: "这个服务没返回模型列表，手动填模型名就行。") }
         } catch {
             if !quiet { self.error = error.localizedDescription }
         }

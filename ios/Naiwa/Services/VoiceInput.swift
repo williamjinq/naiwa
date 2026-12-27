@@ -385,8 +385,8 @@ private enum VoiceInputError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noMicrophone: return "去系统设置里打开麦克风"
-        case .recording: return "没录上，再试一次"
+        case .noMicrophone: return String(localized: "去系统设置里打开麦克风")
+        case .recording: return String(localized: "没录上，再试一次")
         }
     }
 }

@@ -105,7 +105,7 @@ struct NoticesView: View {
         } message: { Text($0.absoluteString.prefix(200)) }
     }
 
-    private func heading(_ text: String) -> some View {
+    private func heading(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.footnote.weight(.semibold))
             .foregroundStyle(palette.softInk)
@@ -114,7 +114,7 @@ struct NoticesView: View {
     }
 
     private func offlineRow(_ error: String) -> some View {
-        Label(notices.loaded ? "\(error)。先看上次的内容。" : error, systemImage: "wifi.exclamationmark")
+        Label(notices.loaded ? String(localized: "\(error)。先看上次的内容。") : error, systemImage: "wifi.exclamationmark")
             .font(.subheadline)
             .foregroundStyle(palette.softInk)
     }
@@ -142,7 +142,7 @@ struct NoticesView: View {
         case "task": openTask = TaskSheetTarget(id: action.value)
         default:
             guard let url = URL(string: action.value), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host() != nil else {
-                return say("这个链接打不开")
+                return say(String(localized: "这个链接打不开"))
             }
             leaving = url
         }
@@ -153,12 +153,12 @@ struct NoticesView: View {
     private func decide(_ notice: Notice, _ outcome: Notice.Status) {
         Haptics.select()
         toast = NoticeToast(text: outcome.receipt(notice)) {
-            Task { if let failure = await notices.decide(notice, .open) { Haptics.error(); say("没撤销成：\(failure)") } }
+            Task { if let failure = await notices.decide(notice, .open) { Haptics.error(); say(String(localized: "没撤销成：\(failure)")) } }
         }
         Task {
             if let failure = await notices.decide(notice, outcome) {
                 Haptics.error()
-                say("没记下来：\(failure)")
+                say(String(localized: "没记下来：\(failure)"))
             }
         }
     }
@@ -167,19 +167,19 @@ struct NoticesView: View {
 private extension Notice.Status {
     func receipt(_ notice: Notice) -> String {
         switch self {
-        case .open: return "放回来了"
-        case .done: return "知道了"
-        case .dismissed: return "不管它了"
-        case .muted: return "以后少提「\(notice.topic)」"
+        case .open: return String(localized: "放回来了")
+        case .done: return String(localized: "知道了")
+        case .dismissed: return String(localized: "不管它了")
+        case .muted: return String(localized: "以后少提「\(notice.topic)」")
         }
     }
 
     var past: String {
         switch self {
         case .open: return ""
-        case .done: return "知道了"
-        case .dismissed: return "没管"
-        case .muted: return "少提这类"
+        case .done: return String(localized: "知道了")
+        case .dismissed: return String(localized: "没管")
+        case .muted: return String(localized: "已少提这类")
         }
     }
 }
@@ -203,7 +203,7 @@ private struct PatrolRow: View {
                 Spacer(minLength: 0)
                 Button {
                     Haptics.tap()
-                    Task { if let failure = await notices.scanNow() { Haptics.error(); say("没能开始：\(failure)") } }
+                    Task { if let failure = await notices.scanNow() { Haptics.error(); say(String(localized: "没能开始：\(failure)")) } }
                 } label: {
                     Text("现在看一遍")
                         .font(.subheadline.weight(.semibold))
@@ -220,7 +220,7 @@ private struct PatrolRow: View {
                     Section("自动巡查 · 每次会用你的模型") {
                         ForEach(NoticeScan.Every.allCases, id: \.self) { every in
                             Button {
-                                Task { if let failure = await notices.setEvery(every) { Haptics.error(); say("没改成：\(failure)") } }
+                                Task { if let failure = await notices.setEvery(every) { Haptics.error(); say(String(localized: "没改成：\(failure)")) } }
                             } label: {
                                 if notices.scan?.every == every { Label(every.title, systemImage: "checkmark") } else { Text(every.title) }
                             }
@@ -245,10 +245,10 @@ private struct PatrolRow: View {
     }
 
     private var status: String {
-        if running { return "奶蛙正在看一遍…" }
-        guard let scan = notices.scan else { return "日历、邮件和提醒，奶蛙会替你看" }
-        if let at = NoticeTime.moment(scan.lastAt) { return "奶蛙 \(at) 看过一遍" }
-        return scan.every == .off ? "自动巡查关着" : "奶蛙还没看过，到点会自己看"
+        if running { return String(localized: "奶蛙正在看一遍…") }
+        guard let scan = notices.scan else { return String(localized: "日历、邮件和提醒，奶蛙会替你看") }
+        if let checked = NoticeTime.checked(scan.lastAt) { return checked }
+        return scan.every == .off ? String(localized: "自动巡查关着") : String(localized: "奶蛙还没看过，到点会自己看")
     }
 }
 
@@ -303,7 +303,7 @@ private struct NoticeCard: View {
             }
             CardButtons {
                 if let action = notice.action { NoticeButton(title: action.label, filled: true, action: act) }
-                NoticeButton(title: "知道了", filled: notice.action == nil) { decide(.done) }
+                NoticeButton(title: String(localized: "知道了"), filled: notice.action == nil) { decide(.done) }
             }
             .padding(.top, 2)
         }
@@ -340,11 +340,11 @@ private struct WaitingTaskCard: View {
                 .frame(minHeight: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Text(needsHands ? (task.computer?.takeoverReason ?? "需要你接手浏览器") : (task.question ?? "等你回复"))
+            Text(needsHands ? (task.computer?.takeoverReason ?? String(localized: "需要你接手浏览器")) : (task.question ?? String(localized: "等你回复")))
                 .font(.headline).foregroundStyle(palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             if needsHands {
-                CardButtons { NoticeButton(title: "去接手", filled: true, action: takeOver) }
+                CardButtons { NoticeButton(title: String(localized: "去接手"), filled: true, action: takeOver) }
             } else if answered {
                 HStack(spacing: 6) { Image(systemName: "checkmark"); Text("回复了，奶蛙接着做") }.font(.subheadline).foregroundStyle(palette.softInk)
             } else {
@@ -442,7 +442,7 @@ struct HandledNoticesView: View {
                 Button("放回去") {
                     Haptics.select()
                     Task {
-                        if let failure = await notices.decide(notice, .open) { Haptics.error(); toast = NoticeToast(text: "没放回去：\(failure)") }
+                        if let failure = await notices.decide(notice, .open) { Haptics.error(); toast = NoticeToast(text: String(localized: "没放回去：\(failure)")) }
                     }
                 }
                 .font(.subheadline)
@@ -483,7 +483,7 @@ private struct NoticeToastModifier: ViewModifier {
                     HStack(spacing: 14) {
                         Text(toast.text).font(.subheadline).lineLimit(3).padding(.vertical, 10)
                         if let undo = toast.undo {
-                            Button("撤销") { self.toast = nil; Haptics.select(); undo() }
+                            Button("撤回") { self.toast = nil; Haptics.select(); undo() }
                                 .font(.subheadline.weight(.bold))
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())

@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// Network details go to the log only; the screen gets short, human Chinese (see `errorDescription`).
+/// Network details go to the log only; the screen gets short, human copy (see `errorDescription`).
 let netLog = Logger(subsystem: "dev.naiwa.app", category: "network")
 
 enum CloudClientError: LocalizedError {
@@ -15,7 +15,7 @@ enum CloudClientError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidURL: return FriendlyError.unreachable
-        case .unauthorized(let msg): return FriendlyError.isHuman(msg) ? msg : "登录过期了，重新登录一下"
+        case .unauthorized(let msg): return FriendlyError.isHuman(msg) ? msg : String(localized: "登录过期了，重新登录一下")
         case .httpError(let code, let msg): return FriendlyError.isHuman(msg) ? msg : FriendlyError.forStatus(code)
         case .decodingError: return FriendlyError.unreachable
         }
@@ -24,16 +24,20 @@ enum CloudClientError: LocalizedError {
 
 /// Fixed, short copy for anything that goes wrong on the network.
 enum FriendlyError {
-    static let offline = "网络不太好，稍后再试"
-    static let unreachable = "连不上你的 Mac，看看它是不是醒着、联着网"
-    static let busy = "奶蛙这会儿有点忙，稍后再试"
+    /// In the demo there is no Mac to blame.
+    nonisolated(unsafe) static var isDemo = false
+
+    static let offline = String(localized: "网络不太好，稍后再试")
+    static let unreachable = String(localized: "连不上你的 Mac，看看它是不是醒着、联着网")
+    static let busy = String(localized: "奶蛙这会儿有点忙，稍后再试")
 
     static func message(for error: Error) -> String {
         netLog.error("request failed: \(String(describing: error), privacy: .public)")
+        if isDemo { return String(localized: "这是演示，连上你的 Mac 之后才能用") }
         if let error = error as? CloudClientError { return error.errorDescription ?? unreachable }
         if let error = error as? URLError {
             switch error.code {
-            case .timedOut: return "你的 Mac 半天没回应，稍后再试"
+            case .timedOut: return String(localized: "你的 Mac 半天没回应，稍后再试")
             // The phone itself is offline; anything else means the Mac didn't answer.
             case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: return offline
             default: return unreachable
@@ -48,14 +52,17 @@ enum FriendlyError {
         case 0: return offline
         case 429: return busy
         case 500...: return unreachable
-        default: return "没办成，稍后再试"
+        default: return String(localized: "没办成，稍后再试")
         }
     }
 
-    /// Copy the app itself wrote in Chinese (e.g. 「删除失败」), as opposed to a server body or English.
+    /// Copy written for people, in the app's language: a Chinese line (e.g. 「删除失败」) or, when the app runs
+    /// in English, a full English sentence; as opposed to a server body or a developer message ("not found").
     static func isHuman(_ text: String) -> Bool {
-        guard !text.isEmpty, text.count <= 40,
-              text.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) else { return false }
+        let chinese = text.count <= 40 && AppLanguage.hasChinese(text)
+        let english = !AppLanguage.isChinese && text.count <= 160 && AppLanguage.isEnglishSentence(text)
+            && [".", "?"].contains(text.suffix(1))
+        guard chinese || english else { return false }
         return !text.contains("<") && !text.contains("{") && !text.contains("http") && !text.contains("Error")
     }
 }
@@ -94,6 +101,8 @@ struct CloudAgentClient {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 30
+        // What the agent writes for the user by itself (labels, notices, errors) follows the app's language.
+        request.setValue(Bundle.main.preferredLocalizations.first ?? "zh-Hans", forHTTPHeaderField: "X-Naiwa-Language")
         if includeAuth && !sessionToken.isEmpty {
             request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
         }
@@ -104,18 +113,18 @@ struct CloudAgentClient {
         return request
     }
 
-    /// Logs the body; returns only messages meant for people (sign-in errors, in Chinese), else "".
+    /// Logs the body; returns only messages meant for people (sign-in errors, in the app's language), else "".
     private func extractServerError(_ data: Data, statusCode: Int, path: String?) -> String {
         let body = String(data: data.prefix(600), encoding: .utf8) ?? ""
         netLog.error("HTTP \(statusCode) \(path ?? "", privacy: .public): \(body, privacy: .public)")
         struct ErrorEnvelope: Decodable { let error: String }
         guard let decoded = try? JSONDecoder().decode(ErrorEnvelope.self, from: data) else { return "" }
         switch decoded.error {
-        case "Incorrect email or password.": return "邮箱或密码不对"
-        case "An account with this email already exists.": return "这个邮箱已经注册过了"
-        case "Password must be at least 6 characters.": return "密码至少要 6 位"
-        case "Email and password are required.": return "邮箱和密码都要填"
-        // The host's own Chinese messages (pairing, missing settings) are written for people: show them.
+        case "Incorrect email or password.": return String(localized: "邮箱或密码不对")
+        case "An account with this email already exists.": return String(localized: "这个邮箱已经注册过了")
+        case "Password must be at least 6 characters.": return String(localized: "密码至少要 6 位")
+        case "Email and password are required.": return String(localized: "邮箱和密码都要填")
+        // The host's own messages (pairing, missing settings) are written for people: show them.
         default: return FriendlyError.isHuman(decoded.error) ? decoded.error : ""
         }
     }

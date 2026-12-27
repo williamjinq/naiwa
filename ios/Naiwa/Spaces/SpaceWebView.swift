@@ -82,7 +82,7 @@ final class SpacePageController: NSObject {
     private func load(_ next: SpacePage) async {
         guard let rules = await Self.blockEverything() else {
             // Never run a page without the block in place.
-            failure = "这个空间暂时打不开，稍后再试"
+            failure = String(localized: "这个空间暂时打不开，稍后再试")
             return
         }
         await flush()
@@ -150,9 +150,9 @@ final class SpacePageController: NSObject {
     private func confirmOpen(_ url: URL) {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host(), !askingToOpen else { return }
         askingToOpen = true
-        let alert = UIAlertController(title: "用浏览器打开？", message: host, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in self?.askingToOpen = false })
-        alert.addAction(UIAlertAction(title: "打开", style: .default) { [weak self] _ in
+        let alert = UIAlertController(title: String(localized: "用浏览器打开？"), message: host, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel) { [weak self] _ in self?.askingToOpen = false })
+        alert.addAction(UIAlertAction(title: String(localized: "打开"), style: .default) { [weak self] _ in
             self?.askingToOpen = false
             UIApplication.shared.open(url)
         })
@@ -206,7 +206,7 @@ extension SpacePageController: WKNavigationDelegate, WKUIDelegate, UIGestureReco
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         ready = false
         crashes += 1
-        guard crashes <= 3, let page else { pageError = "页面一直崩溃"; return }
+        guard crashes <= 3, let page else { pageError = String(localized: "页面一直崩溃"); return }
         Task { await load(page) }
     }
 
@@ -215,22 +215,22 @@ extension SpacePageController: WKNavigationDelegate, WKUIDelegate, UIGestureReco
     // The page's alert / confirm / prompt.
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default) { _ in completionHandler() })
+        alert.addAction(UIAlertAction(title: String(localized: "好"), style: .default) { _ in completionHandler() })
         if !present(alert) { completionHandler() }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
-        alert.addAction(UIAlertAction(title: "确定", style: .default) { _ in completionHandler(true) })
+        alert.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel) { _ in completionHandler(false) })
+        alert.addAction(UIAlertAction(title: String(localized: "确定"), style: .default) { _ in completionHandler(true) })
         if !present(alert) { completionHandler(false) }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
         let alert = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
         alert.addTextField { $0.text = defaultText }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(nil) })
-        alert.addAction(UIAlertAction(title: "确定", style: .default) { _ in completionHandler(alert.textFields?.first?.text ?? "") })
+        alert.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel) { _ in completionHandler(nil) })
+        alert.addAction(UIAlertAction(title: String(localized: "确定"), style: .default) { _ in completionHandler(alert.textFields?.first?.text ?? "") })
         if !present(alert) { completionHandler(nil) }
     }
 }

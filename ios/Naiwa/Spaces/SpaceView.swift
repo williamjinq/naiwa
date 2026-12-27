@@ -76,7 +76,7 @@ struct SpaceView: View {
 
     @ToolbarContentBuilder private func toolbar(_ space: Space) -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("让奶蛙改") { changing = true }
+            Button("改一改") { changing = true }
                 .disabled(build?.task.isActive == true)
             Menu {
                 Button { renaming = true } label: { Label("改名", systemImage: "pencil") }
@@ -89,17 +89,17 @@ struct SpaceView: View {
     @ViewBuilder private var banner: some View {
         if let build, build.task.isActive {
             strip(store.needsYou(build.task) ? "hand.raised.fill" : nil,
-                  store.needsYou(build.task) ? build.task.statusText : "奶蛙在改", detail: build.task.oneLiner, button: nil) {
+                  store.needsYou(build.task) ? build.task.statusText : String(localized: "奶蛙在改"), detail: build.task.oneLiner, button: nil) {
                 openTask = TaskSheetTarget(id: build.id)
             }
         } else if let build {
-            strip("exclamationmark.circle", "这次没改成", detail: build.task.oneLiner, button: "重试") {
+            strip("exclamationmark.circle", String(localized: "这次没改成"), detail: build.task.oneLiner, button: String(localized: "重试")) {
                 run { try await spaces.retry(build) }
             }
         } else if let message = page.pageError {
-            strip("wrench.and.screwdriver", "这个空间出错了", detail: nil, button: "让奶蛙修") {
+            strip("wrench.and.screwdriver", String(localized: "这个空间出错了"), detail: nil, button: String(localized: "让奶蛙修")) {
                 run {
-                    try await spaces.build("这个空间的页面出错了，修好它，里面的数据别动。错误信息：\n" + message, spaceID: id)
+                    try await spaces.build(String(localized: "这个空间的页面出错了，修好它，里面的数据别动。错误信息：") + "\n" + message, spaceID: id)
                     page.pageError = nil
                 }
             }
@@ -200,7 +200,7 @@ struct SpaceChangeSheet: View {
                     .focused($focused)
                     .padding(14)
                     .background(palette.card, in: .rect(cornerRadius: 16, style: .continuous))
-                Text(error.isEmpty ? "里面的内容会保留，改好后自动换上。" : error)
+                Text(error.isEmpty ? String(localized: "里面的内容会保留，改好后自动换上。") : error)
                     .font(.footnote).foregroundStyle(error.isEmpty ? palette.softInk : .red)
                 Spacer(minLength: 0)
                 Button {

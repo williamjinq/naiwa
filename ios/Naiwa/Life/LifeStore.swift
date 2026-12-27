@@ -116,7 +116,7 @@ struct LifeData: Codable {
             }
         } catch {
             writable = false
-            notice = "暂时无法读取本机内容，已保留原文件。本次修改不会保存。"
+            notice = String(localized: "暂时无法读取本机内容，已保留原文件。本次修改不会保存。")
         }
     }
 
@@ -124,7 +124,7 @@ struct LifeData: Codable {
         guard writable else { return }
         do {
             try JSONEncoder().encode(data).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch { notice = "保存失败，" + error.localizedDescription }
+        } catch { notice = String(localized: "保存失败，\(error.localizedDescription)") }
     }
 
     func photo(_ image: UIImage) throws -> String {
@@ -185,12 +185,15 @@ struct LifeData: Codable {
         tab = 0
     }
 
+    /// What a routine answers when there's nothing new, in either language (see RoutineEditor's preset).
+    private static let quiet: Set = ["暂无变化", "No changes", "No changes."]
+
     /// Reports from recurring routines in the last two weeks. One-time reminders stay in chat.
     func reports(_ runs: [RoutineRun], routines: [Routine]) -> [Pick] {
         let reminders = Set(routines.filter(\.isOneTime).map(\.id))
         return runs.compactMap { run -> Pick? in
             let output = run.output.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard run.status == "completed", !reminders.contains(run.routineId), !output.isEmpty, output != "暂无变化",
+            guard run.status == "completed", !reminders.contains(run.routineId), !output.isEmpty, !Self.quiet.contains(output),
                   let started = ISO8601Parser.parse(run.startedAt),
                   Date().timeIntervalSince(started) < 14 * 86400 else { return nil }
             let id = "run:" + run.id

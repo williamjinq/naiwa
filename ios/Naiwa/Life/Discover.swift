@@ -103,7 +103,7 @@ struct DiscoverView: View {
             }
     }
 
-    private func sectionTitle(_ text: String) -> some View {
+    private func sectionTitle(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(palette.softInk)
@@ -112,9 +112,9 @@ struct DiscoverView: View {
 
     @ViewBuilder private func menu(_ p: Pick) -> some View {
         Button { life.toggleSaved(p) } label: {
-            Label(life.saved(p) ? "取消收藏" : "收藏", systemImage: life.saved(p) ? "bookmark.slash" : "bookmark")
+            Label(life.saved(p) ? "取消收藏" : "加入收藏", systemImage: life.saved(p) ? "bookmark.slash" : "bookmark")
         }
-        Button { life.discuss("想聊聊「\(p.title)」：\n" + String(p.shareText.prefix(3000))) } label: {
+        Button { life.discuss(String(localized: "想聊聊「\(p.title)」：") + "\n" + String(p.shareText.prefix(3000))) } label: {
             Label("和奶蛙聊聊", systemImage: "bubble.left")
         }
         Button(role: .destructive) { withAnimation { life.hide(p) } } label: { Label("不再显示", systemImage: "eye.slash") }
@@ -210,7 +210,7 @@ struct PickDetail: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 6) {
                     if let emoji = pick.emoji { Text(emoji) }
-                    Text(pick.link?.host?.replacingOccurrences(of: "www.", with: "") ?? (pick.isReport ? "定时任务" : "收藏"))
+                    Text(pick.link?.host?.replacingOccurrences(of: "www.", with: "") ?? (pick.isReport ? String(localized: "定时任务报告") : String(localized: "收藏")))
                     Text("·")
                     Text(pick.date, format: .dateTime.month().day().hour().minute())
                 }
@@ -230,7 +230,7 @@ struct PickDetail: View {
                     .foregroundStyle(palette.ink)
                 }
                 VStack(spacing: 10) {
-                    Button("和奶蛙聊聊") { life.discuss("想聊聊「\(pick.title)」：\n" + String(pick.shareText.prefix(3000))) }
+                    Button("和奶蛙聊聊") { life.discuss(String(localized: "想聊聊「\(pick.title)」：") + "\n" + String(pick.shareText.prefix(3000))) }
                         .buttonStyle(NaiwaPrimaryButton())
                     Button("整理成空间") { composer = true }.buttonStyle(NaiwaSecondaryButton())
                     if building {
@@ -248,7 +248,7 @@ struct PickDetail: View {
                 Button { life.toggleSaved(pick) } label: {
                     Image(systemName: life.saved(pick) ? "bookmark.fill" : "bookmark")
                 }
-                .accessibilityLabel(life.saved(pick) ? "取消收藏" : "收藏")
+                .accessibilityLabel(life.saved(pick) ? "取消收藏" : "加入收藏")
                 ShareLink(item: pick.shareText)
             }
         }
@@ -267,17 +267,17 @@ struct PickDetail: View {
 struct RoutineEditor: View {
     @Environment(AgentStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var name = "AI 早报"
-    @State private var prompt = "精选过去 24 小时三条重要的 AI 新闻，优先一手来源，标注日期并附原文链接。"
+    @State private var name = String(localized: "AI 早报")
+    @State private var prompt = String(localized: "精选过去 24 小时三条重要的 AI 新闻，优先一手来源，标注日期并附原文链接。")
     @State private var weekly = false
     @State private var time = Calendar.current.date(bySettingHour: 8, minute: 30, second: 0, of: Date()) ?? Date()
     @State private var pending = false
     @State private var error = ""
 
     private let presets: [(String, String, String, Bool)] = [
-        ("🗞", "AI 早报", "精选过去 24 小时三条重要的 AI 新闻，优先一手来源，标注日期并附原文链接。", false),
-        ("🗺️", "周末去哪", "结合我所在的城市和天气，推荐本周末三个值得去的地方，核实开放时间并附来源。", true),
-        ("🔭", "留意一个话题", "查找「」的最新进展，注明时间和出处。没有新进展就只回复「暂无变化」。", false),
+        ("🗞", String(localized: "AI 早报"), String(localized: "精选过去 24 小时三条重要的 AI 新闻，优先一手来源，标注日期并附原文链接。"), false),
+        ("🗺️", String(localized: "周末去哪"), String(localized: "结合我所在的城市和天气，推荐本周末三个值得去的地方，核实开放时间并附来源。"), true),
+        ("🔭", String(localized: "留意一个话题"), String(localized: "查找「」的最新进展，注明时间和出处。没有新进展就只回复「暂无变化」。"), false),
     ]
 
     var body: some View {
@@ -324,7 +324,9 @@ struct RoutineEditor: View {
     private func submit() {
         pending = true
         let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
-        let label = (weekly ? "周五" : "每天") + String(format: " %02d:%02d", parts.hour ?? 8, parts.minute ?? 30)
+        let clock = String(format: "%02d:%02d", parts.hour ?? 8, parts.minute ?? 30)
+        // The Mac reads the weekday and the time from this to pick the next run (worker/src/d1Store.ts).
+        let label = weekly ? String(localized: "周五 \(clock)") : String(localized: "每天 \(clock)")
         let emoji = presets.first { $0.1 == name }?.0 ?? "🗞"
         Task {
             defer { pending = false }

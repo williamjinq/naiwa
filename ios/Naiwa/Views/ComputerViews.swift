@@ -44,15 +44,15 @@ struct WorkspaceFile: Codable, Hashable, Identifiable {
     /// A short kind label for attachment cards.
     var kindText: String {
         switch ext {
-        case "html", "htm": return "网页"
+        case "html", "htm": return String(localized: "网页")
         case "md", "markdown": return "Markdown"
-        case "csv", "tsv", "xlsx", "xls", "numbers": return "表格"
+        case "csv", "tsv", "xlsx", "xls", "numbers": return String(localized: "表格")
         case "pdf": return "PDF"
-        case "svg", "png", "jpg", "jpeg", "gif", "webp", "heic": return "图片"
-        case "ics": return "日历"
+        case "svg", "png", "jpg", "jpeg", "gif", "webp", "heic": return String(localized: "图片")
+        case "ics": return String(localized: "日历")
         case "json": return "JSON"
-        case "docx", "doc", "pages": return "文档"
-        case "": return "文件"
+        case "docx", "doc", "pages": return String(localized: "文档")
+        case "": return String(localized: "文件")
         default: return ext.uppercased()
         }
     }
@@ -198,7 +198,7 @@ extension CloudAgentClient {
         request.timeoutInterval = 120
         let (tmp, response) = try await URLSession.shared.download(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200...299).contains(status) else { throw CloudClientError.httpError(status, "下载失败") }
+        guard (200...299).contains(status) else { throw CloudClientError.httpError(status, String(localized: "下载失败")) }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("workspace-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(file.name)
@@ -229,23 +229,17 @@ extension CloudAgentClient {
 extension AgentStore {
     /// Files a task saved to the workspace.
     func taskFiles(_ taskID: String) async -> [WorkspaceFile] {
-        #if DEBUG
         if isDemo { return Self.demoFiles.filter { $0.taskId == taskID } }
-        #endif
         return (try? await client.computerInfo(taskID: taskID).files) ?? []
     }
 
     func screenFrame(_ taskID: String, etag: String? = nil) async -> ScreenFrame? {
-        #if DEBUG
         if isDemo { return DemoScreen.frame(takeover: task(taskID)?.computer?.needsYou ?? false) }
-        #endif
         return try? await client.screenFrame(taskID: taskID, etag: etag)
     }
 
     func handBackComputer(_ taskID: String) async -> Bool {
-        #if DEBUG
         if isDemo { return true }
-        #endif
         do {
             try await client.handBackComputer(taskID: taskID)
             await loadTask(taskID)
@@ -256,12 +250,10 @@ extension AgentStore {
         }
     }
 
-    #if DEBUG
     static let demoFiles: [WorkspaceFile] = [
-        WorkspaceFile(path: "reports/湾区周末展览.xlsx", size: 48_213, updatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-600)), taskId: "t_run2"),
-        WorkspaceFile(path: "SFMOMA-门票说明.pdf", size: 312_877, updatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-900)), taskId: "t_run2"),
+        WorkspaceFile(path: String(localized: "reports/湾区周末展览.xlsx"), size: 48_213, updatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-600)), taskId: "t_run2"),
+        WorkspaceFile(path: String(localized: "SFMOMA-门票说明.pdf"), size: 312_877, updatedAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(-900)), taskId: "t_run2"),
     ]
-    #endif
 }
 
 // MARK: - Live card in the task detail
@@ -342,6 +334,7 @@ struct ComputerLiveCard: View {
                         Image(systemName: "hand.point.up.left.fill")
                         Text(computer.takeoverReason.map { "接手：\($0)" } ?? "接手浏览器")
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color(hex: 0x1C1B1F))
@@ -397,11 +390,11 @@ struct ComputerLiveCard: View {
     }
 
     private var statusText: String {
-        if closed || !computer.isOpen { return "已关闭" }
+        if closed || !computer.isOpen { return String(localized: "已关闭") }
         switch computer.status {
-        case "takeover": return "等你接手"
-        case "starting": return "启动中"
-        default: return "Naiwa 在操作"
+        case "takeover": return String(localized: "等你接手")
+        case "starting": return String(localized: "启动中")
+        default: return String(localized: "Naiwa 在操作")
         }
     }
 }
@@ -599,7 +592,7 @@ private struct ComputerDeviceCard: View {
         let current = busy.first
         DeviceCard(
             symbol: "macmini",
-            name: MacLink.shared.isPaired ? MacLink.shared.name : "电脑",
+            name: MacLink.shared.isPaired ? MacLink.shared.name : String(localized: "电脑"),
             status: statusText(current),
             statusTint: current?.computer?.needsYou == true ? Color(hex: 0xC97D00) : (current != nil ? Color(hex: 0x2E9E5B) : nil),
             live: current != nil
@@ -649,11 +642,11 @@ private struct ComputerDeviceCard: View {
     }
 
     private func statusText(_ task: AgentTask?) -> String {
-        guard let computer = task?.computer else { return "空闲" }
+        guard let computer = task?.computer else { return String(localized: "空闲") }
         switch computer.status {
-        case "takeover": return "等你接手"
-        case "starting": return "启动中"
-        default: return "工作中"
+        case "takeover": return String(localized: "等你接手")
+        case "starting": return String(localized: "启动中")
+        default: return String(localized: "工作中")
         }
     }
 
@@ -719,13 +712,11 @@ private struct ComputerDeviceCard: View {
     }
 
     private func load() async {
-        #if DEBUG
         if store.isDemo {
             files = AgentStore.demoFiles
-            logins = [SavedLogin(site: "taobao.com", updatedAt: ""), SavedLogin(site: "github.com", updatedAt: ""), SavedLogin(site: "xiaohongshu.com", updatedAt: "")]
+            logins = (SpaceExample.chinese ? ["taobao.com", "github.com", "12306.cn"] : ["amazon.com", "github.com", "united.com"]).map { SavedLogin(site: $0, updatedAt: "") }
             return
         }
-        #endif
         guard store.isAuthenticated else { return }
         async let f = try? store.client.workspaceFiles()
         async let l = try? store.client.savedLogins()
@@ -752,7 +743,7 @@ private struct PhoneDeviceCard: View {
 
     var body: some View {
         let palette = NaiwaPalette(colorScheme)
-        DeviceCard(symbol: "iphone", name: "手机", status: "即将开通", statusTint: nil) {
+        DeviceCard(symbol: "iphone", name: String(localized: "手机"), status: String(localized: "即将开通"), statusTint: nil) {
             IdlePhoneScreen()
             Text("一台 Android 手机，用来替你操作美团、淘宝、12306 这类只能在手机上登录的 App。")
                 .font(.system(size: 13))
@@ -770,7 +761,7 @@ private struct IdleComputerScreen: View {
 
     var body: some View {
         let dark = colorScheme == .dark
-        IdleDesktop(dark: dark, status: "空闲", symbol: "cup.and.saucer.fill") { size in
+        IdleDesktop(dark: dark, status: String(localized: "空闲"), symbol: "cup.and.saucer.fill") { size in
             VStack(spacing: 0) {
                 IdleMenuBar(agentName: agentName, dark: dark)
                 Spacer(minLength: 0)
@@ -790,7 +781,7 @@ private struct IdlePhoneScreen: View {
 
     var body: some View {
         let dark = colorScheme == .dark
-        IdleDesktop(dark: dark, status: "即将开通", symbol: "clock") { size in
+        IdleDesktop(dark: dark, status: String(localized: "即将开通"), symbol: "clock") { size in
             let h = size.height * 0.8
             IdlePhone(dark: dark)
                 .frame(width: h * 0.49, height: h)
@@ -982,14 +973,13 @@ private struct ChipFlowLayout: Layout {
     }
 }
 
-#if DEBUG
 /// A fake phone page for demo screenshots (no network in demo mode).
 enum DemoScreen {
     static func frame(takeover: Bool) -> ScreenFrame {
         let meta = LiveFrameMeta(
-            url: "https://login.m.taobao.com/login.htm",
-            title: "淘宝登录",
-            focus: takeover ? .init(kind: "code", label: "验证码", rect: [24, 330, 342, 48], filled: false) : nil,
+            url: String(localized: "https://shop.example.com/login"),
+            title: String(localized: "登录示例商店"),
+            focus: takeover ? .init(kind: "code", label: String(localized: "验证码"), rect: [24, 330, 342, 48], filled: false) : nil,
             viewport: [390, 760],
             canGoBack: true,
             loading: false
@@ -1002,26 +992,30 @@ enum DemoScreen {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            func drawCentered(_ text: String, y: CGFloat, _ attributes: [NSAttributedString.Key: Any]) {
+                let width = (text as NSString).size(withAttributes: attributes).width
+                (text as NSString).draw(at: CGPoint(x: (size.width - width) / 2, y: y), withAttributes: attributes)
+            }
             UIColor.white.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             let orange = UIColor(red: 1, green: 0.31, blue: 0, alpha: 1)
             orange.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 780, height: 120))
             let head: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 40), .foregroundColor: UIColor.white]
-            ("淘宝" as NSString).draw(at: CGPoint(x: 340, y: 36), withAttributes: head)
+            drawCentered(String(localized: "示例商店"), y: 36, head)
             let title: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 44), .foregroundColor: UIColor.black]
-            ((takeover ? "短信登录" : "搜索结果") as NSString).draw(at: CGPoint(x: 48, y: 200), withAttributes: title)
+            ((takeover ? String(localized: "短信登录") : String(localized: "搜索结果")) as NSString).draw(at: CGPoint(x: 48, y: 200), withAttributes: title)
             let field: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 32), .foregroundColor: UIColor.gray]
             UIColor(white: 0.95, alpha: 1).setFill()
             UIBezierPath(roundedRect: CGRect(x: 48, y: 520, width: 684, height: 96), cornerRadius: 48).fill()
-            ("138 **** 8000" as NSString).draw(at: CGPoint(x: 90, y: 548), withAttributes: field)
+            (String(localized: "138 **** 8000") as NSString).draw(at: CGPoint(x: 90, y: 548), withAttributes: field)
+            UIColor(white: 0.95, alpha: 1).setFill()
             UIBezierPath(roundedRect: CGRect(x: 48, y: 660, width: 684, height: 96), cornerRadius: 48).fill()
-            ("请输入验证码" as NSString).draw(at: CGPoint(x: 90, y: 688), withAttributes: field)
+            (String(localized: "请输入验证码") as NSString).draw(at: CGPoint(x: 90, y: 688), withAttributes: field)
             orange.setFill()
             UIBezierPath(roundedRect: CGRect(x: 48, y: 820, width: 684, height: 96), cornerRadius: 48).fill()
             let button: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 34), .foregroundColor: UIColor.white]
-            ("登录" as NSString).draw(at: CGPoint(x: 356, y: 846), withAttributes: button)
+            drawCentered(String(localized: "登录"), y: 846, button)
         }
     }
 }
-#endif

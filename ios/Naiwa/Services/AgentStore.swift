@@ -120,8 +120,8 @@ final class AgentStore {
     /// Sub-tasks by parent id (kept out of `tasks`, which is the top-level list).
     var taskChildren: [String: [AgentTask]] = [:]
     @ObservationIgnored var liveEvents: LiveEventsSocket?
-    /// DEBUG screenshot mode (`-naiwaDemo`): canned data, no network.
-    @ObservationIgnored var isDemo = false
+    /// The demo (welcome screen, or `-naiwaDemo` in DEBUG): canned data, no network.
+    @ObservationIgnored var isDemo = false { didSet { FriendlyError.isDemo = isDemo } }
 
     // Connectors & approvals (see AgentStore+Connectors.swift)
     var connectors: [ConnectorInfo] = []
@@ -149,7 +149,8 @@ final class AgentStore {
     }
 
     var client: CloudAgentClient {
-        CloudAgentClient(baseURL: serverURL, sessionToken: sessionToken)
+        // Anything the demo doesn't act out goes nowhere.
+        CloudAgentClient(baseURL: isDemo ? "http://demo.invalid" : serverURL, sessionToken: sessionToken)
     }
 
     init() {
@@ -229,7 +230,7 @@ final class AgentStore {
     /// The worker said the token is no longer valid (an explicit 401).
     private func sessionExpired() {
         clearLocalSession()
-        authError = "登录过期了，重新登录一下"
+        authError = String(localized: "登录过期了，重新登录一下")
     }
 
     func register(email: String, password: String, displayName: String) async {
@@ -321,13 +322,14 @@ final class AgentStore {
     }
 
     func signOut() async {
-        if !sessionToken.isEmpty {
+        if !sessionToken.isEmpty, !isDemo {
             if let token = PushNotifications.shared.deviceToken {
                 await client.unregisterPushDevice(token: token)
             }
             try? await client.logout()
         }
         clearLocalSession()
+        isDemo = false
     }
 
     private func persistSession(token: String, user: UserProfile) {
@@ -365,6 +367,7 @@ final class AgentStore {
         disconnectLiveEvents()
         tasks = []
         taskSteps = [:]
+        taskChildren = [:]
         liveTurn += 1
         isStreaming = false
         decidingActions = [:]
@@ -677,7 +680,7 @@ final class AgentStore {
             localFiles[id] = files.isEmpty ? nil : fileMetas
             messages.append(ChatMessage(id: id, role: "user", content: text, toolEvents: [], createdAt: now))
             messages.append(ChatMessage(id: "demo_a_\(UUID().uuidString.prefix(6))", role: "assistant",
-                                        content: "这是演示数据，连上你的 Mac 之后我就能真的回你了。", toolEvents: [], createdAt: now))
+                                        content: String(localized: "这是演示数据，连上你的 Mac 之后我就能真的回你了。"), toolEvents: [], createdAt: now))
             return
         }
 
@@ -859,8 +862,8 @@ final class AgentStore {
     /// What a failed turn's bubble says. A model error (wrong key, no quota) is the owner's to fix, so its
     /// reason shows; a plain network failure gets one short line.
     private static func failureText(streamError: String?, delivered: Bool) -> String {
-        if let streamError, !streamError.isEmpty { return "这次没回成：\(streamError.prefix(160))" }
-        return delivered ? "等了一会儿还没回上来。你的 Mac 可能还在忙，稍后再看看。" : "没连上你的 Mac，这条没发出去。"
+        if let streamError, !streamError.isEmpty { return String(localized: "这次没回成：\(String(streamError.prefix(160)))") }
+        return delivered ? String(localized: "等了一会儿还没回上来。你的 Mac 可能还在忙，稍后再看看。") : String(localized: "没连上你的 Mac，这条没发出去。")
     }
 
     /// The server saved your message: its photos stay on screen from the local JPEGs, under its id, and
@@ -913,7 +916,7 @@ final class AgentStore {
             } catch {
                 rollBackReactions(on: messageID, from: current, to: synced)
                 netLog.error("reactions failed: \(String(describing: error), privacy: .public)")
-                bannerNotice = "表情没发出去，稍后再试"
+                bannerNotice = String(localized: "表情没发出去，稍后再试")
             }
         }
     }
@@ -1016,7 +1019,7 @@ final class AgentStore {
                 // Never reached the server: the reactions weren't saved either.
                 netLog.error("reaction turn failed: \(String(describing: error), privacy: .public)")
                 rollBackReactions(on: messageID, from: reactions, to: previous)
-                bannerNotice = "表情没发出去，稍后再试"
+                bannerNotice = String(localized: "表情没发出去，稍后再试")
             }
         } catch {
             // The connection dropped; the server finishes the turn and pushes any reply.
@@ -1042,7 +1045,7 @@ final class AgentStore {
             if let i = memories.firstIndex(where: { $0.id == id }) { memories[i] = card }
         } catch {
             netLog.error("memory update failed: \(String(describing: error), privacy: .public)")
-            bannerNotice = "记忆没改成，稍后再试"
+            bannerNotice = String(localized: "记忆没改成，稍后再试")
         }
     }
 
@@ -1082,7 +1085,8 @@ final class AgentStore {
             return nil
         } catch {
             if let idx = routines.firstIndex(where: { $0.id == routine.id }) { routines[idx].enabled = routine.enabled }
-            return "\(nextEnabled ? "没打开" : "没暂停")：\(FriendlyError.message(for: error))"
+            let reason = FriendlyError.message(for: error)
+            return nextEnabled ? String(localized: "没打开：\(reason)") : String(localized: "没暂停：\(reason)")
         }
     }
 
@@ -1096,7 +1100,7 @@ final class AgentStore {
             routines.removeAll { $0.id == id }
             return nil
         } catch {
-            return "没删掉：\(FriendlyError.message(for: error))"
+            return String(localized: "没删掉：\(FriendlyError.message(for: error))")
         }
     }
 
@@ -1113,7 +1117,7 @@ final class AgentStore {
             await refresh()
             return nil
         } catch {
-            return "没跑起来：\(FriendlyError.message(for: error))"
+            return String(localized: "没跑起来：\(FriendlyError.message(for: error))")
         }
     }
 

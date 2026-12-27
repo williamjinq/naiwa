@@ -92,8 +92,8 @@ struct MyMacView: View {
         if let info = link.info {
             Section {
                 state("浏览器", ok: info.browser?.ready == true,
-                      info.browser?.ready == true ? "可用" : info.browser?.installed == false ? "没装 Chrome" : "没启动")
-                state("模型", ok: info.llm?.ready == true, info.llm?.ready == true ? (info.llm?.model ?? "可用") : "还没配置")
+                      info.browser?.ready == true ? String(localized: "可用") : info.browser?.installed == false ? String(localized: "没装 Chrome") : String(localized: "没启动"))
+                state("模型", ok: info.llm?.ready == true, info.llm?.ready == true ? (info.llm?.model ?? String(localized: "可用")) : String(localized: "还没配置"))
             } header: {
                 Text("能力")
             } footer: {
@@ -166,11 +166,11 @@ struct MyMacView: View {
 
     // MARK: Pieces
 
-    private func row(_ title: String, _ value: String) -> some View {
+    private func row(_ title: LocalizedStringKey, _ value: String) -> some View {
         LabeledContent(title) { Text(value).textSelection(.enabled).multilineTextAlignment(.trailing) }
     }
 
-    private func state(_ title: String, ok: Bool, _ value: String) -> some View {
+    private func state(_ title: LocalizedStringKey, ok: Bool, _ value: String) -> some View {
         LabeledContent(title) {
             HStack(spacing: 6) {
                 Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
@@ -184,22 +184,20 @@ struct MyMacView: View {
     private static func uptime(_ seconds: Double) -> String {
         let f = DateComponentsFormatter()
         var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = Locale(identifier: "zh_CN")
+        calendar.locale = .current
         f.calendar = calendar
         f.allowedUnits = seconds >= 86400 ? [.day, .hour] : [.hour, .minute]
         f.unitsStyle = .full
-        return seconds < 60 ? "刚启动" : (f.string(from: seconds) ?? "")
+        return seconds < 60 ? String(localized: "刚启动") : (f.string(from: seconds) ?? "")
     }
 
     private func reload() async {
         await link.ensureReachable(store)
         await link.refreshInfo(store)
-        #if DEBUG
         if store.isDemo {
-            logins = ["taobao.com", "github.com", "12306.cn"].map { SavedLogin(site: $0, updatedAt: "") }
+            logins = (SpaceExample.chinese ? ["taobao.com", "github.com", "12306.cn"] : ["amazon.com", "github.com", "united.com"]).map { SavedLogin(site: $0, updatedAt: "") }
             return
         }
-        #endif
         guard link.reach != .offline else { return }
         if !store.isConnected { await store.refresh(announce: false) }
         if let fresh = try? await store.client.savedLogins() { logins = fresh }
@@ -239,9 +237,9 @@ struct MacStatusLabel: View {
 
     private var text: String {
         switch link.reach {
-        case .online: return link.pairing.map { "在线 · " + MacAddress.describe($0.current).route } ?? "在线"
-        case .offline: return "离线"
-        case .unknown: return "正在连接…"
+        case .online: return link.pairing.map { String(localized: "在线 · \(MacAddress.describe($0.current).route)") } ?? String(localized: "在线")
+        case .offline: return String(localized: "离线")
+        case .unknown: return String(localized: "正在连接…")
         }
     }
 }

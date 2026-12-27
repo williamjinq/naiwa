@@ -26,7 +26,7 @@ struct SpacesHome: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let offline = spaces.offline, !spaces.spaces.isEmpty {
-                        Label(offline + "。改动会先存在手机上。", systemImage: "wifi.slash")
+                        Label(String(localized: "\(offline)。改动会先存在手机上。"), systemImage: "wifi.slash")
                             .font(.footnote).foregroundStyle(palette.softInk)
                     }
                     if spaces.spaces.isEmpty, making.isEmpty { empty }
@@ -76,7 +76,7 @@ struct SpacesHome: View {
             spaces.activate(store)
             Task {
                 if spaces.space(id) == nil { await spaces.refresh() }
-                if spaces.space(id) != nil { path = [id] } else { error = spaces.offline ?? "这个空间已经删了" }
+                if spaces.space(id) != nil { path = [id] } else { error = spaces.offline ?? String(localized: "这个空间已经删了") }
             }
         }
         #if DEBUG
@@ -141,15 +141,17 @@ struct SpacesHome: View {
 struct SpaceExample: Identifiable {
     let title: String, line: String, symbol: String, color: StickerColorToken, prompt: String
     var id: String { title }
+    /// The app is showing Chinese; everything else gets English.
+    static let chinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
     static let all = [
-        SpaceExample(title: "行李清单", line: "分类打勾，不落东西", symbol: "suitcase", color: .sky,
-                     prompt: "做一个行李清单：按证件、衣物、洗漱、电子设备分组，能打勾、能加东西，显示还差几样。"),
-        SpaceExample(title: "记账", line: "随手记，看这个月花哪了", symbol: "yensign.circle", color: .butter,
-                     prompt: "做一个记账本：输入金额、选类别就能记一笔，显示这个月总共花了多少、每个类别各多少。"),
-        SpaceExample(title: "健身打卡", line: "每周练了几次", symbol: "figure.run", color: .mint,
-                     prompt: "做一个健身打卡：每天点一下记录练了什么，显示本周次数、连续几天，目标是一周三次。"),
-        SpaceExample(title: "聚餐 AA", line: "谁付了，谁该给谁", symbol: "fork.knife", color: .blush,
-                     prompt: "做一个聚餐 AA：加上参加的人和每笔谁付了多少，算出最后谁该给谁多少钱。"),
+        SpaceExample(title: String(localized: "行李清单"), line: String(localized: "分类打勾，不落东西"), symbol: "suitcase", color: .sky,
+                     prompt: String(localized: "做一个行李清单：按证件、衣物、洗漱、电子设备分组，能打勾、能加东西，显示还差几样。")),
+        SpaceExample(title: String(localized: "记账"), line: String(localized: "随手记，看这个月花哪了"), symbol: chinese ? "yensign.circle" : "dollarsign.circle", color: .butter,
+                     prompt: String(localized: "做一个记账本：输入金额、选类别就能记一笔，显示这个月总共花了多少、每个类别各多少。")),
+        SpaceExample(title: String(localized: "健身打卡"), line: String(localized: "每周练了几次"), symbol: "figure.run", color: .mint,
+                     prompt: String(localized: "做一个健身打卡：每天点一下记录练了什么，显示本周次数、连续几天，目标是一周三次。")),
+        SpaceExample(title: String(localized: "聚餐 AA"), line: String(localized: "谁付了，谁该给谁"), symbol: "fork.knife", color: .blush,
+                     prompt: String(localized: "做一个聚餐 AA：加上参加的人和每笔谁付了多少，算出最后谁该给谁多少钱。")),
     ]
 }
 
@@ -223,7 +225,7 @@ private struct SpaceTile: View {
     var body: some View {
         let changing = build?.task.isActive == true
         Button(action: onOpen) {
-            TileBody(icon: space.icon, color: space.color, title: space.title, line: changing ? "奶蛙在改…" : space.summary,
+            TileBody(icon: space.icon, color: space.color, title: space.title, line: changing ? String(localized: "奶蛙在改…") : space.summary,
                      time: changing ? nil : Self.ago(space.updatedAt)) {
                 if changing { ProgressView().controlSize(.small) }
             }
@@ -241,9 +243,9 @@ private struct SpaceTile: View {
 
     static func ago(_ iso: String) -> String? {
         guard let date = ISO8601Parser.parse(iso) else { return nil }
-        if Date().timeIntervalSince(date) < 60 { return "刚刚" }
+        if Date().timeIntervalSince(date) < 60 { return String(localized: "刚刚") }
         let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: "zh_CN")
+        f.locale = .current
         f.unitsStyle = .short
         return f.localizedString(for: date, relativeTo: Date())
     }
@@ -265,16 +267,16 @@ private struct BuildTile: View {
             VStack(alignment: .leading, spacing: 4) {
                 TaskStatusIcon(status: task.status).frame(width: 40, height: 40)
                 Spacer(minLength: 14)
-                Text(task.title.replacingOccurrences(of: "^做空间：(做一个)?", with: "", options: .regularExpression))
+                Text(task.title.replacingOccurrences(of: "^(做空间：(做一个)?|New space: )", with: "", options: .regularExpression))
                     .font(.headline).foregroundStyle(palette.ink).lineLimit(1)
                 if task.status == "failed" {
                     HStack {
-                        Text("没做成").font(.footnote).foregroundStyle(palette.softInk)
+                        Text("没做成").font(.footnote).foregroundStyle(palette.softInk).lineLimit(1).minimumScaleFactor(0.8)
                         Spacer()
-                        Button("重试", action: onRetry).font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small)
+                        Button("重试", action: onRetry).font(.footnote.weight(.semibold)).lineLimit(1).fixedSize().buttonStyle(.bordered).controlSize(.small)
                     }
                 } else {
-                    Text(needsYou ? task.statusText : (task.progressNote ?? "准备开始"))
+                    Text(needsYou ? task.statusText : (task.progressNote ?? String(localized: "准备开始")))
                         .font(.footnote.weight(needsYou ? .semibold : .regular))
                         .foregroundStyle(needsYou ? palette.ink : palette.softInk)
                         .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
@@ -324,7 +326,7 @@ struct SpaceCards: View {
                                 .background(tint.opacity(palette.isDark ? 0.18 : 0.5), in: .rect(cornerRadius: 12, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(live?.title ?? ref.title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(1)
-                                Text(live.map(\.summary).flatMap { $0.isEmpty ? nil : $0 } ?? "空间").font(.footnote).foregroundStyle(palette.softInk).lineLimit(1)
+                                Text(live.map(\.summary).flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "一个空间")).font(.footnote).foregroundStyle(palette.softInk).lineLimit(1)
                             }
                             Spacer(minLength: 4)
                             Text("打开").font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink)

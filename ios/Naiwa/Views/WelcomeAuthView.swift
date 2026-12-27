@@ -120,6 +120,10 @@ struct WelcomeAuthView: View {
                 .buttonStyle(NaiwaPrimaryButton())
             Button("手动输入") { pairing = .manual }
                 .buttonStyle(NaiwaSecondaryButton())
+            Button("先看看演示") { MacLink.shared.startDemo(store) }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(secondaryInk)
+                .frame(maxWidth: .infinity, minHeight: 44)
             if let server = accountServer {
                 Button("使用已有账号登录") {
                     // The last server used may have been a Mac.
@@ -144,12 +148,12 @@ struct WelcomeAuthView: View {
             }
 
             if store.authProviders.google {
-                AuthOptionButton(title: "使用 Google 继续", symbol: "g.circle.fill") {
+                AuthOptionButton(title: String(localized: "使用 Google 继续"), symbol: "g.circle.fill") {
                     Task { await store.signInWithGoogle() }
                 }
             }
 
-            AuthOptionButton(title: "使用邮箱继续", symbol: "envelope.fill") {
+            AuthOptionButton(title: String(localized: "使用邮箱继续"), symbol: "envelope.fill") {
                 store.authError = nil
                 step = .email
             }
@@ -159,7 +163,7 @@ struct WelcomeAuthView: View {
     private var emailStep: some View {
         VStack(spacing: 12) {
             if isCreatingAccount {
-                capsuleTextField("你的名字", text: $displayName)
+                capsuleTextField(String(localized: "你的名字"), text: $displayName)
                     .textContentType(.name)
                     .textInputAutocapitalization(.words)
             }
@@ -252,7 +256,7 @@ struct WelcomeAuthView: View {
                   let tokenData = credential.identityToken,
                   let identityToken = String(data: tokenData, encoding: .utf8)
             else {
-                store.authError = "无法读取 Apple 身份信息。"
+                store.authError = String(localized: "无法读取 Apple 身份信息。")
                 return
             }
             let formatter = PersonNameComponentsFormatter()

@@ -131,7 +131,7 @@ struct PairSheet: View {
         guard !link.isPairing, text != lastScan else { return }
         lastScan = text
         guard let invite = PairInvite(text: text) else {
-            error = "这不是奶蛙的配对码。"
+            error = String(localized: "这不是奶蛙的配对码。")
             return
         }
         Haptics.thud()
@@ -142,7 +142,7 @@ struct PairSheet: View {
         guard !link.isPairing, !address.isEmpty else { return }
         // Pasting the whole naiwa://pair link into the address works too.
         guard let invite = PairInvite(text: address) ?? PairInvite(code: code, urls: MacAddress.candidates(typed: address)) else {
-            error = "地址或配对码不对。地址像 mac-mini.local 或 100.88.1.2；公网地址需要 https。"
+            error = String(localized: "地址或配对码不对。地址像 mac-mini.local 或 100.88.1.2；公网地址需要 https。")
             return
         }
         focus = nil
@@ -237,7 +237,7 @@ private struct QRScanner: View {
         .onChange(of: phase) { _, _ in access = AVCaptureDevice.authorizationStatus(for: .video) }
     }
 
-    private func message(_ symbol: String, _ text: String) -> some View {
+    private func message(_ symbol: String, _ text: LocalizedStringKey) -> some View {
         VStack(spacing: 12) {
             Image(systemName: symbol).font(.title)
             Text(text).font(.subheadline).multilineTextAlignment(.center)
@@ -312,23 +312,23 @@ enum PairLinkPrompt {
     static func open(_ url: URL, store: AgentStore) {
         guard url.scheme == "naiwa", url.host() == "pair" else { return }
         guard let invite = PairInvite(link: url) else {
-            show("配对链接不完整", "在 Mac 上运行 naiwa pair，重新生成一个。")
+            show(String(localized: "配对链接不完整"), String(localized: "在 Mac 上运行 naiwa pair，重新生成一个。"))
             return
         }
-        let name = invite.name ?? "这台 Mac"
+        let name = invite.name ?? String(localized: "这台 Mac")
         let address = MacAddress.describe(invite.urls[0]).host
         let message = store.isAuthenticated
-            ? "现在的连接会断开，之后的消息都发到这台 Mac。\n\(address)"
-            : "只连接你自己的 Mac。\n\(address)"
-        let alert = UIAlertController(title: "和「\(name)」配对？", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: store.isAuthenticated ? "切换" : "配对", style: .default) { _ in
+            ? String(localized: "现在的连接会断开，之后的消息都发到这台 Mac。\n\(address)")
+            : String(localized: "只连接你自己的 Mac。\n\(address)")
+        let alert = UIAlertController(title: String(localized: "和「\(name)」配对？"), message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel))
+        alert.addAction(UIAlertAction(title: store.isAuthenticated ? String(localized: "切换") : String(localized: "配对"), style: .default) { _ in
             Task {
                 do {
                     try await MacLink.shared.pair(invite, store: store)
                     Haptics.success()
                 } catch is CancellationError {
-                } catch { show("没有配对成功", error.localizedDescription) }
+                } catch { show(String(localized: "没有配对成功"), error.localizedDescription) }
             }
         })
         present(alert)
@@ -336,7 +336,7 @@ enum PairLinkPrompt {
 
     private static func show(_ title: String, _ message: String) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default))
+        alert.addAction(UIAlertAction(title: String(localized: "好"), style: .default))
         present(alert)
     }
 

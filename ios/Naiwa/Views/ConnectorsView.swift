@@ -84,9 +84,9 @@ struct ConnectorsTab<Header: View>: View {
             }
 
             Section {
-                accountRow(kind: "google_calendar", title: "Google 日历", icon: "calendar", available: store.connectorAvailability.googleCalendar)
+                accountRow(kind: "google_calendar", title: String(localized: "Google 日历"), icon: "calendar", available: store.connectorAvailability.googleCalendar)
                 accountRow(kind: "gmail", title: "Gmail", icon: "envelope", available: store.connectorAvailability.gmail)
-                accountRow(kind: "outlook", title: "Outlook 邮件与日历", icon: "tray.full", available: store.connectorAvailability.outlook)
+                accountRow(kind: "outlook", title: String(localized: "Outlook 邮件与日历"), icon: "tray.full", available: store.connectorAvailability.outlook)
                 accountRow(kind: "notion", title: "Notion", icon: "doc.text", available: store.connectorAvailability.notion)
             } header: {
                 Text("账号")
@@ -108,9 +108,9 @@ struct ConnectorsTab<Header: View>: View {
             }
 
             Section {
-                deviceToggle(.calendar, title: "日历", icon: "calendar.badge.clock", hint: "包括同步到 iPhone 的所有账号")
-                deviceToggle(.reminders, title: "提醒事项", icon: "checklist", hint: "只读未完成的提醒")
-                deviceToggle(.health, title: "健康", icon: "heart", hint: "步数、活动、睡眠、静息心率（每日汇总）")
+                deviceToggle(.calendar, title: String(localized: "日历"), icon: "calendar.badge.clock", hint: String(localized: "包括同步到 iPhone 的所有账号"))
+                deviceToggle(.reminders, title: String(localized: "提醒事项"), icon: "checklist", hint: String(localized: "只读未完成的提醒"))
+                deviceToggle(.health, title: String(localized: "健康"), icon: "heart", hint: String(localized: "步数、活动、睡眠、静息心率（每日汇总）"))
             } header: {
                 Text("iPhone")
             } footer: {
@@ -171,7 +171,7 @@ struct ConnectorsTab<Header: View>: View {
     private func disconnectTitle(_ c: ConnectorInfo) -> String {
         if c.kind == "mcp" { return c.label }
         let name = store.connectorName(c.kind)
-        return c.label == name || c.label.isEmpty ? name : "\(name)（\(c.label)）"
+        return c.label == name || c.label.isEmpty ? name : String(localized: "\(name)（\(c.label)）")
     }
 
     // MARK: Rows
@@ -179,7 +179,7 @@ struct ConnectorsTab<Header: View>: View {
     /// An app and its accounts: one row while it has at most one account, then a row per account
     /// (work and personal Gmail, two Notion workspaces …) under the app's row.
     @ViewBuilder
-    private func accountRow(kind: String, title: String, icon: String, available: Bool, idleText: String = "未连接") -> some View {
+    private func accountRow(kind: String, title: String, icon: String, available: Bool, idleText: String = String(localized: "未连接")) -> some View {
         let accounts = store.connectors(kind: kind)
         let single = accounts.count == 1 ? accounts.first : nil
         // Nothing known yet: don't claim 未连接 before the first answer.
@@ -188,7 +188,7 @@ struct ConnectorsTab<Header: View>: View {
             ConnectorIcon(kind: kind, fallback: icon, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 15, weight: .semibold))
-                Text(loading ? "正在读取…" : subtitle(accounts, available: available, idleText: idleText))
+                Text(loading ? String(localized: "正在读取…") : subtitle(accounts, available: available, idleText: idleText))
                     .font(.system(size: 12.5))
                     .foregroundStyle(single?.status == "error" ? .orange : palette.softInk)
                     .lineLimit(1)
@@ -197,9 +197,9 @@ struct ConnectorsTab<Header: View>: View {
             if store.connectingKind == kind || loading {
                 ProgressView()
             } else if accounts.isEmpty {
-                connectButton("连接", kind: kind, available: available)
+                connectButton(String(localized: "连接"), kind: kind, available: available)
             } else if let single, !single.isActive {
-                connectButton("重新连接", kind: kind, available: available, replacing: single)
+                connectButton(String(localized: "重新连接"), kind: kind, available: available, replacing: single)
             } else if let single {
                 connectedBadge
                 moreMenu {
@@ -208,7 +208,7 @@ struct ConnectorsTab<Header: View>: View {
                     disconnectButton(single)
                 }
             } else {
-                connectButton("添加账号", kind: kind, available: available)
+                connectButton(String(localized: "添加账号"), kind: kind, available: available)
             }
         }
         .buttonStyle(.borderless)
@@ -232,15 +232,15 @@ struct ConnectorsTab<Header: View>: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if !c.isActive {
-                    Text(c.error ?? "需要重新连接")
+                    Text(c.error ?? String(localized: "需要重新连接"))
                         .font(.system(size: 12))
                         .foregroundStyle(.orange)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
             }
             Spacer()
             if !c.isActive, store.connectingKind != kind {
-                connectButton("重新连接", kind: kind, available: available, replacing: c)
+                connectButton(String(localized: "重新连接"), kind: kind, available: available, replacing: c)
             }
             moreMenu {
                 if !c.isActive {
@@ -268,10 +268,10 @@ struct ConnectorsTab<Header: View>: View {
     }
 
     private func subtitle(_ accounts: [ConnectorInfo], available: Bool, idleText: String) -> String {
-        guard available else { return "Mac 上未配置" }
+        guard available else { return String(localized: "Mac 上未配置") }
         guard let first = accounts.first else { return idleText }
-        guard accounts.count == 1 else { return "\(accounts.count) 个账号" }
-        if first.status == "error" { return first.error ?? "需要重新连接" }
+        guard accounts.count == 1 else { return String(localized: "\(accounts.count) 个账号") }
+        if first.status == "error" { return first.error ?? String(localized: "需要重新连接") }
         return first.label
     }
 
@@ -296,7 +296,7 @@ struct ConnectorsTab<Header: View>: View {
                     .background(Circle().fill(palette.subtleFill))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 15, weight: .semibold))
-                    Text(hint).font(.system(size: 12.5)).foregroundStyle(palette.softInk).lineLimit(1)
+                    Text(hint).font(.system(size: 12.5)).foregroundStyle(palette.softInk).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
         }
@@ -311,7 +311,7 @@ struct ConnectorsTab<Header: View>: View {
                 .background(Circle().fill(palette.subtleFill))
             VStack(alignment: .leading, spacing: 2) {
                 Text(c.label).font(.system(size: 15, weight: .semibold))
-                Text(c.status == "error" ? (c.error ?? "需要重新连接") : "\(c.tools.count) 个工具 · \(c.url.flatMap { URL(string: $0)?.host } ?? "")")
+                Text(c.status == "error" ? (c.error ?? String(localized: "需要重新连接")) : String(localized: "\(c.tools.count) 个工具 · \(c.url.flatMap { URL(string: $0)?.host } ?? "")"))
                     .font(.system(size: 12.5))
                     .foregroundStyle(c.status == "error" ? .orange : palette.softInk)
                     .lineLimit(1)
@@ -499,7 +499,7 @@ struct ConnectorSuggestionCard: View {
                 Text("连接 \(store.connectorName(kind))")
                     .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(palette.ink)
-                Text(isConnected ? "已连接，可以用了" : answer == .dismissed ? "先不连，需要时在设置 → 连接器里连" : reason)
+                Text(isConnected ? String(localized: "已连接，可以用了") : answer == .dismissed ? String(localized: "先不连，需要时在设置 → 连接器里连") : reason)
                     .font(.system(size: 12.5))
                     .foregroundStyle(palette.softInk)
                     .lineLimit(2)
@@ -635,9 +635,11 @@ struct ApprovalCard: View {
                     .background(palette.card, in: .rect(cornerRadius: 10))
                 if !command.reason.isEmpty {
                     Text(command.reason).font(.system(size: 13.5)).foregroundStyle(palette.softInk)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("批准后会以你的账号权限执行。看不懂就拒绝。")
                     .font(.system(size: 12.5)).foregroundStyle(palette.softInk)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(action?.summary ?? fallbackDetail)
                     .font(.system(size: 13.5))
@@ -651,11 +653,11 @@ struct ApprovalCard: View {
 
             if status == "pending" {
                 HStack(spacing: 8) {
-                    button("批准", filled: true) { await decide(.approve) }
+                    button(String(localized: "批准"), filled: true) { await decide(.approve) }
                     if action?.allowAlways ?? false {
-                        button("总是允许", filled: false) { await decide(.always) }
+                        button(String(localized: "总是允许"), filled: false) { await decide(.always) }
                     }
-                    button("拒绝", filled: false) { await decide(.deny) }
+                    button(String(localized: "拒绝"), filled: false) { await decide(.deny) }
                 }
                 .transition(.opacity)
             }
@@ -678,9 +680,9 @@ struct ApprovalCard: View {
     @ViewBuilder
     private func sourceLine(_ action: PendingAction) -> some View {
         let text: String = {
-            guard action.taskId != nil else { return "聊天里" }
-            if action.isFromSubtask { return "子任务「\(action.taskTitle ?? "")」· 属于「\(action.rootTaskTitle ?? "")」" }
-            return "任务「\(action.taskTitle ?? "")」"
+            guard action.taskId != nil else { return String(localized: "聊天里") }
+            if action.isFromSubtask { return String(localized: "子任务「\(action.taskTitle ?? "")」· 属于「\(action.rootTaskTitle ?? "")」") }
+            return String(localized: "任务「\(action.taskTitle ?? "")」")
         }()
         let label = HStack(spacing: 4) {
             Image(systemName: action.taskId == nil ? "bubble.left" : "list.bullet.clipboard")
@@ -711,10 +713,10 @@ struct ApprovalCard: View {
 
     private var statusText: String {
         switch status {
-        case "approved": return "已完成"
-        case "running": return "已批准，执行中…"
-        case "denied": return "已拒绝"
-        case "failed": return "没成功"
+        case "approved": return String(localized: "已完成")
+        case "running": return String(localized: "已批准，执行中…")
+        case "denied": return String(localized: "已拒绝")
+        case "failed": return String(localized: "没成功")
         default: return ""
         }
     }
@@ -733,6 +735,8 @@ struct ApprovalCard: View {
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(filled ? palette.onInk : palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .padding(.horizontal, 14)
                 .frame(height: 34)
                 .background(Capsule().fill(filled ? palette.ink : palette.card))

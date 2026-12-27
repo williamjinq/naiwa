@@ -85,8 +85,8 @@ enum MacAddress {
         let shown = host + (url?.port.map { ":\($0)" } ?? "")
         let first = host.split(separator: ".").first.flatMap { Int($0) }
         if host.hasSuffix(".ts.net") || (first == 100 && isPrivate(host)) { return (shown, "Tailscale") }
-        if isPrivate(host) { return (shown, "同一网络") }
-        return (shown, "公网地址")
+        if isPrivate(host) { return (shown, String(localized: "同一网络")) }
+        return (shown, String(localized: "公网地址"))
     }
 }
 
@@ -157,7 +157,7 @@ final class MacLink {
     }()
 
     var isPaired: Bool { pairing != nil }
-    var name: String { info?.host.name ?? pairing?.name ?? "我的 Mac" }
+    var name: String { info?.host.name ?? pairing?.name ?? String(localized: "我的 Mac") }
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.key) {
@@ -180,7 +180,7 @@ final class MacLink {
             working = await firstAnswering(invite.urls, timeout: 4)
         }
         guard let base = working else {
-            throw PairError(message: "没找到这台 Mac。确认它没有睡眠、奶蛙正在运行，并且手机和它在同一 Wi-Fi，或者都开着 Tailscale。第一次连接时要允许奶蛙访问本地网络。")
+            throw PairError(message: String(localized: "没找到这台 Mac。确认它没有睡眠、奶蛙正在运行，并且手机和它在同一 Wi-Fi，或者都开着 Tailscale。第一次连接时要允许奶蛙访问本地网络。"))
         }
 
         struct Reply: Decodable {
@@ -197,19 +197,22 @@ final class MacLink {
         request.httpBody = try JSONEncoder().encode(["code": invite.code, "device": UIDevice.current.name])
         let data: Data, response: URLResponse
         do { (data, response) = try await session.data(for: request) } catch {
-            throw PairError(message: "连接中断了，再试一次。如果提示配对码失效，在 Mac 上重新生成一个。")
+            throw PairError(message: String(localized: "连接中断了，再试一次。如果提示配对码失效，在 Mac 上重新生成一个。"))
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(status) else {
-            if status == 404 { throw PairError(message: "这个地址上的奶蛙不支持扫码配对，先在 Mac 上更新它。") }
+            if status == 404 { throw PairError(message: String(localized: "这个地址上的奶蛙不支持扫码配对，先在 Mac 上更新它。")) }
             let reason = (try? JSONDecoder().decode(Failure.self, from: data))?.error
-            throw PairError(message: reason ?? "配对没有成功（\(status)），在 Mac 上重新生成一个配对码再试。")
+            throw PairError(message: reason ?? String(localized: "配对没有成功（\(status)），在 Mac 上重新生成一个配对码再试。"))
         }
         guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else {
-            throw PairError(message: "Mac 的回复读不懂，两边的奶蛙版本可能不一致。")
+            throw PairError(message: String(localized: "Mac 的回复读不懂，两边的奶蛙版本可能不一致。"))
         }
 
-        if let previous = store.currentUser?.id {
+        if store.isDemo {
+            isSwitching = true
+            await leaveDemo(store)
+        } else if let previous = store.currentUser?.id {
             isSwitching = true
             // Favorites and spaces live on the phone per account: bring them along.
             LifeStore.carryOver(from: previous, to: reply.user.id)
@@ -217,7 +220,7 @@ final class MacLink {
         }
         info = nil
         isLegacyCloud = false
-        pairing = Pairing(name: reply.host?.name ?? invite.name ?? "我的 Mac", addresses: invite.urls, current: base)
+        pairing = Pairing(name: reply.host?.name ?? invite.name ?? String(localized: "我的 Mac"), addresses: invite.urls, current: base)
         reach = .online
         await store.adoptPairedSession(serverURL: base, token: reply.token, user: reply.user)
         Task { await refreshInfo(store) }
@@ -225,6 +228,7 @@ final class MacLink {
 
     /// Signs this phone out of the Mac and forgets it.
     func disconnect(_ store: AgentStore) async {
+        if store.isDemo { return await leaveDemo(store) }
         await signOut(store)
         forget()
     }
@@ -343,19 +347,30 @@ final class MacLink {
         return health.ok && (health.service ?? "").hasPrefix("naiwa")
     }
 
-    #if DEBUG
-    /// `-naiwaOpenMac 1`: canned Mac for screenshots (`-naiwaMacOffline 1` for the offline state).
+    /// The demo from the welcome screen: a canned Mac and canned data, gone at the next launch.
+    func startDemo(_ store: AgentStore) {
+        loadDemo()
+        store.authError = nil
+        store.loadDemo("tour")
+    }
+
+    func leaveDemo(_ store: AgentStore) async {
+        await store.signOut()
+        isDemo = false
+        forget()
+    }
+
+    /// Canned Mac, for the demo and for screenshots (`-naiwaMacOffline 1` for the offline state).
     func loadDemo() {
         isDemo = true
         pairing = Pairing(name: "Mac mini", addresses: ["http://mac-mini.local:8787", "http://100.101.102.103:8787"], current: "http://mac-mini.local:8787")
         reach = UserDefaults.standard.bool(forKey: "naiwaMacOffline") ? .offline : .online
         info = MacHostInfo(
-            host: .init(kind: "mac", name: "Mac mini", model: "Mac mini (M1, 2020)", os: "macOS 27.2", version: "0.3.0",
+            host: .init(kind: "mac", name: "Mac mini", model: "Mac mini (M1, 2020)", os: "macOS 27.2", version: "0.5.0",
                         uptimeSeconds: 6 * 86400 + 5 * 3600, freeDiskGB: 182, workspace: "~/Naiwa"),
             browser: .init(installed: true, ready: true),
             addresses: nil,
             llm: .init(ready: true, provider: "anthropic", model: "claude-opus-5-6")
         )
     }
-    #endif
 }

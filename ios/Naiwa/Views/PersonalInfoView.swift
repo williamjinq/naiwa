@@ -17,13 +17,13 @@ enum PersonalInfoType: String, Codable, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .passport: return "护照"
-        case .idCard: return "身份证"
-        case .driversLicense: return "驾照"
-        case .frequentFlyer: return "常旅客"
-        case .address: return "地址"
-        case .contact: return "联系方式"
-        case .other: return "其他"
+        case .passport: return String(localized: "护照")
+        case .idCard: return String(localized: "身份证")
+        case .driversLicense: return String(localized: "驾照")
+        case .frequentFlyer: return String(localized: "常旅客")
+        case .address: return String(localized: "地址")
+        case .contact: return String(localized: "联系方式")
+        case .other: return String(localized: "其他")
         }
     }
 
@@ -77,9 +77,9 @@ struct PersonalInfoField: Identifiable {
     let kind: Kind
     var id: String { key }
 
-    init(_ key: String, _ label: String, _ kind: Kind = .text) {
+    init(_ key: String, _ label: LocalizedStringResource, _ kind: Kind = .text) {
         self.key = key
-        self.label = label
+        self.label = String(localized: label)
         self.kind = kind
     }
 
@@ -87,7 +87,7 @@ struct PersonalInfoField: Identifiable {
     func display(_ raw: String) -> String {
         switch kind {
         case .country: return Country.display(raw) ?? raw
-        case .sex: return ["M": "男 M", "F": "女 F", "X": "X"][raw.uppercased()] ?? raw
+        case .sex: return ["M": String(localized: "男 M"), "F": String(localized: "女 F"), "X": "X"][raw.uppercased()] ?? raw
         default: return raw
         }
     }
@@ -155,7 +155,7 @@ extension CloudAgentClient {
         let req = try makeRequest(path: "/api/personal-info/\(id)", method: "DELETE")
         let (_, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw CloudClientError.httpError(500, "删除失败")
+            throw CloudClientError.httpError(500, String(localized: "删除失败"))
         }
     }
 }
@@ -373,6 +373,8 @@ private struct PersonalInfoDetailSheet: View {
                                             Text(readTime(read.createdAt))
                                                 .font(.system(size: 12, weight: .medium).monospacedDigit())
                                                 .foregroundStyle(palette.softInk)
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.7)
                                                 .frame(width: 84, alignment: .leading)
                                             Text(read.purpose)
                                                 .font(.system(size: 13.5))
@@ -425,7 +427,7 @@ private struct PersonalInfoDetailSheet: View {
                 fieldRow(field.label, field.display(item.fields[field.key] ?? ""), raw: item.fields[field.key] ?? "", secret: field.key == "number")
             }
             ForEach(extra, id: \.self) { key in
-                fieldRow(key == "notes" ? "备注" : key, item.fields[key] ?? "", raw: item.fields[key] ?? "", secret: false)
+                fieldRow(key == "notes" ? String(localized: "备注") : key, item.fields[key] ?? "", raw: item.fields[key] ?? "", secret: false)
             }
         }
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.card))
@@ -459,8 +461,11 @@ private struct PersonalInfoDetailSheet: View {
 
     private func readTime(_ iso: String) -> String {
         guard let date = ISO8601Parser.parse(iso) else { return "" }
+        if Calendar.current.isDateInToday(date) {
+            return String(localized: "今天 \(date.formatted(date: .omitted, time: .shortened))")
+        }
         let f = DateFormatter()
-        f.dateFormat = Calendar.current.isDateInToday(date) ? "今天 HH:mm" : "M月d日 HH:mm"
+        f.setLocalizedDateFormatFromTemplate("MMMdjmm")
         return f.string(from: date)
     }
 }
@@ -585,7 +590,7 @@ private struct PersonalInfoEditorSheet: View {
                 CountryPicker(title: field.label, selection: text)
             } label: {
                 LabeledContent(field.label) {
-                    Text(Country.display(text.wrappedValue) ?? "选择")
+                    Text(Country.display(text.wrappedValue) ?? String(localized: "选择"))
                         .foregroundStyle(text.wrappedValue.isEmpty ? .tertiary : .secondary)
                 }
             }
@@ -612,9 +617,9 @@ private struct PersonalInfoEditorSheet: View {
 
     private var placeholderLabel: String {
         switch type {
-        case .passport: return "我的护照"
+        case .passport: return String(localized: "我的护照")
         case .frequentFlyer: return "Miles & More"
-        case .address: return "家里地址"
+        case .address: return String(localized: "家里地址")
         default: return type.label
         }
     }
@@ -643,7 +648,7 @@ private struct PersonalInfoEditorSheet: View {
     private var autoLabel: String {
         let country = values["issuingCountry"] ?? values["nationality"] ?? ""
         if [.passport, .idCard, .driversLicense].contains(type), Country.isCode(country) {
-            return "\(Country.name(country))\(type.label)"
+            return String(localized: "\(Country.name(country))\(type.label)")
         }
         return ""
     }

@@ -11,12 +11,12 @@ enum MemoryKind: String, Codable, CaseIterable, Identifiable {
 
     var badgeLabel: String {
         switch self {
-        case .preference: return "偏好"
-        case .fact: return "事实"
-        case .person: return "人物"
-        case .place: return "地点"
-        case .habit: return "习惯"
-        case .note: return "笔记"
+        case .preference: return String(localized: "偏好")
+        case .fact: return String(localized: "事实")
+        case .person: return String(localized: "人物")
+        case .place: return String(localized: "地点")
+        case .habit: return String(localized: "习惯")
+        case .note: return String(localized: "笔记")
         }
     }
 }
@@ -155,7 +155,7 @@ struct ChatFileMeta: Codable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        name = (try? c.decode(String.self, forKey: .name)) ?? "文件"
+        name = (try? c.decode(String.self, forKey: .name)) ?? (AppLanguage.isChinese ? "文件" : "File")
         mime = (try? c.decode(String.self, forKey: .mime)) ?? "text/plain"
         chars = (try? c.decode(Int.self, forKey: .chars)) ?? 0
     }
@@ -188,7 +188,7 @@ enum LLMProvider: String, Codable, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .cloud: return "Mac 上的默认模型"
+        case .cloud: return String(localized: "Mac 上的默认模型")
         case .gemini: return "Personal Google / Vertex Gemini"
         case .openai: return "Personal OpenAI / Compatible"
         case .anthropic: return "Personal Anthropic Claude"
@@ -260,13 +260,13 @@ struct AgentTask: Identifiable, Codable, Hashable {
 
     var statusText: String {
         switch status {
-        case "queued": return "排队中"
-        case "running": return "在做"
-        case "waiting_approval": return "等你确认"
-        case "waiting_input": return computer?.needsYou == true ? "等你接手" : "等你回复"
-        case "done": return "已完成"
-        case "failed": return "没做成"
-        case "cancelled": return "已取消"
+        case "queued": return String(localized: "排队中")
+        case "running": return String(localized: "在做")
+        case "waiting_approval": return String(localized: "等你确认")
+        case "waiting_input": return computer?.needsYou == true ? String(localized: "等你接手") : String(localized: "等你回复")
+        case "done": return String(localized: "已完成")
+        case "failed": return String(localized: "没做成")
+        case "cancelled": return String(localized: "已取消")
         default: return status
         }
     }
@@ -275,23 +275,23 @@ struct AgentTask: Identifiable, Codable, Hashable {
     var oneLiner: String {
         switch status {
         case "waiting_input":
-            if computer?.needsYou == true, let reason = computer?.takeoverReason { return "需要你接手电脑：\(reason)" }
-            return question ?? "等你回复"
-        case "waiting_approval": return progressNote ?? "有一步等你确认"
-        case "done": return resultSummary ?? "做完了"
-        case "failed": return shownError ?? "这次没做成"
-        case "cancelled": return "已经停下了"
-        default: return progressNote ?? "准备开始"
+            if computer?.needsYou == true, let reason = computer?.takeoverReason { return String(localized: "需要你接手电脑：\(reason)") }
+            return question ?? String(localized: "等你回复")
+        case "waiting_approval": return progressNote ?? String(localized: "有一步等你确认")
+        case "done": return resultSummary ?? String(localized: "做完了")
+        case "failed": return shownError ?? String(localized: "这次没做成")
+        case "cancelled": return String(localized: "已经停下了")
+        default: return progressNote ?? String(localized: "准备开始")
         }
     }
 
-    /// The failure as the user should read it: the agent's own Chinese sentence, never a raw
+    /// The failure as the user should read it: the agent's own sentence, never a raw
     /// server/database error (e.g. "D1_ERROR: Your account has exceeded…").
     var shownError: String? {
         guard let error, !error.isEmpty else { return nil }
-        let cjk = error.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        let written = AppLanguage.hasChinese(error) || (!AppLanguage.isChinese && AppLanguage.isEnglishSentence(error))
         let technical = ["Error", "ERROR", "error:", "exceeded", "{", "http", "Exception", "timeout", "SQL"].contains { error.contains($0) }
-        return cjk && !technical ? error : "这次没做成，稍后再试一次"
+        return written && !technical ? error : String(localized: "这次没做成，稍后再试一次")
     }
 }
 
@@ -350,24 +350,43 @@ enum ISO8601Parser {
     /// "14:20" today, "昨天 14:20", else "12月15日 14:20": a bare time on an old row reads as today.
     static func dayTime(_ raw: String) -> String {
         guard let date = parse(raw) else { return "" }
-        let time = hourMinute.string(from: date)
-        if Calendar.current.isDateInToday(date) { return time }
-        if Calendar.current.isDateInYesterday(date) { return "昨天 " + time }
-        return monthDay.string(from: date) + " " + time
+        return Calendar.current.isDateInToday(date) ? hourMinute.string(from: date) : dayAndTime(date)
     }
 
-    private static let hourMinute: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        return formatter
-    }()
+    /// "今天 14:20", "昨天 14:20", else "12月15日 14:20".
+    static func dayAndTime(_ date: Date) -> String {
+        let time = hourMinute.string(from: date)
+        if Calendar.current.isDateInToday(date) { return String(localized: "今天 \(time)") }
+        if Calendar.current.isDateInYesterday(date) { return String(localized: "昨天 \(time)") }
+        return monthDayTime.string(from: date)
+    }
 
-    private static let monthDay: DateFormatter = {
+    // Built once: every task, routine and approval row formats a date on each body pass.
+    private static let hourMinute = AppLanguage.dateFormatter("jmm")
+    private static let monthDayTime = AppLanguage.dateFormatter("MMMdjmm")
+    static let monthDay = AppLanguage.dateFormatter("MMMd")
+}
+
+/// The language the app is running in: Chinese, or English for every other phone.
+enum AppLanguage {
+    static let isChinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? false
+
+    static func hasChinese(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+    }
+
+    /// Starts like a sentence and has more than one word, unlike "not_found" or "path is required".
+    static func isEnglishSentence(_ text: String) -> Bool {
+        text.first?.isUppercase == true && text.contains(" ")
+    }
+
+    /// Chinese keeps its 24-hour "12月15日 14:20"; elsewhere the phone's own style ("Dec 15 at 2:20 PM").
+    static func dateFormatter(_ template: String) -> DateFormatter {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M月d日"
+        formatter.locale = isChinese ? Locale(identifier: "zh_CN") : .current
+        formatter.setLocalizedDateFormatFromTemplate(template)
         return formatter
-    }()
+    }
 }
 
 struct DreamResult: Decodable {

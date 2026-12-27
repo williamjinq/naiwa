@@ -36,13 +36,13 @@ struct CaptureView: View {
         }.onAppear { if let data = SharedQueue.image(pick.id) { image = UIImage(data: data) }}
             .task(id: item) { guard let item else { return }; loading = true; defer { loading = false }
                 if let d = try? await item.loadTransferable(type: Data.self),
-                   let photo = UIImage(data: d) { image = photo } else { error = "没有读到图片，请重新选择。" }
+                   let photo = UIImage(data: d) { image = photo } else { error = String(localized: "没有读到图片，请重新选择。") }
             }
     }
 
     func save() {
         if let address = pick.source, !address.isEmpty, pick.link == nil {
-            error = "原始链接需要以 https:// 或 http:// 开头。"
+            error = String(localized: "原始链接需要以 https:// 或 http:// 开头。")
             return
         }
         if let image {
@@ -52,7 +52,7 @@ struct CaptureView: View {
         if pick.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { pick.title = [
             String(pick.note.prefix(40)),
             pick.link?.host,
-        ].compactMap { $0 }.first { !$0.isEmpty } ?? "照片灵感" }
+        ].compactMap { $0 }.first { !$0.isEmpty } ?? String(localized: "照片灵感") }
         life.save(pick)
         SharedQueue.remove(pick.id); dismiss()
     }
@@ -148,7 +148,7 @@ final class FeedParser: NSObject, XMLParserDelegate {
                 results.append(Pick(
                     id: "feed:" + link,
                     title: title,
-                    note: note.isEmpty ? "阅读原文，看看作者怎么说。" : note,
+                    note: note.isEmpty ? String(localized: "阅读原文，看看作者怎么说。") : note,
                     topic: "订阅",
                     minutes: 5,
                     date: published ?? Date(),
@@ -199,10 +199,10 @@ struct FeedsView: View {
     @Environment(LifeStore.self) var life
     private let sources = [
         ("AI · Hugging Face", "https://huggingface.co/blog/feed.xml"),
-        ("数字生活 · 少数派", "https://sspai.com/feed"),
-        ("艺术 · Colossal", "https://www.thisiscolossal.com/feed/"),
-        ("建筑 · designboom", "https://www.designboom.com/feed/"),
-        ("自然与人文 · Smithsonian", "https://www.smithsonianmag.com/rss/latest_articles/")
+        (String(localized: "数字生活 · 少数派"), "https://sspai.com/feed"),
+        (String(localized: "艺术 · Colossal"), "https://www.thisiscolossal.com/feed/"),
+        (String(localized: "建筑 · designboom"), "https://www.designboom.com/feed/"),
+        (String(localized: "自然与人文 · Smithsonian"), "https://www.smithsonianmag.com/rss/latest_articles/")
     ]
     @State private var address = ""
     @State private var loading = false
@@ -244,7 +244,7 @@ struct FeedsView: View {
 
     func subscribe(_ value: String) {
         let url = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !life.data.feeds.contains(url) else { failure = "已经关注过了"; return }
+        guard !life.data.feeds.contains(url) else { failure = String(localized: "已经关注过了"); return }
         loading = true; failure = ""
         Task {
             defer { loading = false }
@@ -258,7 +258,7 @@ struct FeedsView: View {
                 life.data.articles.insert(contentsOf: items.filter { !ids.contains($0.id) }, at: 0)
                 address = ""
                 life.data.lastRead = Date()
-            } catch { failure = "没读到订阅，请检查 HTTPS 地址和网络。" }
+            } catch { failure = String(localized: "没读到订阅，请检查 HTTPS 地址和网络。") }
         }
     }
 }

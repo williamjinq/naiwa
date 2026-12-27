@@ -98,7 +98,7 @@ struct PendingPhotoTray: View {
                         }
                         .clipShape(.rect(cornerRadius: 14, style: .continuous))
                         .overlay(alignment: .topTrailing) {
-                            removeButton("移除照片") { photos.removeAll { $0.id == photo.id } }
+                            removeButton(String(localized: "移除照片")) { photos.removeAll { $0.id == photo.id } }
                                 .padding(4)
                         }
                         .transition(.scale.combined(with: .opacity))
@@ -119,9 +119,10 @@ struct PendingPhotoTray: View {
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(style.softInk)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                         .frame(maxWidth: 132, alignment: .leading)
-                        removeButton("移除文件") { files.removeAll { $0.id == file.id } }
+                        removeButton(String(localized: "移除文件")) { files.removeAll { $0.id == file.id } }
                     }
                     .padding(.leading, 10)
                     .padding(.trailing, 8)
@@ -173,17 +174,17 @@ struct ChatAttachPanel: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
-                Button(action: openCamera) { tile("相机", symbol: "camera") }
+                Button(action: openCamera) { tile(String(localized: "相机"), symbol: "camera") }
                     .buttonStyle(.plain)
                     .disabled(room <= 0 || !ChatPhotoKit.hasCamera)
                     .opacity(room <= 0 || !ChatPhotoKit.hasCamera ? 0.45 : 1)
                 PhotosPicker(selection: $picked, maxSelectionCount: max(room, 1), matching: .images) {
-                    tile("相册", symbol: "photo")
+                    tile(String(localized: "相册"), symbol: "photo")
                 }
                 .buttonStyle(.plain)
                 .disabled(room <= 0)
                 .opacity(room <= 0 ? 0.45 : 1)
-                Button(action: openFiles) { tile("文件", symbol: "paperclip") }
+                Button(action: openFiles) { tile(String(localized: "文件"), symbol: "paperclip") }
                     .buttonStyle(.plain)
                     .disabled(fileRoom <= 0 && room <= 0)
                     .opacity(fileRoom <= 0 && room <= 0 ? 0.45 : 1)
@@ -225,7 +226,7 @@ struct ChatAttachPanel: View {
         switch library.access {
         case .authorized, .limited:
             if library.count == 0 {
-                note("相册里还没有照片")
+                note(String(localized: "相册里还没有照片"))
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
@@ -252,7 +253,7 @@ struct ChatAttachPanel: View {
             }
         case .denied, .restricted:
             Button(action: openSettings) {
-                note("在设置里允许访问照片，这里会显示最近的照片")
+                note(String(localized: "在设置里允许访问照片，这里会显示最近的照片"))
             }
             .buttonStyle(.plain)
         default:
@@ -676,7 +677,7 @@ enum ChatFileKit {
     static func sendableName(_ raw: String) -> String {
         let flat = raw.components(separatedBy: .newlines).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
-        let name = flat.isEmpty ? "文件" : flat
+        let name = flat.isEmpty ? (AppLanguage.isChinese ? "文件" : "File") : flat
         guard name.count > maxNameLength else { return name }
         let ext = (name as NSString).pathExtension
         let suffix = ext.isEmpty || ext.count > 10 ? "" : "." + ext
@@ -717,13 +718,13 @@ enum ChatFileKit {
         case "text/markdown": kind = "Markdown"
         case "text/csv": kind = "CSV"
         case "application/json": kind = "JSON"
-        default: kind = "文本"
+        default: kind = String(localized: "文本")
         }
         let size: String
-        if chars >= 10_000 {
+        if chars >= 10_000, AppLanguage.isChinese {
             size = String(format: "%.1f 万字", Double(chars) / 10_000).replacingOccurrences(of: ".0 万", with: " 万")
         } else {
-            size = "\(chars) 字"
+            size = String(localized: "\(chars) 字")
         }
         return "\(kind) · \(size)"
     }

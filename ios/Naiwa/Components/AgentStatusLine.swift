@@ -7,16 +7,16 @@ import SwiftUI
 enum AgentActivity {
     /// Live status while something runs, nil when idle.
     static func live(_ store: AgentStore) -> String? {
-        if !store.decidingActions.isEmpty { return "在办…" }
+        if !store.decidingActions.isEmpty { return String(localized: "在办…") }
         if store.isStreaming {
             let turn = turnMessages(store.messages)
-            if let last = turn.last, !last.content.isEmpty { return "在回你…" }
+            if let last = turn.last, !last.content.isEmpty { return String(localized: "在回你…") }
             let events = turn.flatMap(\.toolEvents)
-            if events.contains(where: { $0.status == "awaiting" }) { return "等你点头…" }
+            if events.contains(where: { $0.status == "awaiting" }) { return String(localized: "等你点头…") }
             if let last = events.last, let verb = toolVerb(last.name) { return verb }
-            return "在想…"
+            return String(localized: "在想…")
         }
-        if store.activeTasks.contains(where: { $0.computer?.status == "active" }) { return "在用 Mac…" }
+        if store.activeTasks.contains(where: { $0.computer?.status == "active" }) { return String(localized: "在用 Mac…") }
         return nil
     }
 
@@ -28,15 +28,15 @@ enum AgentActivity {
 
     static func toolVerb(_ name: String) -> String? {
         switch name {
-        case "web_search": "在搜索…"
-        case "fetch_webpage": "在读网页…"
-        case "delegate_task", "message_task", "cancel_task": "在安排任务…"
-        case "list_tasks", "get_task", "task_result", "task_file": "在看任务…"
-        case "search_memory", "read_chat": "在翻记忆…"
-        case "save_memory", "update_memory": "在记下来…"
-        case "create_routine", "list_routines", "update_routine", "delete_routine": "在排定时…"
-        case "create_file": "在写文件…"
-        case let n where n.hasPrefix("computer_") || n.hasPrefix("browser_"): "在用 Mac…"
+        case "web_search": String(localized: "在搜索…")
+        case "fetch_webpage": String(localized: "在读网页…")
+        case "delegate_task", "message_task", "cancel_task": String(localized: "在安排任务…")
+        case "list_tasks", "get_task", "task_result", "task_file": String(localized: "在看任务…")
+        case "search_memory", "read_chat": String(localized: "在翻记忆…")
+        case "save_memory", "update_memory": String(localized: "在记下来…")
+        case "create_routine", "list_routines", "update_routine", "delete_routine": String(localized: "在排定时…")
+        case "create_file": String(localized: "在写文件…")
+        case let n where n.hasPrefix("computer_") || n.hasPrefix("browser_"): String(localized: "在用 Mac…")
         default: nil
         }
     }

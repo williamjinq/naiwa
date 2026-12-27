@@ -93,7 +93,7 @@ struct LifeHome: View {
     }
 
     /// Smaller-than-default glyph, outline unless selected. Rendered once each: tab bars redraw on every switch.
-    private func tabLabel(_ title: String, _ symbol: String, _ tag: Int) -> some View {
+    private func tabLabel(_ title: LocalizedStringKey, _ symbol: String, _ tag: Int) -> some View {
         let selected = life.tab == tag
         return Label {
             Text(title)

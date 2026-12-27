@@ -9,8 +9,8 @@ final class ShareController: SLComposeServiceViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "收进奶蛙"
-        placeholder = "想去、喜欢这个配色，还是下次再读？"
+        title = String(localized: "收进奶蛙")
+        placeholder = String(localized: "想去、喜欢这个配色，还是下次再读？")
         // Read providers while the host is active. Post only needs to commit a local file.
         Task { @MainActor in
             await prepareClip()
@@ -55,7 +55,7 @@ final class ShareController: SLComposeServiceViewController {
             clip.body = [text, clip.body].filter { !$0.isEmpty }.joined(separator: "\n")
         }
         if clip.title.isEmpty { clip.title = String(clip.body.prefix(48)) }
-        if clip.title.isEmpty { clip.title = clip.url ?? "照片灵感" }
+        if clip.title.isEmpty { clip.title = clip.url ?? String(localized: "照片灵感") }
         do {
             try clip.write(image: photo)
             extensionContext?.completeRequest(returningItems: [])

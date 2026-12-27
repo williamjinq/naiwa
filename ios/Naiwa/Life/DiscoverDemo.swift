@@ -16,11 +16,11 @@ enum DiscoverDemo {
     }
 
     static var items: [Item] {
-        func item(_ id: String, _ source: DiscoverSource, _ emoji: String, _ title: String, hoursAgo: Double,
-                  minutes: Int, reason: String, link: String? = nil, _ note: String) -> Item {
-            Item(pick: Pick(id: "demo:" + id, title: title, note: note, topic: source.title, minutes: minutes,
+        func item(_ id: String, _ source: DiscoverSource, _ emoji: String, _ title: LocalizedStringResource, hoursAgo: Double,
+                  minutes: Int, reason: LocalizedStringResource, link: String? = nil, _ note: LocalizedStringResource) -> Item {
+            Item(pick: Pick(id: "demo:" + id, title: String(localized: title), note: String(localized: note), topic: source.title, minutes: minutes,
                             date: Date().addingTimeInterval(-hoursAgo * 3600), source: link, photo: "cover-" + id, emoji: emoji),
-                 source: source, reason: reason, minutes: minutes)
+                 source: source, reason: String(localized: reason), minutes: minutes)
         }
         return [
             item("brief", .naiwa, "🗞", "AI 早报：今天值得看的三件事", hoursAgo: 1.5, minutes: 3,
@@ -148,14 +148,14 @@ enum DiscoverSource: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .naiwa: "奶蛙定时"
-        case .xiaohongshu: "小红书"
-        case .events: "同城活动"
-        case .podcast: "播客"
-        case .newsletter: "邮件简报"
+        case .naiwa: String(localized: "奶蛙定时")
+        case .xiaohongshu: String(localized: "小红书")
+        case .events: String(localized: "同城活动")
+        case .podcast: String(localized: "播客")
+        case .newsletter: String(localized: "邮件简报")
         case .youtube: "YouTube"
-        case .wechat: "公众号"
-        case .jike: "即刻"
+        case .wechat: String(localized: "公众号")
+        case .jike: String(localized: "即刻")
         case .rss: "RSS"
         }
     }
@@ -244,7 +244,7 @@ struct DiscoverDemoView: View {
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundStyle(selected ? palette.onInk : value.color)
                 }
-                Text(value?.title ?? "全部")
+                Text(value?.title ?? String(localized: "全部"))
             }
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(selected ? palette.onInk : palette.ink.opacity(0.8))
@@ -286,7 +286,7 @@ struct DiscoverDemoView: View {
 
     private var actionRow: some View {
         HStack(spacing: 16) {
-            DeckButton(symbol: "arrow.uturn.backward", size: 46, tint: Color(hex: 0xF5B700), label: "撤销") {
+            DeckButton(symbol: "arrow.uturn.backward", size: 46, tint: Color(hex: 0xF5B700), label: "撤回") {
                 withAnimation(.snappy) { _ = swiped.popLast() }
             }
             .disabled(swiped.isEmpty)
@@ -325,7 +325,7 @@ struct DiscoverDemoView: View {
         withAnimation(.snappy) { swiped.append(item.id) }
         switch direction {
         case .right: life.setLiked(item.pick, true)
-        case .up: life.discuss("想聊聊「\(item.pick.title)」：\n" + String(item.pick.shareText.prefix(3000)))
+        case .up: life.discuss(String(localized: "想聊聊「\(item.pick.title)」：") + "\n" + String(item.pick.shareText.prefix(3000)))
         case .left: break
         }
     }
@@ -344,10 +344,10 @@ struct DiscoverDemoView: View {
                                       systemImage: life.liked(item.pick) ? "heart.slash" : "heart")
                             }
                             Button { life.toggleSaved(item.pick) } label: {
-                                Label(life.saved(item.pick) ? "取消收藏" : "收藏",
+                                Label(life.saved(item.pick) ? "取消收藏" : "加入收藏",
                                       systemImage: life.saved(item.pick) ? "bookmark.slash" : "bookmark")
                             }
-                            Button { life.discuss("想聊聊「\(item.pick.title)」：\n" + String(item.pick.shareText.prefix(3000))) } label: {
+                            Button { life.discuss(String(localized: "想聊聊「\(item.pick.title)」：") + "\n" + String(item.pick.shareText.prefix(3000))) } label: {
                                 Label("和奶蛙聊聊", systemImage: "bubble.left")
                             }
                         }
@@ -392,7 +392,7 @@ struct DeckButton: View {
     let symbol: String
     let size: CGFloat
     let tint: Color
-    let label: String
+    let label: LocalizedStringKey
     var lit: Double = 0
     let action: () -> Void
 
@@ -544,7 +544,7 @@ struct SwipeCard: View {
                 .lineLimit(2)
             HStack(spacing: 7) {
                 Image("NaiwaLogo").resizable().frame(width: 18, height: 18).clipShape(.rect(cornerRadius: 5))
-                Text(item.reason).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(item.reason).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .padding(.leading, 5).padding(.trailing, 10).frame(height: 28)
             .background(Capsule().fill(.white.opacity(0.18)))
@@ -555,7 +555,7 @@ struct SwipeCard: View {
         .padding(.bottom, 104)
     }
 
-    private func stamp(_ text: String, _ color: Color, _ angle: Double) -> some View {
+    private func stamp(_ text: LocalizedStringKey, _ color: Color, _ angle: Double) -> some View {
         Text(text)
             .font(.system(size: 40, weight: .black))
             .tracking(4)

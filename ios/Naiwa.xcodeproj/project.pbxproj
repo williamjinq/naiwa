@@ -33,6 +33,7 @@
 		51867E9D5E90CCF5D7268AC2 /* AgentStore+Tasks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CE7DECB6B05B9543A9E2EE7 /* AgentStore+Tasks.swift */; };
 		51BB423AE0721482C1E3A3A0 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37C419A4202D4C9E2A59C548 /* ChatView.swift */; };
 		5557904081DE85423950DAA8 /* HoldToTalkOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39A5CBE7B7016A3476A4525A /* HoldToTalkOverlay.swift */; };
+		5720D1828EF3E970F6DF7F8C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6228C8CA732A4C1A96985B1C /* PrivacyInfo.xcprivacy */; };
 		635DFE7CBF1434EB30EF97C2 /* StickerComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09D2DC3DBF29CCC4502B1F10 /* StickerComponents.swift */; };
 		67B3345606D206D89F8C95B3 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55ECB8D474E9216CCA2A21B /* ContentView.swift */; };
 		683BEB6B152F1D6742DBDF10 /* naiwa_gaga.caf in Resources */ = {isa = PBXBuildFile; fileRef = FB79353C75CE81ADAC715A40 /* naiwa_gaga.caf */; };
@@ -41,6 +42,8 @@
 		72A73868AB87AC4999BF0972 /* MyMacView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34036544F31D9D576457BCC /* MyMacView.swift */; };
 		7BFF436FBCD391E1823D7BDE /* PairingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E6E785440ADFE47CBC9EB92 /* PairingViews.swift */; };
 		7C53148C2BCF152F16FFCCF5 /* SpaceComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B6BA5B730ADFABE6835A9A7 /* SpaceComposer.swift */; };
+		7FA38790590E62B31CFF68AF /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4183609084DD4C1F966FEDAF /* InfoPlist.xcstrings */; };
+		8509DC65F886124653E0CFE9 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 95851EA6265CBAA228205661 /* Localizable.xcstrings */; };
 		8BA11AD69C7A553E9E185539 /* ComputerScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8B76AC02107D141E5A9192E /* ComputerScreenView.swift */; };
 		8CCA7D4D9B526DC6D5A20E2C /* SharedQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16B12F7DB6FEEB8286B2520D /* SharedQueue.swift */; };
 		8D806127F514B32748938ABE /* AgentStore+Connectors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67449F31EC3BB3B013E0BCE8 /* AgentStore+Connectors.swift */; };
@@ -51,6 +54,7 @@
 		A62494160C7801E169FB941B /* ShareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C9B7F8EA9842BF8D190EEE6 /* ShareTests.swift */; };
 		A8CA141328D5582F6DA95303 /* NoticesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C25920FA82FF7074F7BF33EC /* NoticesView.swift */; };
 		ADBEB8E201A6D3AAA274C22A /* StickerTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F58572DDB844A33CDEBEA9 /* StickerTheme.swift */; };
+		B68531B082DE2EE067F3C394 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C333F02C74AC33EC97CD6BBB /* InfoPlist.xcstrings */; };
 		B8A92FD34823B274E925D58F /* OAuthCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8E9BEDB54540E5DE619E5D5 /* OAuthCoordinator.swift */; };
 		BFD84E882F2764DE9F86F01D /* SpacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FB9ACC5C00A0D5EF659E480 /* SpacesTests.swift */; };
 		C2DCF3BE95194A49CCA9C3F3 /* Discover.swift in Sources */ = {isa = PBXBuildFile; fileRef = D644E05C0BCD1E000EAE3E95 /* Discover.swift */; };
@@ -65,6 +69,7 @@
 		E88249221D891ACEF16DB4AD /* naiwa_sleeping.png in Resources */ = {isa = PBXBuildFile; fileRef = B53C9F563720332EC7B796B0 /* naiwa_sleeping.png */; };
 		EA7CB7B82314993AAE9577DE /* ShareController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8865ABBA1848DC44E1637863 /* ShareController.swift */; };
 		EC50CFF57708BC643ED1BFE4 /* AgentStatusLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28BC33040DA3384C38FA845E /* AgentStatusLine.swift */; };
+		ED5C159A5D86CEC6EAC59E3F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 200462633E4D3A4065BCFC18 /* Localizable.xcstrings */; };
 		EDD4493D4B85D660A9DD6926 /* DiscoverDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134D476B06350A73F811C308 /* DiscoverDemo.swift */; };
 		EE6398FF5CED0BEA9E9113FD /* MessageElevator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E88BB34DD1D8F02404598C /* MessageElevator.swift */; };
 		EF00698F9D0B5C30E95DEE39 /* SpaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 270FCA73D50B2D899B1F0CC1 /* SpaceView.swift */; };
@@ -116,6 +121,7 @@
 		16B12F7DB6FEEB8286B2520D /* SharedQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedQueue.swift; sourceTree = "<group>"; };
 		1B6BA5B730ADFABE6835A9A7 /* SpaceComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceComposer.swift; sourceTree = "<group>"; };
 		1F190E819A3A826494D9B1FE /* DeviceDataSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDataSync.swift; sourceTree = "<group>"; };
+		200462633E4D3A4065BCFC18 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		20189ECDF453BE326FBD6F03 /* ModelSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSettingsView.swift; sourceTree = "<group>"; };
 		237EA6C4B5FBAF5A67FD6448 /* WelcomeAuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeAuthView.swift; sourceTree = "<group>"; };
 		270FCA73D50B2D899B1F0CC1 /* SpaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceView.swift; sourceTree = "<group>"; };
@@ -124,10 +130,12 @@
 		2E6E785440ADFE47CBC9EB92 /* PairingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingViews.swift; sourceTree = "<group>"; };
 		37C419A4202D4C9E2A59C548 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		39A5CBE7B7016A3476A4525A /* HoldToTalkOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoldToTalkOverlay.swift; sourceTree = "<group>"; };
+		4183609084DD4C1F966FEDAF /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		50B150D0A3FA60964A6C965C /* SpaceWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceWebView.swift; sourceTree = "<group>"; };
 		5A669E365CD0E1F8D229B467 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		61DB757B715FB681642637AC /* SpaceDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceDemo.swift; sourceTree = "<group>"; };
 		62074828B840BA598ED68969 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		6228C8CA732A4C1A96985B1C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		64CFBC1476EF033877E0AAD6 /* CatchphraseVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatchphraseVoice.swift; sourceTree = "<group>"; };
 		67449F31EC3BB3B013E0BCE8 /* AgentStore+Connectors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentStore+Connectors.swift"; sourceTree = "<group>"; };
 		6A7B499D20E7BC090D762263 /* Naiwa.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Naiwa.entitlements; sourceTree = "<group>"; };
@@ -146,6 +154,7 @@
 		8FB9ACC5C00A0D5EF659E480 /* SpacesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpacesTests.swift; sourceTree = "<group>"; };
 		9053C5D9E2BA0D7D7CDCE5AB /* Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
 		912C9FC744F39ECA74F4ABB8 /* ConnectorClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectorClient.swift; sourceTree = "<group>"; };
+		95851EA6265CBAA228205661 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		98FA80DFA68899D7EAE0DF64 /* ConnectorModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectorModels.swift; sourceTree = "<group>"; };
 		991932D8C243C847FFE706B1 /* Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Appearance.swift; sourceTree = "<group>"; };
 		9C9B7F8EA9842BF8D190EEE6 /* ShareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareTests.swift; sourceTree = "<group>"; };
@@ -163,6 +172,7 @@
 		B67E1038B08A54C334E05119 /* naiwa_memory.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = naiwa_memory.png; sourceTree = "<group>"; };
 		C1F58572DDB844A33CDEBEA9 /* StickerTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerTheme.swift; sourceTree = "<group>"; };
 		C25920FA82FF7074F7BF33EC /* NoticesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoticesView.swift; sourceTree = "<group>"; };
+		C333F02C74AC33EC97CD6BBB /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		C34036544F31D9D576457BCC /* MyMacView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyMacView.swift; sourceTree = "<group>"; };
 		C42B255C4CFC142A4824D4CC /* SpaceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceModels.swift; sourceTree = "<group>"; };
 		C712D73C350E190AF368029A /* LifeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeStore.swift; sourceTree = "<group>"; };
@@ -313,7 +323,10 @@
 			children = (
 				7115A0D676DA9F413AEC3DBD /* Assets.xcassets */,
 				62074828B840BA598ED68969 /* Info.plist */,
+				4183609084DD4C1F966FEDAF /* InfoPlist.xcstrings */,
+				95851EA6265CBAA228205661 /* Localizable.xcstrings */,
 				6A7B499D20E7BC090D762263 /* Naiwa.entitlements */,
+				6228C8CA732A4C1A96985B1C /* PrivacyInfo.xcprivacy */,
 				0394E80BBA64A349A5606E45 /* Sounds */,
 			);
 			path = Resources;
@@ -370,6 +383,8 @@
 			isa = PBXGroup;
 			children = (
 				5A669E365CD0E1F8D229B467 /* Info.plist */,
+				C333F02C74AC33EC97CD6BBB /* InfoPlist.xcstrings */,
+				200462633E4D3A4065BCFC18 /* Localizable.xcstrings */,
 				893EFFEEB58B7799B55B9859 /* Share.entitlements */,
 				8865ABBA1848DC44E1637863 /* ShareController.swift */,
 			);
@@ -430,6 +445,7 @@
 			buildConfigurationList = 5A7940B9CD3F20F4B889F76B /* Build configuration list for PBXNativeTarget "NaiwaShare" */;
 			buildPhases = (
 				C4085E4E2683271BEA9DB3BC /* Sources */,
+				A2B16D660D3475EFA7DB0215 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -482,11 +498,12 @@
 				};
 			};
 			buildConfigurationList = D781CD2E344AF918FBF4AF98 /* Build configuration list for PBXProject "Naiwa" */;
-			developmentRegion = en;
+			developmentRegion = "zh-Hans";
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
 				en,
+				"zh-Hans",
 			);
 			mainGroup = E84731CB2DFD4B26448C68CB;
 			minimizedProjectReferenceProxies = 1;
@@ -508,11 +525,23 @@
 			buildActionMask = 2147483647;
 			files = (
 				9AF04DF9F7FEE88500AD1A3C /* Assets.xcassets in Resources */,
+				7FA38790590E62B31CFF68AF /* InfoPlist.xcstrings in Resources */,
+				8509DC65F886124653E0CFE9 /* Localizable.xcstrings in Resources */,
+				5720D1828EF3E970F6DF7F8C /* PrivacyInfo.xcprivacy in Resources */,
 				4D03EA1E610981EDA730013F /* naiwa_andy.caf in Resources */,
 				683BEB6B152F1D6742DBDF10 /* naiwa_gaga.caf in Resources */,
 				2DB48C90ED78D5943BFBAFD9 /* naiwa_mail.png in Resources */,
 				DB90A0563DB748F6F6CF117A /* naiwa_memory.png in Resources */,
 				E88249221D891ACEF16DB4AD /* naiwa_sleeping.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A2B16D660D3475EFA7DB0215 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B68531B082DE2EE067F3C394 /* InfoPlist.xcstrings in Resources */,
+				ED5C159A5D86CEC6EAC59E3F /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -676,7 +705,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = NaiwaShare/Share.entitlements;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = "$(NAIWA_TEAM_ID)";
 				INFOPLIST_FILE = NaiwaShare/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -684,7 +713,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.4.0;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(NAIWA_BUNDLE_ID).Share";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -698,7 +727,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = NaiwaShare/Share.entitlements;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = "$(NAIWA_TEAM_ID)";
 				INFOPLIST_FILE = NaiwaShare/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -706,7 +735,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.4.0;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(NAIWA_BUNDLE_ID).Share";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -804,7 +833,8 @@
 				CODE_SIGN_ENTITLEMENTS = Naiwa/Resources/Naiwa.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
+				DEVELOPMENT_LANGUAGE = en;
 				DEVELOPMENT_TEAM = "$(NAIWA_TEAM_ID)";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Naiwa/Resources/Info.plist;
@@ -818,10 +848,11 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.4.0;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(NAIWA_BUNDLE_ID)";
 				PRODUCT_NAME = Naiwa;
 				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.9;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -834,7 +865,8 @@
 				CODE_SIGN_ENTITLEMENTS = Naiwa/Resources/Naiwa.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
+				DEVELOPMENT_LANGUAGE = en;
 				DEVELOPMENT_TEAM = "$(NAIWA_TEAM_ID)";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Naiwa/Resources/Info.plist;
@@ -848,10 +880,11 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.4.0;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(NAIWA_BUNDLE_ID)";
 				PRODUCT_NAME = Naiwa;
 				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.9;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

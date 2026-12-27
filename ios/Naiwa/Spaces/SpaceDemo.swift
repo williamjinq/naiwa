@@ -1,15 +1,18 @@
-#if DEBUG
 import Foundation
 
 /// Sample spaces for `-naiwaDemo`: no Mac needed. The page around them is a copy of what worker/src/spaces/runtime.ts renders.
 enum SpaceDemo {
-    static var spaces: [Space] {
+    private static let chinese = SpaceExample.chinese
+
+    static var spaces: [Space] { chinese ? chineseSpaces : englishSpaces }
+
+    private static var chineseSpaces: [Space] {
         [
         make("demo_pack", "京都行李清单", "suitcase", .sky, "3/8 已完成", -600, data: #"""
 {"items":[{"id":"a","title":"护照","done":true,"note":"","place":""},{"id":"b","title":"日元现金","done":true,"note":"取 5 万，地铁和小店用","place":""},{"id":"c","title":"充电宝","done":true,"note":"","place":""},{"id":"d","title":"转换插头","done":false,"note":"","place":""},{"id":"e","title":"厚外套","done":false,"note":"早晚只有 2 度","place":""},{"id":"f","title":"雨伞","done":false,"note":"","place":""},{"id":"g","title":"常用药","done":false,"note":"","place":""},{"id":"h","title":"机票和酒店订单","done":false,"note":"","place":""}]}
 """#),
-        make("demo_money", "十二月记账", "yensign.circle", .butter, "本月已花 ¥2,846", -7200, data: #"""
-{"budget":5000,"items":[{"id":"1","amount":1280,"cat":"购物","note":"羽绒服","day":"12月18日"},{"id":"2","amount":326,"cat":"吃饭","note":"火锅","day":"12月21日"},{"id":"3","amount":1180,"cat":"娱乐","note":"演唱会门票","day":"12月22日"},{"id":"4","amount":60,"cat":"交通","note":"打车","day":"昨天"}]}
+        make("demo_money", "本月记账", "yensign.circle", .butter, "本月已花 ¥2,846", -7200, data: #"""
+{"budget":5000,"items":[{"id":"1","amount":1280,"cat":"购物","note":"羽绒服","day":"上周五"},{"id":"2","amount":326,"cat":"吃饭","note":"火锅","day":"周一"},{"id":"3","amount":1180,"cat":"娱乐","note":"演唱会门票","day":"周二"},{"id":"4","amount":60,"cat":"交通","note":"打车","day":"昨天"}]}
 """#),
         make("demo_gym", "健身打卡", "figure.run", .mint, "本周 2/3 次", -90000, data: #"""
 {"goal":3,"week":{"0":"跑步","2":"力量"}}
@@ -20,11 +23,56 @@ enum SpaceDemo {
         ]
     }
 
+    private static var englishSpaces: [Space] {
+        [
+        make("demo_pack", "Kyoto packing list", "suitcase", .sky, "3/8 done", -600, data: #"""
+{"items":[{"id":"a","title":"Passport","done":true,"note":"","place":""},{"id":"b","title":"Yen in cash","done":true,"note":"¥50,000 for the subway and small shops","place":""},{"id":"c","title":"Power bank","done":true,"note":"","place":""},{"id":"d","title":"Plug adapter","done":false,"note":"","place":""},{"id":"e","title":"Warm coat","done":false,"note":"Mornings and evenings are around 36°F","place":""},{"id":"f","title":"Umbrella","done":false,"note":"","place":""},{"id":"g","title":"Medication","done":false,"note":"","place":""},{"id":"h","title":"Flight and hotel bookings","done":false,"note":"","place":""}]}
+"""#),
+        make("demo_money", "Monthly spending", "dollarsign.circle", .butter, "$846 this month", -7200, data: #"""
+{"budget":1500,"items":[{"id":"1","amount":380,"cat":"Shopping","note":"Down jacket","day":"Last Fri"},{"id":"2","amount":96,"cat":"Food","note":"Hot pot","day":"Mon"},{"id":"3","amount":340,"cat":"Fun","note":"Concert tickets","day":"Tue"},{"id":"4","amount":30,"cat":"Transport","note":"Cab","day":"Yesterday"}]}
+"""#),
+        make("demo_gym", "Workout log", "figure.run", .mint, "2 of 3 this week", -90000, data: #"""
+{"goal":3,"week":{"0":"Run","2":"Lift"}}
+"""#),
+        make("demo_aa", "Saturday dinner split", "fork.knife", .blush, "$42 each", -260000, data: #"""
+{"people":[{"id":"x","name":"Sam","paid":168},{"id":"y","name":"Alex","paid":0},{"id":"z","name":"Me","paid":0},{"id":"w","name":"Kim","paid":0}]}
+"""#),
+        ]
+    }
+
+    /// The pages are written in Chinese; these turn one into English, in order.
+    private static let english: [(String, String)] = [
+        ("lang=\"zh-CN\"", "lang=\"en\""), ("<title>空间</title>", "<title>Space</title>"),
+        // Packing list
+        ("添加一项", "Add an item"), (">添加<", ">Add<"), ("清掉已完成的", "Clear completed"),
+        ("还没有内容", "Nothing here yet"), ("都完成了", "All done"), ("'还剩 ' + (all - done) + ' 项'", "(all - done) + ' left'"),
+        ("aria-label=\"删除\"", "aria-label=\"Delete\""), (">删除<", ">Delete<"), ("' 已完成'", "' done'"), ("空清单", "Empty list"),
+        // Spending
+        ("这个月花了", "Spent this month"), ("金额", "Amount"), ("记一笔", "Add"), (">最近<", ">Recent<"),
+        ("['吃饭','交通','购物','娱乐']; let pick = '吃饭'", "['Food','Transport','Shopping','Fun']; let pick = 'Food'"),
+        ("'预算 ' + yuan(d.budget) + '，还能花 ' + yuan(d.budget - all)", "yuan(d.budget - all) + ' left of ' + yuan(d.budget)"),
+        ("'本月已花 ' + yuan(all)", "yuan(all) + ' this month'"), ("'今天'", "'Today'"),
+        // Workouts
+        (">本周<", ">This week<"), ("今天练什么", "What are you doing today?"),
+        ("['一','二','三','四','五','六','日']", "['M','T','W','T','F','S','S']"), ("['跑步','力量','瑜伽','游泳']", "['Run','Lift','Yoga','Swim']"),
+        ("这周达标了", "Goal reached this week"), ("'再练 ' + (d.goal - n) + ' 次就达标'", "(d.goal - n) + ' more to reach your goal'"),
+        ("'本周 ' + n + '/' + d.goal + ' 次'", "n + ' of ' + d.goal + ' this week'"),
+        // Dinner split
+        ("怎么结清", "How to settle up"), (">人均<", ">Each<"), ("' 给 '", "' pays '"), ("已经两清", "All settled"),
+        ("'人均 ¥' + each.toFixed(0)", "'$' + each.toFixed(0) + ' each'"), ("¥", "$"),
+    ]
+
     static func page(for space: Space) -> String {
-        guard let (accent, body) = pages[space.id] else { return "" }
+        guard let page = pages[space.id] else { return "" }
+        let accent = page.accent
+        let (shell, body) = chinese ? (Self.shell, page.body) : (inEnglish(Self.shell), inEnglish(page.body))
         return shell.replacingOccurrences(of: "A__", with: accent)
             .replacingOccurrences(of: "D__", with: space.data.json.replacingOccurrences(of: "<", with: "\\u003c"))
             .replacingOccurrences(of: "B__", with: body)
+    }
+
+    private static func inEnglish(_ html: String) -> String {
+        english.reduce(html) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
     }
 
     private static func make(_ id: String, _ title: String, _ symbol: String, _ color: StickerColorToken, _ summary: String, _ ago: TimeInterval, data: String) -> Space {
@@ -139,6 +187,7 @@ input[type=range]{padding:0;border:0;background:none;-webkit-appearance:auto;app
 .card{background:var(--card);border-radius:20px;padding:16px;margin:0 0 12px}
 .row{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 0}
 .card>.row+.row,.list>*+*{border-top:1px solid var(--line)}
+.row>button{flex:none;white-space:nowrap}
 .row>.grow,.grow{flex:1;min-width:0}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -247,4 +296,3 @@ B__
 </body></html>
 """##
 }
-#endif

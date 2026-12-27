@@ -27,12 +27,10 @@ private struct WorkspaceFileOpener: ViewModifier {
     }
 
     private func open(_ target: WorkspaceFile) {
-        #if DEBUG
         if store.isDemo {
             file = nil
             return
         }
-        #endif
         loading = true
         Haptics.tap()
         Task {
@@ -48,7 +46,7 @@ private struct WorkspaceFileOpener: ViewModifier {
                     quickLookURL = url
                 }
             } catch {
-                store.bannerNotice = "文件没打开：\(error.localizedDescription)"
+                store.bannerNotice = String(localized: "文件没打开：\(error.localizedDescription)")
             }
         }
     }
@@ -373,21 +371,19 @@ struct FilesHistorySection: View {
     private func subtitle(_ file: WorkspaceFile) -> String {
         var parts = [ISO8601Parser.shortTime(file.updatedAt), file.sizeText]
         if let taskID = file.taskId, let task = store.task(taskID) {
-            parts.append("任务「\(task.title)」")
+            parts.append(String(localized: "任务「\(task.title)」"))
         } else if file.messageId != nil {
-            parts.append("对话里")
+            parts.append(String(localized: "对话里"))
         }
         return parts.joined(separator: " · ")
     }
 
     private func load() async {
-        #if DEBUG
         if store.isDemo {
             files = AgentStore.demoFiles
             loaded = true
             return
         }
-        #endif
         guard store.isAuthenticated else { return }
         // Fresh enough: don't refetch on every sub-tab switch.
         if Self.cached != nil, Date().timeIntervalSince(Self.cachedAt) < 30 { return }

@@ -34,6 +34,15 @@ struct MeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if store.isDemo {
+                    Section {
+                        Button("连接我的 Mac") { Task { await link.leaveDemo(store) } }
+                    } header: {
+                        Text("正在看演示")
+                    } footer: {
+                        Text("这里的内容都是示例，什么也不会真的发出去。")
+                    }
+                }
                 Section { account }
                 Section {
                     NavigationLink(value: MePage.mac) { macRow }
@@ -74,14 +83,14 @@ struct MeView: View {
         let name = store.currentUser?.displayName ?? ""
         let palette = NaiwaPalette(scheme)
         return HStack(spacing: 14) {
-            Text(name.first.map { String($0).uppercased() } ?? "我")
+            Text(name.first.map { String($0).uppercased() } ?? String(localized: "我"))
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(palette.onUserBubble)
                 .frame(width: avatar, height: avatar)
                 .background(palette.userBubble, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(name.isEmpty ? "我" : name).font(.title3.bold())
+                Text(name.isEmpty ? String(localized: "我") : name).font(.title3.bold())
                 // A paired account has no real address of its own.
                 if !link.isPaired, let email = store.currentUser?.email, !email.isEmpty {
                     Text(email).font(.subheadline).foregroundStyle(.secondary)
@@ -93,13 +102,13 @@ struct MeView: View {
 
     private var macRow: some View {
         HStack {
-            Label(link.isLegacyCloud && !link.isPaired ? "换到我的 Mac" : link.name, systemImage: "macmini")
+            Label(link.isLegacyCloud && !link.isPaired ? String(localized: "换到我的 Mac") : link.name, systemImage: "macmini")
             Spacer()
             if link.isPaired { MacStatusLabel() }
         }
     }
 
-    private func row(_ title: String, _ icon: String, count: Int = 0) -> some View {
+    private func row(_ title: LocalizedStringKey, _ icon: String, count: Int = 0) -> some View {
         HStack {
             Label(title, systemImage: icon)
             Spacer()
@@ -121,11 +130,11 @@ struct ProfilePage: View {
 
     private var title: String {
         switch tab {
-        case .about: return "关于你"
-        case .tasks: return "任务"
-        case .approvals: return "审批记录"
-        case .connectors: return "连接器"
-        case .settings: return "设置"
+        case .about: return String(localized: "关于你")
+        case .tasks: return String(localized: "任务")
+        case .approvals: return String(localized: "审批记录")
+        case .connectors: return String(localized: "连接器")
+        case .settings: return String(localized: "设置")
         }
     }
 }

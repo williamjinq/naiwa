@@ -27,10 +27,11 @@ extension AgentStore {
         guard let first = waiting.first else { return task }
         var shown = task
         shown.status = "waiting_approval"
-        let what = waiting.count > 1 ? "\(first.label) 等 \(waiting.count) 项" : first.label
+        let what = waiting.count > 1 ? String(localized: "\(first.label) 等 \(waiting.count) 项") : first.label
+        let title = first.taskTitle ?? ""
         shown.progressNote = first.isFromSubtask
-            ? "子任务「\(first.taskTitle ?? "")」要你确认：\(what)"
-            : "要你确认：\(what)"
+            ? String(localized: "子任务「\(title)」要你确认：\(what)")
+            : String(localized: "要你确认：\(what)")
         return shown
     }
 
@@ -85,7 +86,7 @@ extension AgentStore {
         guard !trimmed.isEmpty else { return nil }
         if isDemo {
             // The scripted demo has no server: the note lands in the timeline like a sent one.
-            appendStep(TaskStep(id: "step_\(UUID().uuidString.prefix(6))", taskId: id, kind: "steer", name: nil, label: "你补充了",
+            appendStep(TaskStep(id: "step_\(UUID().uuidString.prefix(6))", taskId: id, kind: "steer", name: nil, label: String(localized: "你补充了"),
                                 status: "pending", detail: trimmed, color: .sky, actionId: nil,
                                 createdAt: ISO8601DateFormatter().string(from: Date())))
             return nil
@@ -95,7 +96,7 @@ extension AgentStore {
             appendStep(step)
             return nil
         } catch {
-            return "没发出去：\(FriendlyError.message(for: error))"
+            return String(localized: "没发出去：\(FriendlyError.message(for: error))")
         }
     }
 
@@ -111,7 +112,7 @@ extension AgentStore {
             upsertTask(try await client.cancelTask(id: id))
             return nil
         } catch {
-            return "没停下：\(FriendlyError.message(for: error))"
+            return String(localized: "没停下：\(FriendlyError.message(for: error))")
         }
     }
 
@@ -267,9 +268,9 @@ final class LiveEventsSocket {
     }
 }
 
-#if DEBUG
-// MARK: - Demo data (screenshots)
+// MARK: - Demo data
 
+/// The demo offered on the welcome screen (scenario `tour`), with no network.
 /// `-naiwaDemo idle|running|waiting|approvals|history|empty` (launch argument) fills the app with canned data and no network.
 extension AgentStore {
     /// Two Gmail accounts, one Google Calendar, one Notion workspace that needs reconnecting.
@@ -278,9 +279,9 @@ extension AgentStore {
             ConnectorInfo(id: id, kind: kind, status: error == nil ? "active" : "error", label: label, url: nil, tools: [], error: error, createdAt: Self.iso(-86400))
         }
         connectors = [
-            c("con_g1", "gmail", "jin@company.com"),
-            c("con_g2", "gmail", "jinqiu.personal@gmail.com"),
-            c("con_c1", "google_calendar", "jin@company.com"),
+            c("con_g1", "gmail", "alex@example.com"),
+            c("con_g2", "gmail", "alex.personal@example.com"),
+            c("con_c1", "google_calendar", "alex@example.com"),
             c("con_n1", "notion", "Naiwa Team"),
             c("con_n2", "notion", "Personal", error: "Sign-in expired. Reconnect in Settings → Connectors."),
         ]
@@ -289,6 +290,7 @@ extension AgentStore {
 
     func loadDemo(_ scenario: String) {
         isDemo = true
+        #if DEBUG
         // `-naiwaDemoAppearance light|dark` pins the appearance for screenshots, regardless of the phone's setting.
         if let style = UserDefaults.standard.string(forKey: "naiwaDemoAppearance") {
             let ui: UIUserInterfaceStyle = style == "dark" ? .dark : style == "light" ? .light : .unspecified
@@ -296,132 +298,139 @@ extension AgentStore {
                 scene.windows.forEach { $0.overrideUserInterfaceStyle = ui }
             }
         }
+        #endif
         sessionToken = "demo"
-        currentUser = UserProfile(id: "u_demo", email: "demo@naiwa.app", displayName: "Demo", createdAt: Self.iso(-86400 * 30))
+        currentUser = UserProfile(id: "u_demo", email: "demo@example.com", displayName: "Demo", createdAt: Self.iso(-86400 * 30))
         agentName = "Naiwa"
         loadDemoConnectors()
         messages = [
-            Self.message("m1", "user", "帮我查下明天去蒙特雷几点出发比较好", -3600),
-            Self.message("m2", "assistant", "好，我去翻下你 Gmail 里的酒店和行程邮件，算好时间叫你。", -3590, taskId: "t_done1"),
-            Self.message("m3", "user", "顺便看看这周末湾区有什么展", -600),
-            Self.message("m4", "assistant", "交给我，查好了告诉你。", -590, taskId: "t_run2"),
+            Self.message("m1", "user", String(localized: "帮我查下明天去蒙特雷几点出发比较好"), -3600),
+            Self.message("m2", "assistant", String(localized: "好，我去翻下你 Gmail 里的酒店和行程邮件，算好时间叫你。"), -3590, taskId: "t_done1"),
+            Self.message("m3", "user", String(localized: "顺便看看这周末湾区有什么展"), -600),
+            Self.message("m4", "assistant", String(localized: "交给我，查好了告诉你。"), -590, taskId: "t_run2"),
         ]
         if scenario == "long" {
             let questions = [
-                "帮我查下明天去蒙特雷几点出发比较好", "顺便看看这周末湾区有什么展", "SFMOMA 周六几点开门",
-                "帮我记住我喜欢喝冰燕麦拿铁", "下周三下午有空吗", "给房东回个邮件说周五前转账",
-                "推荐几本适合通勤听的有声书", "AirPods Pro 现在哪里最便宜", "提醒我 12 月 9 日值机选连座",
-                "今天的三件要事是什么", "帮我总结一下这周的会议纪要", "周末天气怎么样，要不要带伞",
-                "找一家适合四个人的川菜馆", "明早 8 点叫我起床",
+                String(localized: "帮我查下明天去蒙特雷几点出发比较好"), String(localized: "顺便看看这周末湾区有什么展"), String(localized: "SFMOMA 周六几点开门"),
+                String(localized: "帮我记住我喜欢喝冰燕麦拿铁"), String(localized: "下周三下午有空吗"), String(localized: "给房东回个邮件说周五前转账"),
+                String(localized: "推荐几本适合通勤听的有声书"), String(localized: "AirPods Pro 现在哪里最便宜"), String(localized: "提醒我值机时选连座"),
+                String(localized: "今天的三件要事是什么"), String(localized: "帮我总结一下这周的会议纪要"), String(localized: "周末天气怎么样，要不要带伞"),
+                String(localized: "找一家适合四个人的川菜馆"), String(localized: "明早 8 点叫我起床"),
             ]
-            let answer = "好的，我看了一下。\n\n" + String(repeating: "这里是比较长的一段回答，包含一些细节和建议，方便你快速判断要不要继续。", count: 4)
-                + "\n\n- 第一点：先确认时间\n- 第二点：再看交通\n- 第三点：最后订位"
+            let answer = String(localized: "好的，我看了一下。\n\n") + String(repeating: String(localized: "这里是比较长的一段回答，包含一些细节和建议，方便你快速判断要不要继续。"), count: 4)
+                + String(localized: "\n\n- 第一点：先确认时间\n- 第二点：再看交通\n- 第三点：最后订位")
             messages = questions.enumerated().flatMap { i, q -> [ChatMessage] in
                 let at = TimeInterval(-86400 * 3 + i * 18000)
-                return [Self.message("lq\(i)", "user", q, at), Self.message("la\(i)", "assistant", i % 3 == 0 ? answer : "收到，交给我。", at + 10)]
+                return [Self.message("lq\(i)", "user", q, at), Self.message("la\(i)", "assistant", i % 3 == 0 ? answer : String(localized: "收到，交给我。"), at + 10)]
             }
         }
         if scenario == "bubbles" {
             messages = [
-                Self.message("b1", "user", "没卡能去 costco 加油么", -400),
-                Self.message("b2", "assistant", "不行，Costco 加油是会员制的。\n\n油枪第一步要刷会员卡，没卡启动不了。有会员只是没带卡的话，用 Costco App 里的电子会员卡扫码一样能加。\n\n你们在去旧金山的路上，直接找个 Chevron 或 Shell 就行，便宜那几毛不值得绕路。", -390),
-                Self.message("b3", "user", "想去逛街感受圣诞氛围", -120),
-                Self.message("b4", "assistant", "去 Union Square，树、滑冰场和百货橱窗都在一块。\n\n路线：\n- 16:30 到，停 **Union Square Garage，333 Post St**\n- 先拍树，再上坡看 Fairmont 大堂的姜饼屋\n- 17:30 后顺 Market St 看 Let's Glow 投影\n\n4 点 50 天黑亮灯，中午出发刚好。", -110),
+                Self.message("b1", "user", String(localized: "没卡能去 costco 加油么"), -400),
+                Self.message("b2", "assistant", String(localized: "不行，Costco 加油是会员制的。\n\n油枪第一步要刷会员卡，没卡启动不了。有会员只是没带卡的话，用 Costco App 里的电子会员卡扫码一样能加。\n\n你们在去旧金山的路上，直接找个 Chevron 或 Shell 就行，便宜那几毛不值得绕路。"), -390),
+                Self.message("b3", "user", String(localized: "想去逛街感受圣诞氛围"), -120),
+                Self.message("b4", "assistant", String(localized: "去 Union Square，树、滑冰场和百货橱窗都在一块。\n\n路线：\n- 16:30 到，停 **Union Square Garage，333 Post St**\n- 先拍树，再上坡看 Fairmont 大堂的姜饼屋\n- 17:30 后顺 Market St 看 Let's Glow 投影\n\n4 点 50 天黑亮灯，中午出发刚好。"), -110),
             ]
         }
+        #if DEBUG
         if let shot = UserDefaults.standard.string(forKey: "naiwaDemoShot") { Self.captureScreen(named: shot) }
+        #endif
         guard scenario != "empty" else { return }
         routines = [
-            Routine(id: "r1", name: "早间简报", prompt: "每天早上 8 点整理今日日程、天气和重要邮件", intervalMinutes: 1440, runOnce: false,
-                    scheduleLabel: "每天 08:00", nextRunAt: Self.iso(3600 * 9), lastRunAt: Self.iso(-3600 * 15),
-                    lastOutput: "今天 3 个会议，下午有雨记得带伞。", enabled: true, emoji: "☀️", color: .butter, createdAt: Self.iso(-86400 * 10)),
-            Routine(id: "r2", name: "盯 AC563 值机", prompt: "12 月 9 日开放值机时提醒我选连座", intervalMinutes: 0, runOnce: true,
-                    scheduleLabel: "单次", nextRunAt: Self.iso(86400 * 4), lastRunAt: nil, lastOutput: nil,
+            Routine(id: "r1", name: String(localized: "早间简报"), prompt: String(localized: "每天早上 8 点整理今日日程、天气和重要邮件"), intervalMinutes: 1440, runOnce: false,
+                    scheduleLabel: String(localized: "每天 08:00"), nextRunAt: Self.iso(3600 * 9), lastRunAt: Self.iso(-3600 * 15),
+                    lastOutput: String(localized: "今天 3 个会议，下午有雨记得带伞。"), enabled: true, emoji: "☀️", color: .butter, createdAt: Self.iso(-86400 * 10)),
+            Routine(id: "r2", name: String(localized: "盯 AC563 值机"), prompt: String(localized: "开放值机时提醒我选连座"), intervalMinutes: 0, runOnce: true,
+                    scheduleLabel: String(localized: "单次"), nextRunAt: Self.iso(86400 * 4), lastRunAt: nil, lastOutput: nil,
                     enabled: true, emoji: "✈️", color: .sky, createdAt: Self.iso(-86400)),
         ]
         if scenario == "history" { routines = [] }
         runs = [
-            RoutineRun(id: "run1", routineId: "r1", routineName: "早间简报", emoji: "☀️", status: "completed",
-                       summary: "今天 3 个会议，下午有雨", output: "## 今天\n- **10:00** 产品周会（线上）\n- **14:30** 和 Lisa 1:1\n- **16:00** 牙医复诊\n\n下午 3 点后有雨，出门带伞。Gmail 里有一封房东的邮件等你回复。",
+            RoutineRun(id: "run1", routineId: "r1", routineName: String(localized: "早间简报"), emoji: "☀️", status: "completed",
+                       summary: String(localized: "今天 3 个会议，下午有雨"), output: String(localized: "## 今天\n- **10:00** 产品周会（线上）\n- **14:30** 和 Lisa 1:1\n- **16:00** 牙医复诊\n\n下午 3 点后有雨，出门带伞。Gmail 里有一封房东的邮件等你回复。"),
                        startedAt: Self.iso(-3600 * 15), finishedAt: Self.iso(-3600 * 15 + 90)),
         ]
+        // Relative, so the demo never goes stale.
+        let day = { (offset: Double) in String(Self.iso(offset * 86400).prefix(10)) }
         let doc = { (id: String, type: PersonalInfoType, label: String, fields: [String: String], summary: String) in
             PersonalInfoItem(id: id, type: type, label: label, fields: fields, summary: summary, expiresOn: fields["expiryDate"],
                              createdAt: Self.iso(-86400), updatedAt: Self.iso(-86400))
         }
         personalInfo = [
-            doc("pi_pp", .passport, "中国护照", ["surname": "ZHANG", "givenNames": "XIAOMING", "number": "EJ4826193", "nationality": "CN",
+            doc("pi_pp", .passport, String(localized: "中国护照"), ["surname": "ZHANG", "givenNames": "XIAOMING", "number": "EJ4826193", "nationality": "CN",
                                               "issuingCountry": "CN", "dateOfBirth": "1994-08-21", "sex": "M", "placeOfBirth": "SHANGHAI",
-                                              "issueDate": "2019-03-02", "expiryDate": "2029-03-01", "issuingAuthority": "National Immigration Administration"], "CN · 尾号 6193"),
-            doc("pi_id", .idCard, "中国身份证", ["fullName": "张小明", "number": "310104199408214417", "issuingCountry": "CN",
-                                              "dateOfBirth": "1994-08-21", "sex": "M", "expiryDate": "2027-05-10"], "CN · 尾号 4417"),
-            doc("pi_dl", .driversLicense, "加州驾照", ["fullName": "Xiaoming Zhang", "number": "Y8823104", "licenseClass": "C",
-                                                    "issuingCountry": "US", "issuingRegion": "California", "expiryDate": "2026-12-30"], "US · 尾号 3104"),
-            doc("pi_ff", .frequentFlyer, "星空联盟金卡", ["program": "Miles & More", "airline": "Lufthansa", "number": "992004871236",
+                                              "issueDate": day(-3625), "expiryDate": day(27), "issuingAuthority": "National Immigration Administration"], String(localized: "CN · 尾号 6193")),
+            doc("pi_id", .idCard, String(localized: "中国身份证"), ["fullName": String(localized: "张小明"), "number": "310104199408214417", "issuingCountry": "CN",
+                                              "dateOfBirth": "1994-08-21", "sex": "M", "expiryDate": day(900)], String(localized: "CN · 尾号 4417")),
+            doc("pi_dl", .driversLicense, String(localized: "加州驾照"), ["fullName": "Xiaoming Zhang", "number": "Y8823104", "licenseClass": "C",
+                                                    "issuingCountry": "US", "issuingRegion": "California", "expiryDate": day(45)], String(localized: "US · 尾号 3104")),
+            doc("pi_ff", .frequentFlyer, String(localized: "星空联盟金卡"), ["program": "Miles & More", "airline": "Lufthansa", "number": "992004871236",
                                                     "fullName": "Xiaoming Zhang", "tier": "Gold"], "Miles & More · Gold"),
-            doc("pi_addr", .address, "家里地址", ["recipient": "Xiaoming Zhang", "line1": "1 Infinite Loop", "line2": "Apt 4B",
+            doc("pi_addr", .address, String(localized: "家里地址"), ["recipient": "Xiaoming Zhang", "line1": "1 Infinite Loop", "line2": "Apt 4B",
                                                 "city": "Cupertino", "state": "CA", "postalCode": "95014", "country": "US", "phone": "+1 408 555 0137"], "Cupertino · US"),
-            doc("pi_ct", .contact, "联系方式", ["fullName": "张小明", "phone": "+86 138 0013 8000", "email": "xiaoming@example.com"], ""),
+            doc("pi_ct", .contact, String(localized: "联系方式"), ["fullName": String(localized: "张小明"), "phone": "+86 138 0013 8000", "email": "xiaoming@example.com"], ""),
         ]
-        personalInfoReads = [PersonalInfoRead(id: "r1", itemId: "pi_pp", itemLabel: "中国护照", purpose: "填国航订票乘机人", createdAt: Self.iso(-3600))]
+        personalInfoReads = [PersonalInfoRead(id: "r1", itemId: "pi_pp", itemLabel: String(localized: "中国护照"), purpose: String(localized: "填国航订票乘机人"), createdAt: Self.iso(-3600))]
         var list: [AgentTask] = [
-            Self.task("t_done1", "蒙特雷行程时间", "done", -7200, summary: "建议 8:30 出发，走 1 号公路约 2 小时"),
-            Self.task("t_done2", "早间简报", "done", -3600 * 15, summary: "今天 3 个会议，下午有雨", origin: "routine"),
-            Self.task("t_fail", "比价 AirPods", "failed", -86400, error: "商家页面打不开，换个说法再试试"),
-            Self.task("t_cancel", "整理相册里的收据", "cancelled", -86400 * 2),
+            Self.task("t_done1", String(localized: "蒙特雷行程时间"), "done", -7200, summary: String(localized: "建议 8:30 出发，走 1 号公路约 2 小时")),
+            Self.task("t_done2", String(localized: "早间简报"), "done", -3600 * 15, summary: String(localized: "今天 3 个会议，下午有雨"), origin: "routine"),
+            Self.task("t_fail", String(localized: "比价 AirPods"), "failed", -86400, error: String(localized: "商家页面打不开，换个说法再试试")),
+            Self.task("t_cancel", String(localized: "整理相册里的收据"), "cancelled", -86400 * 2),
         ]
         if scenario == "running" || scenario == "waiting" {
-            list.insert(Self.task("t_run", "查邮件定出发时间", "running", -60, note: "正在读 Residence Inn 的确认邮件…"), at: 0)
-            list.insert(Self.task("t_run2", "调研湾区周末展览", "running", -30, note: "已找到 6 个，正在筛选"), at: 0)
+            list.insert(Self.task("t_run", String(localized: "查邮件定出发时间"), "running", -60, note: String(localized: "正在读 Residence Inn 的确认邮件…")), at: 0)
+            list.insert(Self.task("t_run2", String(localized: "调研湾区周末展览"), "running", -30, note: String(localized: "已找到 6 个，正在筛选")), at: 0)
         }
         if scenario == "waiting" {
-            list.insert(Self.task("t_wait", "订周六餐厅", "waiting_input", -20, question: "两个人还是四个人？要不要靠窗？"), at: 0)
+            list.insert(Self.task("t_wait", String(localized: "订周六餐厅"), "waiting_input", -20, question: String(localized: "两个人还是四个人？要不要靠窗？")), at: 0)
         }
-        if scenario == "approvals" {
+        if scenario == "approvals" || scenario == "tour" {
             // A parent whose sub-task waits on an approval (the parent itself only says it's waiting on sub-tasks),
             // a task waiting on its own approval, and the chat agent's own approval.
-            list.insert(Self.task("t_run2", "调研湾区周末展览", "running", -900, note: "等 2 个子任务完成"), at: 0)
-            list.insert(Self.task("t_mail", "回复房东邮件", "waiting_approval", -300, note: "草稿写好了，等你确认"), at: 0)
+            list.insert(Self.task("t_run2", String(localized: "调研湾区周末展览"), "running", -900, note: String(localized: "等 2 个子任务完成")), at: 0)
+            list.insert(Self.task("t_mail", String(localized: "回复房东邮件"), "waiting_approval", -300, note: String(localized: "草稿写好了，等你确认")), at: 0)
             taskChildren["t_run2"] = [
-                Self.task("t_sub1", "订 SFMOMA 门票", "waiting_approval", -120, parent: "t_run2"),
-                Self.task("t_sub2", "查 de Young 开放时间", "done", -200, summary: "周六 9:30–17:15", parent: "t_run2"),
+                Self.task("t_sub1", String(localized: "订 SFMOMA 门票"), "waiting_approval", -120, parent: "t_run2"),
+                Self.task("t_sub2", String(localized: "查 de Young 开放时间"), "done", -200, summary: String(localized: "周六 9:30–17:15"), parent: "t_run2"),
             ]
-            messages.append(Self.message("m5", "user", "周日下午三点帮我约个牙医", -60))
-            var reply = Self.message("m6", "assistant", "日程备好了，你点一下就加上。", -50)
-            reply.toolEvents = [ToolEvent(id: "tool_m6", name: "calendar_create_event", label: "新建日程", status: "awaiting",
-                                          detail: "周日 15:00–16:00 · 看牙医", color: .butter, actionId: "act_chat")]
+            messages.append(Self.message("m5", "user", String(localized: "周日下午三点帮我约个牙医"), -60))
+            var reply = Self.message("m6", "assistant", String(localized: "日程备好了，你点一下就加上。"), -50)
+            reply.toolEvents = [ToolEvent(id: "tool_m6", name: "calendar_create_event", label: String(localized: "新建日程"), status: "awaiting",
+                                          detail: String(localized: "周日 15:00–16:00 · 看牙医"), color: .butter, actionId: "act_chat")]
             messages.append(reply)
             for a in [
-                PendingAction(id: "act_chat", toolKey: "calendar_create_event", label: "新建日程", summary: "周日 15:00–16:00 · 看牙医\n日历：iPhone 日历", allowAlways: true,
+                PendingAction(id: "act_chat", toolKey: "calendar_create_event", label: String(localized: "新建日程"), summary: String(localized: "周日 15:00–16:00 · 看牙医\n日历：iPhone 日历"), allowAlways: true,
                               status: "pending", result: nil, createdAt: Self.iso(-50), decidedAt: nil),
-                PendingAction(id: "act_sub", toolKey: "mac_run", label: "在你的 Mac 上执行命令", summary: "mkdir -p ~/Documents/票据 && mv ~/Downloads/SFMOMA*.pdf ~/Documents/票据/\n\n把买好的门票从「下载」挪到「票据」文件夹", allowAlways: false,
+                PendingAction(id: "act_sub", toolKey: "mac_run", label: String(localized: "在你的 Mac 上执行命令"), summary: String(localized: "mkdir -p ~/Documents/票据 && mv ~/Downloads/SFMOMA*.pdf ~/Documents/票据/\n\n把买好的门票从「下载」挪到「票据」文件夹"), allowAlways: false,
                               status: "pending", result: nil, createdAt: Self.iso(-110), decidedAt: nil,
-                              taskId: "t_sub1", rootTaskId: "t_run2", taskTitle: "订 SFMOMA 门票", rootTaskTitle: "调研湾区周末展览"),
-                PendingAction(id: "act_mail", toolKey: "gmail_send", label: "发送邮件", summary: "收件人：landlord@example.com\n主题：Re: 12 月房租\n好的，我周五前转账，谢谢！", allowAlways: false,
+                              taskId: "t_sub1", rootTaskId: "t_run2", taskTitle: String(localized: "订 SFMOMA 门票"), rootTaskTitle: String(localized: "调研湾区周末展览")),
+                PendingAction(id: "act_mail", toolKey: "gmail_send", label: String(localized: "发送邮件"), summary: String(localized: "收件人：landlord@example.com\n主题：Re: 这个月的房租\n好的，我周五前转账，谢谢！"), allowAlways: false,
                               status: "pending", result: nil, createdAt: Self.iso(-280), decidedAt: nil,
-                              taskId: "t_mail", rootTaskId: "t_mail", taskTitle: "回复房东邮件", rootTaskTitle: "回复房东邮件"),
-                PendingAction(id: "act_h1", toolKey: "calendar_create_event", label: "新建日程", summary: "周五 19:00 · 和 Alex 吃饭", allowAlways: true,
+                              taskId: "t_mail", rootTaskId: "t_mail", taskTitle: String(localized: "回复房东邮件"), rootTaskTitle: String(localized: "回复房东邮件")),
+                PendingAction(id: "act_h1", toolKey: "calendar_create_event", label: String(localized: "新建日程"), summary: String(localized: "周五 19:00 · 和 Alex 吃饭"), allowAlways: true,
                               status: "approved", result: nil, createdAt: Self.iso(-7300), decidedAt: Self.iso(-7200)),
-                PendingAction(id: "act_h2", toolKey: "notion_append", label: "追加到 Notion", summary: "「旅行清单」追加 6 条", allowAlways: true,
+                PendingAction(id: "act_h2", toolKey: "notion_append", label: String(localized: "追加到 Notion"), summary: String(localized: "「旅行清单」追加 6 条"), allowAlways: true,
                               status: "approved", result: nil, createdAt: Self.iso(-30000), decidedAt: Self.iso(-29000),
-                              taskId: "t_done1", rootTaskId: "t_done1", taskTitle: "蒙特雷行程时间", rootTaskTitle: "蒙特雷行程时间"),
-                PendingAction(id: "act_h3", toolKey: "gmail_send", label: "发送邮件", summary: "收件人：hr@company.com · 请假申请", allowAlways: false,
+                              taskId: "t_done1", rootTaskId: "t_done1", taskTitle: String(localized: "蒙特雷行程时间"), rootTaskTitle: String(localized: "蒙特雷行程时间")),
+                PendingAction(id: "act_h3", toolKey: "gmail_send", label: String(localized: "发送邮件"), summary: String(localized: "收件人：hr@company.com · 请假申请"), allowAlways: false,
                               status: "denied", result: nil, createdAt: Self.iso(-90000), decidedAt: Self.iso(-86000)),
-                PendingAction(id: "act_h4", toolKey: "notion_create_page", label: "新建 Notion 页面", summary: "「读书笔记 / 12 月」", allowAlways: true,
+                PendingAction(id: "act_h4", toolKey: "notion_create_page", label: String(localized: "新建 Notion 页面"), summary: String(localized: "「读书笔记 / 本月」"), allowAlways: true,
                               status: "failed", result: "parent page not shared", createdAt: Self.iso(-180000), decidedAt: Self.iso(-179000)),
             ] { actions[a.id] = a }
             alwaysAllowed = ["calendar_create_event", "notion_append"]
         }
-        if scenario == "computer" {
-            var shop = Self.task("t_comp", "比价 AirPods", "waiting_input", -120, note: "需要你接手电脑：登录一下淘宝（扫码就行）",
-                                 question: "需要你接手电脑：登录一下淘宝（扫码就行）")
-            shop.computer = TaskComputer(status: "takeover", takeoverReason: "登录一下淘宝（扫码就行）")
+        if scenario == "computer" || scenario == "tour" {
+            var shop = Self.task("t_comp", String(localized: "比价 AirPods"), "waiting_input", -120, note: String(localized: "需要你接手电脑：登录一下示例商店"),
+                                 question: String(localized: "需要你接手电脑：登录一下示例商店"))
+            shop.computer = TaskComputer(status: "takeover", takeoverReason: String(localized: "登录一下示例商店"))
             list.insert(shop, at: 0)
-            var research = Self.task("t_run2", "调研湾区周末展览", "running", -300, note: "打开网页：SFMOMA 展览")
-            research.computer = TaskComputer(status: "active", takeoverReason: nil)
-            list.insert(research, at: 1)
-            messages.append(Self.message("m7", "user", "帮我比一下 AirPods Pro 在淘宝和京东的价格", -130))
-            messages.append(Self.message("m8", "assistant", "好，我开台电脑去看看。", -125, taskId: "t_comp"))
+            if scenario == "computer" {
+                var research = Self.task("t_run2", String(localized: "调研湾区周末展览"), "running", -300, note: String(localized: "打开网页：SFMOMA 展览"))
+                research.computer = TaskComputer(status: "active", takeoverReason: nil)
+                list.insert(research, at: 1)
+            }
+            messages.append(Self.message("m7", "user", String(localized: "帮我看看 AirPods Pro 哪家店最便宜"), -130))
+            messages.append(Self.message("m8", "assistant", String(localized: "好，我开台电脑去看看。"), -125, taskId: "t_comp"))
         }
         tasks = list
     }
@@ -435,6 +444,7 @@ extension AgentStore {
         actions[actionID] = a
     }
 
+    #if DEBUG
     /// Saves the window (sheets included) to Documents/<name>.png once the UI has settled.
     private static func captureScreen(named name: String) {
         Task { @MainActor in
@@ -447,6 +457,7 @@ extension AgentStore {
             try? image.pngData()?.write(to: url)
         }
     }
+    #endif
 
     private static func iso(_ offset: TimeInterval) -> String {
         ISO8601DateFormatter().string(from: Date().addingTimeInterval(offset))
@@ -455,7 +466,7 @@ extension AgentStore {
     private static func message(_ id: String, _ role: String, _ text: String, _ offset: TimeInterval, taskId: String? = nil) -> ChatMessage {
         var events: [ToolEvent] = []
         if let taskId {
-            events = [ToolEvent(id: "tool_\(id)", name: "delegate_task", label: "Started a task", status: "done", detail: "后台任务", color: .sky, taskId: taskId)]
+            events = [ToolEvent(id: "tool_\(id)", name: "delegate_task", label: "Started a task", status: "done", detail: String(localized: "后台任务"), color: .sky, taskId: taskId)]
         }
         return ChatMessage(id: id, role: role, content: text, toolEvents: events, createdAt: iso(offset))
     }
@@ -469,4 +480,3 @@ extension AgentStore {
                          startedAt: iso(offset - 100), finishedAt: finished ? iso(offset) : nil, parentId: parent, origin: origin)
     }
 }
-#endif

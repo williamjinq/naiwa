@@ -52,7 +52,7 @@ struct SpaceComposer: View {
                             option("按行整理", "每一行变成一项，马上就能用", "text.line.first.and.arrowtriangle.forward") { draft = [Self.checklist(from: clean)] }
                             Divider().padding(.leading, 52)
                         }
-                        option("空白清单", "自己往里加", "checklist") { create(Room(name: "清单", kind: "清单", steps: [])) }
+                        option("空白清单", "自己往里加", "checklist") { create(Room(name: String(localized: "清单"), kind: "清单", steps: [])) }
                     }
                     .background(palette.card, in: .rect(cornerRadius: 20, style: .continuous))
                 }
@@ -69,7 +69,7 @@ struct SpaceComposer: View {
         .interactiveDismissDisabled(busy)
     }
 
-    private func option(_ title: String, _ line: String, _ icon: String, action: @escaping () -> Void) -> some View {
+    private func option(_ title: LocalizedStringKey, _ line: LocalizedStringKey, _ icon: String, action: @escaping () -> Void) -> some View {
         let palette = NaiwaPalette(scheme)
         return Button(action: action) {
             HStack(spacing: 12) {

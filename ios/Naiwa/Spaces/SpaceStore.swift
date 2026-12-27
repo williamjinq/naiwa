@@ -78,9 +78,7 @@ final class SpaceStore {
         loaded = false; offline = nil
         folder = nil
         guard let user else { return }
-        #if DEBUG
         if store.isDemo { spaces = SpaceDemo.spaces; loaded = true; return }
-        #endif
         let key = SHA256.hash(data: Data(user.utf8)).map { String(format: "%02x", $0) }.joined()
         let dir = URL.applicationSupportDirectory.appendingPathComponent("Spaces/" + key)
         try? FileManager.default.createDirectory(at: dir.appendingPathComponent("pages"), withIntermediateDirectories: true)
@@ -225,7 +223,7 @@ final class SpaceStore {
 
     /// Hands the job to a background task. Throws a message for people.
     func build(_ prompt: String, spaceID: String? = nil) async throws {
-        guard let agent, !isDemo else { throw CloudClientError.httpError(0, "演示模式里不能新建") }
+        guard let agent, !isDemo else { throw CloudClientError.httpError(0, String(localized: "演示模式里不能新建")) }
         let task = try await agent.client.buildSpace(prompt: prompt, spaceID: spaceID)
         agent.upsertTask(task)
         if let spaceID { builds.filter { $0.spaceID == spaceID && !$0.task.isActive }.forEach { dismissed.insert($0.id) } }
@@ -259,7 +257,7 @@ final class SpaceStore {
 
     func createChecklist(title: String, symbol: String = "checklist", color: StickerColorToken = .mint, items: [JSONValue],
                          clientId: String = UUID().uuidString) async throws -> Space {
-        guard let agent, !isDemo else { throw CloudClientError.httpError(0, "演示模式里不能新建") }
+        guard let agent, !isDemo else { throw CloudClientError.httpError(0, String(localized: "演示模式里不能新建")) }
         let made = try await agent.client.createChecklist(title: title, symbol: symbol, color: color, items: items, clientId: clientId)
         merge(made.space)
         sort()
@@ -285,9 +283,7 @@ final class SpaceStore {
     // MARK: Pages
 
     func cachedPage(_ id: String) -> SpacePage? {
-        #if DEBUG
         if isDemo { return space(id).map { SpacePage(html: SpaceDemo.page(for: $0), data: $0.data) } }
-        #endif
         guard let file = pageFile(id), let data = try? Data(contentsOf: file) else { return nil }
         return try? JSONDecoder().decode(SpacePage.self, from: data)
     }

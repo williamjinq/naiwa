@@ -55,9 +55,9 @@ struct ChatView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private let starterOptions = [
-        "帮我记住我喜欢喝冰燕麦拿铁",
-        "看看我 Mac 的下载文件夹里都有什么",
-        "每天早上帮我整理今日三件要事",
+        String(localized: "帮我记住我喜欢喝冰燕麦拿铁"),
+        String(localized: "看看我 Mac 的下载文件夹里都有什么"),
+        String(localized: "每天早上帮我整理今日三件要事"),
     ]
 
     // MARK: - Palette (shared app-wide via NaiwaPalette)
@@ -176,7 +176,7 @@ struct ChatView: View {
         .sheet(item: $spaceText) { target in
             SpaceComposer(input: target.text) { outcome in
                 switch outcome {
-                case .building: life.notice = "在做了，好了会出现在「空间」里。"
+                case .building: life.notice = String(localized: "在做了，好了会出现在「空间」里。")
                 case .created(let space): life.openSpace(space.id)
                 }
             }
@@ -309,7 +309,7 @@ struct ChatView: View {
             Text(notice)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(secondaryText)
-                .lineLimit(2)
+                .lineLimit(3)
             Spacer(minLength: 8)
             Button("重试") {
                 Task { await store.refresh() }
@@ -356,7 +356,7 @@ struct ChatView: View {
                 .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(store.agentName)的主页\(AgentActivity.live(store).map { "，" + $0 } ?? "")")
+                .accessibilityLabel(AgentActivity.live(store).map { Text("\(store.agentName)的主页，\($0)") } ?? Text("\(store.agentName)的主页"))
                 .frame(maxWidth: .infinity)
 
                 // Symmetric left/right controls overlaid so center avatar stays strictly centered
@@ -574,16 +574,7 @@ struct ChatView: View {
         guard messages.indices.contains(index), let date = ISO8601Parser.parse(messages[index].createdAt) else { return nil }
         if index > 0, let prev = ISO8601Parser.parse(messages[index - 1].createdAt),
            Calendar.current.isDate(prev, inSameDayAs: date) { return nil }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        if Calendar.current.isDateInToday(date) {
-            f.dateFormat = "今天 HH:mm"
-        } else if Calendar.current.isDateInYesterday(date) {
-            f.dateFormat = "昨天 HH:mm"
-        } else {
-            f.dateFormat = "M月d日 HH:mm"
-        }
-        return f.string(from: date)
+        return ISO8601Parser.dayAndTime(date)
     }
 
     // MARK: - 消息电梯
@@ -699,7 +690,7 @@ struct ChatView: View {
             try? await Task.sleep(for: .seconds(1.2))
             setAttachPanel(true)
             if photos >= 2 {
-                pendingFiles = [PendingChatFile(name: "五日行程-最终版.pdf", mime: "application/pdf",
+                pendingFiles = [PendingChatFile(name: String(localized: "五日行程-最终版.pdf"), mime: "application/pdf",
                                                 text: String(repeating: "行程", count: 6_200))]
                 // A full tray (the per-message limit), each a different hue.
                 pendingPhotos = (0..<ChatPhotoKit.limit).compactMap { i in
@@ -716,10 +707,10 @@ struct ChatView: View {
         guard defaults.bool(forKey: "naiwaChatStream") else { return }
         try? await Task.sleep(for: .seconds(3))
         let stamp = ISO8601DateFormatter().string(from: Date())
-        store.messages.append(ChatMessage(id: "dbg_u", role: "user", content: "附近还有安静点的咖啡店吗", toolEvents: [], createdAt: stamp))
+        store.messages.append(ChatMessage(id: "dbg_u", role: "user", content: String(localized: "附近还有安静点的咖啡店吗"), toolEvents: [], createdAt: stamp))
         store.isStreaming = true
         store.messages.append(ChatMessage(id: "dbg_a", role: "assistant", content: "", toolEvents: [], createdAt: stamp))
-        let reply = "有的。你收藏过两家：\n\n1. 衡山路上的一家浅烘手冲，靠窗有四个位子，下午三点后人少。\n2. 武康路尽头那家，老洋房二楼，适合坐一下午。\n\n要我把第一家加进周六的路线吗？"
+        let reply = String(localized: "有的。你收藏过两家：\n\n1. 衡山路上的一家浅烘手冲，靠窗有四个位子，下午三点后人少。\n2. 武康路尽头那家，老洋房二楼，适合坐一下午。\n\n要我把第一家加进周六的路线吗？")
         try? await Task.sleep(for: .seconds(0.8))
         for end in stride(from: 3, through: reply.count, by: 3) {
             guard let i = store.messages.lastIndex(where: { $0.id == "dbg_a" }) else { return }
@@ -738,7 +729,7 @@ struct ChatView: View {
         pinnedToBottom = false
         proxy.scrollTo(early.id, anchor: .top)
         try? await Task.sleep(for: .seconds(0.5))
-        store.messages.append(ChatMessage(id: "demo_new", role: "assistant", content: "查到了，周六 SFMOMA 有免费开放日。", toolEvents: [], createdAt: ISO8601DateFormatter().string(from: Date())))
+        store.messages.append(ChatMessage(id: "demo_new", role: "assistant", content: String(localized: "查到了，周六 SFMOMA 有免费开放日。"), toolEvents: [], createdAt: ISO8601DateFormatter().string(from: Date())))
     }
     #endif
 
@@ -1006,30 +997,30 @@ struct ChatView: View {
         var quoted = msg
         if part != nil { quoted.content = body }
         var list = [
-            MessageAction(title: "回复", systemImage: "arrowshape.turn.up.left") {
+            MessageAction(title: String(localized: "回复"), systemImage: "arrowshape.turn.up.left") {
                 replyTarget = quoted
                 voiceMode = false
                 isInputFocused = true
             },
-            MessageAction(title: "复制", systemImage: "doc.on.doc") {
+            MessageAction(title: String(localized: "复制"), systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = body
             },
         ]
         if msg.role == "user" {
-            list.append(MessageAction(title: "编辑", systemImage: "pencil") {
+            list.append(MessageAction(title: String(localized: "编辑"), systemImage: "pencil") {
                 draft = body
                 voiceMode = false
                 isInputFocused = true
             })
         } else {
-            list.append(MessageAction(title: "选择", systemImage: "crop") {
+            list.append(MessageAction(title: String(localized: "选择"), systemImage: "crop") {
                 selectTextTarget = SheetTarget(id: msg.id, text: body)
             })
         }
-        list.append(MessageAction(title: "整理成空间", systemImage: "square.grid.2x2") {
+        list.append(MessageAction(title: String(localized: "整理成空间"), systemImage: "square.grid.2x2") {
             spaceText = SheetTarget(id: msg.id, text: body)
         })
-        list.append(MessageAction(title: "分享", systemImage: "square.and.arrow.up") {
+        list.append(MessageAction(title: String(localized: "分享"), systemImage: "square.and.arrow.up") {
             ShareSheet.present(body)
         })
         return list
@@ -1041,7 +1032,7 @@ struct ChatView: View {
                 .fill(accentMark)
                 .frame(width: 3, height: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(target.role == "user" ? "回复 自己" : "回复 \(store.settings.personaName)")
+                Text(target.role == "user" ? String(localized: "回复 自己") : String(localized: "回复 \(store.settings.personaName)"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(secondaryText)
                 Text(MessageQuote.snippet(of: target.isUser ? MessageQuote.split(target.content).body : ReplyParts.parse(target.content).plainText, limit: 80))
@@ -1115,7 +1106,7 @@ struct ChatView: View {
     // MARK: - Bottom Composer + Hold-to-Talk
 
     private var composerPlaceholder: String {
-        return isEditing ? "发消息" : "发消息… 或按住说话"
+        return isEditing ? String(localized: "发消息") : String(localized: "发消息… 或按住说话")
     }
 
     private var hasDraftText: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -1338,7 +1329,7 @@ struct ChatView: View {
     /// 粘贴 in the composer: a copied picture joins the waiting photos.
     private func addPastedImage(_ image: UIImage) {
         guard pendingPhotos.count < ChatPhotoKit.limit else {
-            life.notice = "每条消息最多 \(ChatPhotoKit.limit) 张照片。"
+            life.notice = String(localized: "每条消息最多 \(ChatPhotoKit.limit) 张照片。")
             return
         }
         guard let jpeg = ChatPhotoKit.jpeg(image) else { return }
@@ -1364,9 +1355,9 @@ struct ChatView: View {
             }
         }
         if skipped > 0 {
-            life.notice = "每条消息最多 \(ChatPhotoKit.limit) 张照片、\(ChatFileKit.limit) 个文件。"
+            life.notice = String(localized: "每条消息最多 \(ChatPhotoKit.limit) 张照片、\(ChatFileKit.limit) 个文件。")
         } else if unreadable > 0 {
-            life.notice = "有 \(unreadable) 个文件读不出文字，没有加上。"
+            life.notice = String(localized: "有 \(unreadable) 个文件读不出文字，没有加上。")
         }
     }
 
@@ -1700,7 +1691,7 @@ struct SubTabBar: View {
                     selection = item.tab
                 } label: {
                     HStack(spacing: 4) {
-                        Text(item.title)
+                        Text(item.title).lineLimit(1).minimumScaleFactor(0.8)
                         if let count = item.count, count > 0 {
                             Text("\(count)").monospacedDigit().opacity(0.6)
                         }
@@ -1844,8 +1835,8 @@ struct NaiwaProfileSheet: View {
         switch target {
         case .about:
             subTabPage(selection: $aboutSub, tabs: [
-                SubTab(.profile, "资料"),
-                SubTab(.memories, "记忆", count: store.memories.count),
+                SubTab(.profile, String(localized: "资料")),
+                SubTab(.memories, String(localized: "记忆"), count: store.memories.count),
             ]) { sub in
                 switch sub {
                 case .memories: memoriesSection
@@ -1856,10 +1847,10 @@ struct NaiwaProfileSheet: View {
             }
         case .tasks:
             subTabPage(selection: $tasksSub, tabs: [
-                SubTab(.tasks, "任务", count: activeTasks.isEmpty ? nil : activeTasks.count),
-                SubTab(.routines, "定时", count: upcomingRoutines.isEmpty ? nil : upcomingRoutines.count),
-                SubTab(.files, "文件"),
-                SubTab(.devices, "设备"),
+                SubTab(.tasks, String(localized: "任务"), count: activeTasks.isEmpty ? nil : activeTasks.count),
+                SubTab(.routines, String(localized: "定时"), count: upcomingRoutines.isEmpty ? nil : upcomingRoutines.count),
+                SubTab(.files, String(localized: "文件")),
+                SubTab(.devices, String(localized: "设备")),
             ]) { sub in
                 switch sub {
                 case .routines: routinesSection
@@ -1879,26 +1870,26 @@ struct NaiwaProfileSheet: View {
                         runsSection
                     }
                     if activeTasks.isEmpty && finishedTasks.isEmpty && store.runs.isEmpty {
-                        emptyCard("还没有任务", hint: "让 \(store.agentName) 查资料、比价、整理文件，进度都在这看")
+                        emptyCard(String(localized: "还没有任务"), hint: String(localized: "让 \(store.agentName) 查资料、比价、整理文件，进度都在这看"))
                     }
                 }
             }
         case .approvals:
             subTabPage(selection: $approvalsSub, tabs: [
-                SubTab(.pending, "待确认", count: store.pendingApprovals.isEmpty ? nil : store.pendingApprovals.count),
-                SubTab(.history, "历史"),
-                SubTab(.allowed, "始终允许", count: store.alwaysAllowed.isEmpty ? nil : store.alwaysAllowed.count),
+                SubTab(.pending, String(localized: "待确认"), count: store.pendingApprovals.isEmpty ? nil : store.pendingApprovals.count),
+                SubTab(.history, String(localized: "历史")),
+                SubTab(.allowed, String(localized: "始终允许"), count: store.alwaysAllowed.isEmpty ? nil : store.alwaysAllowed.count),
             ]) { sub in
                 switch sub {
                 case .history:
                     if store.approvalHistory.isEmpty {
-                        emptyCard("还没有审批记录", hint: "你同意或拒绝过的操作会留在这里")
+                        emptyCard(String(localized: "还没有审批记录"), hint: String(localized: "你同意或拒绝过的操作会留在这里"))
                     } else {
                         approvalHistorySection
                     }
                 case .allowed:
                     if store.alwaysAllowed.isEmpty {
-                        emptyCard("没有始终允许的操作", hint: "确认时选「始终允许」，同类事不再问你")
+                        emptyCard(String(localized: "没有始终允许的操作"), hint: String(localized: "确认时选「始终允许」，同类事不再问你"))
                     } else {
                         alwaysAllowedSection
                     }
@@ -2067,7 +2058,7 @@ struct NaiwaProfileSheet: View {
 
     private var profileSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("\(store.agentName) 眼中的你", count: nil)
+            sectionTitle(String(localized: "\(store.agentName) 眼中的你"), count: nil)
 
             VStack(alignment: .leading, spacing: 12) {
                 if let profile = store.memoryProfile?.trimmingCharacters(in: .whitespacesAndNewlines), !profile.isEmpty {
@@ -2085,10 +2076,11 @@ struct NaiwaProfileSheet: View {
                 }
 
                 HStack(spacing: 8) {
-                    Text(store.lastDreamAt.map { "每晚自动整理 · 上次 \(dreamLabel($0))" } ?? "每晚自动整理记忆")
+                    Text(store.lastDreamAt.map { String(localized: "每晚自动整理 · 上次 \(dreamLabel($0))") } ?? String(localized: "每晚自动整理记忆"))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(softInk)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
 
                     Spacer(minLength: 4)
 
@@ -2129,27 +2121,23 @@ struct NaiwaProfileSheet: View {
     }
 
     private func dreamResultText(_ result: DreamResult) -> String {
-        guard result.ran else { return result.reason == "nothing new" ? "没有新对话，记忆已经是最新的。" : "这次没能整理：\(result.reason ?? "未知原因")" }
+        guard result.ran else {
+            if result.reason == "nothing new" { return String(localized: "没有新对话，记忆已经是最新的。") }
+            let reason = result.reason ?? String(localized: "未知原因")
+            return String(localized: "这次没能整理：\(reason)")
+        }
         var parts: [String] = []
-        if result.updated > 0 { parts.append("更新 \(result.updated) 条") }
-        if result.deleted > 0 { parts.append("清理 \(result.deleted) 条") }
-        if result.created > 0 { parts.append("新增 \(result.created) 条") }
-        let counts = parts.isEmpty ? "记忆无需改动" : parts.joined(separator: "，")
-        if let summary = result.summary, !summary.isEmpty { return "\(counts)。\(summary)" }
+        if result.updated > 0 { parts.append(String(localized: "更新 \(result.updated) 条")) }
+        if result.deleted > 0 { parts.append(String(localized: "清理 \(result.deleted) 条")) }
+        if result.created > 0 { parts.append(String(localized: "新增 \(result.created) 条")) }
+        let counts = parts.isEmpty ? String(localized: "记忆无需改动") : parts.joined(separator: AppLanguage.isChinese ? "，" : ", ")
+        if let summary = result.summary, !summary.isEmpty { return AppLanguage.isChinese ? "\(counts)。\(summary)" : "\(counts). \(summary)" }
         return counts
     }
 
     private func dreamLabel(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        if Calendar.current.isDateInToday(date) {
-            f.dateFormat = "今天 HH:mm"
-        } else if Calendar.current.isDateInYesterday(date) {
-            f.dateFormat = "昨天 HH:mm"
-        } else {
-            f.dateFormat = "M月d日"
-        }
-        return f.string(from: date)
+        let cal = Calendar.current
+        return cal.isDateInToday(date) || cal.isDateInYesterday(date) ? ISO8601Parser.dayAndTime(date) : ISO8601Parser.monthDay.string(from: date)
     }
 
     // MARK: Routines
@@ -2167,15 +2155,15 @@ struct NaiwaProfileSheet: View {
     private var routinesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                sectionTitle("定时任务", count: nil)
+                sectionTitle(String(localized: "定时任务"), count: nil)
                 Spacer()
                 newRoutineButton
             }
 
             if upcomingRoutines.isEmpty {
                 emptyCard(
-                    finishedRoutines.isEmpty ? "还没有定时任务" : "没有开着的定时任务",
-                    hint: "点「新建」，或在聊天里说「每天 8 点看天气」"
+                    finishedRoutines.isEmpty ? String(localized: "还没有定时任务") : String(localized: "没有开着的定时任务"),
+                    hint: String(localized: "点「新建」，或在聊天里说「每天 8 点看天气」")
                 )
             } else {
                 ForEach(upcomingRoutines) { routine in
@@ -2194,7 +2182,7 @@ struct NaiwaProfileSheet: View {
     private var finishedRoutinesSection: some View {
         let visible = showAllFinishedRoutines ? finishedRoutines : Array(finishedRoutines.prefix(3))
         return VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("已完成", count: nil)
+            sectionTitle(String(localized: "已完成"), count: nil)
             VStack(spacing: 0) {
                 ForEach(Array(visible.enumerated()), id: \.element.id) { index, routine in
                     if index > 0 { Divider() }
@@ -2269,7 +2257,7 @@ struct NaiwaProfileSheet: View {
     }
 
     private func finishedRoutineSubtitle(_ routine: Routine) -> String {
-        let when = routine.lastRunAt.map { "完成于 \(dateLabel($0))" } ?? "已完成"
+        let when = routine.lastRunAt.map { String(localized: "完成于 \(dateLabel($0))") } ?? String(localized: "已完成")
         guard let output = routine.lastOutput?.trimmingCharacters(in: .whitespacesAndNewlines), !output.isEmpty else { return when }
         return "\(when) · \(output.replacingOccurrences(of: "\n", with: " "))"
     }
@@ -2308,7 +2296,7 @@ struct NaiwaProfileSheet: View {
 
             if let output = routine.lastOutput, !output.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("上次结果" + (routine.lastRunAt.map { " · \(dateLabel($0))" } ?? ""))
+                    Text(routine.lastRunAt.map { String(localized: "上次结果 · \(dateLabel($0))") } ?? String(localized: "上次结果"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(softInk)
                     Text(output)
@@ -2412,7 +2400,7 @@ struct NaiwaProfileSheet: View {
                 .font(.system(size: 14, weight: .semibold))
             Text(text)
                 .font(.system(size: 14, weight: .medium))
-                .lineLimit(2)
+                .lineLimit(3)
         }
         .foregroundStyle(palette.canvas)
         .padding(.horizontal, 16)
@@ -2425,9 +2413,9 @@ struct NaiwaProfileSheet: View {
     }
 
     private func routineStatus(_ routine: Routine) -> String {
-        let kind = routine.isOneTime ? "单次" : routine.scheduleLabel
-        if !routine.enabled { return "\(kind) · 已暂停" }
-        if routine.isOneTime { return "单次 · \(dateLabel(routine.nextRunAt)) · \(relativeFuture(routine.minutesUntilNextRun))" }
+        let kind = routine.isOneTime ? String(localized: "单次") : routine.scheduleLabel
+        if !routine.enabled { return kind + " · " + String(localized: "已暂停") }
+        if routine.isOneTime { return "\(kind) · \(dateLabel(routine.nextRunAt)) · \(relativeFuture(routine.minutesUntilNextRun))" }
         return "\(routine.scheduleLabel) · \(relativeFuture(routine.minutesUntilNextRun))"
     }
 
@@ -2438,7 +2426,7 @@ struct NaiwaProfileSheet: View {
 
     private var activeTasksSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("在做", count: activeTasks.count)
+            sectionTitle(String(localized: "在做"), count: activeTasks.count)
             taskList(activeTasks)
         }
     }
@@ -2446,7 +2434,7 @@ struct NaiwaProfileSheet: View {
     private var finishedTasksSection: some View {
         let visible = showAllFinished ? finishedTasks : Array(finishedTasks.prefix(5))
         return VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("最近完成", count: nil)
+            sectionTitle(String(localized: "最近完成"), count: nil)
             VStack(spacing: 0) {
                 taskRows(visible)
                 if finishedTasks.count > 5 {
@@ -2490,9 +2478,9 @@ struct NaiwaProfileSheet: View {
 
     private var pendingApprovalsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("待你确认", count: store.pendingApprovals.isEmpty ? nil : store.pendingApprovals.count)
+            sectionTitle(String(localized: "待你确认"), count: store.pendingApprovals.isEmpty ? nil : store.pendingApprovals.count)
             if store.pendingApprovals.isEmpty {
-                emptyCard("没有要确认的事", hint: "\(store.agentName) 要替你发邮件、建日程，或者在 Mac 上执行沙箱外的命令时，会先停下来在这里等你点头")
+                emptyCard(String(localized: "没有要确认的事"), hint: String(localized: "\(store.agentName) 要替你发邮件、建日程，或者在 Mac 上执行沙箱外的命令时，会先停下来在这里等你点头"))
             } else {
                 ForEach(store.pendingApprovals) { action in
                     ApprovalCard(store: store, actionID: action.id, showsSource: true) { taskID in
@@ -2507,7 +2495,7 @@ struct NaiwaProfileSheet: View {
         let all = store.approvalHistory
         let visible = showAllDecisions ? all : Array(all.prefix(8))
         return VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("审批记录", count: nil)
+            sectionTitle(String(localized: "审批记录"), count: nil)
             VStack(spacing: 0) {
                 ForEach(Array(visible.enumerated()), id: \.element.id) { index, action in
                     if index > 0 { Divider() }
@@ -2535,11 +2523,12 @@ struct NaiwaProfileSheet: View {
 
     private func decisionRow(_ action: PendingAction) -> some View {
         let (icon, tint, word): (String, Color, String) = switch action.status {
-        case "approved": ("checkmark.circle.fill", Color(hex: 0x3BBF7F), "同意了")
-        case "denied": ("xmark.circle.fill", softInk, "没同意")
-        default: ("exclamationmark.triangle.fill", Color(hex: 0xE5484D), "没成功")
+        case "approved": ("checkmark.circle.fill", Color(hex: 0x3BBF7F), String(localized: "同意了"))
+        case "denied": ("xmark.circle.fill", softInk, String(localized: "没同意"))
+        default: ("exclamationmark.triangle.fill", Color(hex: 0xE5484D), String(localized: "没成功"))
         }
-        let source = action.taskId == nil ? "聊天里" : action.isFromSubtask ? "子任务「\(action.taskTitle ?? "")」" : "任务「\(action.taskTitle ?? "")」"
+        let title = action.taskTitle ?? ""
+        let source = action.taskId == nil ? String(localized: "聊天里") : action.isFromSubtask ? String(localized: "子任务「\(title)」") : String(localized: "任务「\(title)」")
 
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
@@ -2577,7 +2566,7 @@ struct NaiwaProfileSheet: View {
 
     private var alwaysAllowedSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("始终允许", count: nil)
+            sectionTitle(String(localized: "始终允许"), count: nil)
             VStack(spacing: 0) {
                 ForEach(Array(store.alwaysAllowed.enumerated()), id: \.element) { index, key in
                     if index > 0 { Divider() }
@@ -2610,7 +2599,7 @@ struct NaiwaProfileSheet: View {
         let visible = showAllRuns ? store.runs : Array(store.runs.prefix(3))
 
         return VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("最近运行", count: nil)
+            sectionTitle(String(localized: "最近运行"), count: nil)
 
             VStack(spacing: 0) {
                 ForEach(Array(visible.enumerated()), id: \.element.id) { index, run in
@@ -2636,7 +2625,7 @@ struct NaiwaProfileSheet: View {
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(softInk)
                             } else if run.status != "success" && run.status != "done" && run.status != "completed" {
-                                Text(run.status == "failed" ? "没跑成" : run.status)
+                                Text(run.status == "failed" ? String(localized: "没跑成") : run.status)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Color.red)
                             }
@@ -2669,7 +2658,7 @@ struct NaiwaProfileSheet: View {
     private var memoriesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                sectionTitle("\(store.agentName) 记住的事", count: nil)
+                sectionTitle(String(localized: "\(store.agentName) 记住的事"), count: nil)
                 Spacer()
                 Button {
                     memoryEditor = .new
@@ -2682,7 +2671,7 @@ struct NaiwaProfileSheet: View {
             }
 
             if store.memories.isEmpty {
-                emptyCard("还没有记忆", hint: "聊天里说「帮我记住…」，就会记在这")
+                emptyCard(String(localized: "还没有记忆"), hint: String(localized: "聊天里说「帮我记住…」，就会记在这"))
             } else {
                 ForEach(sortedMemories) { mem in
                     memoryCard(mem)
@@ -2773,18 +2762,18 @@ struct NaiwaProfileSheet: View {
 
     private var settingsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("账号与模型", count: nil)
+            sectionTitle(String(localized: "账号与模型"), count: nil)
 
             VStack(spacing: 0) {
-                infoRow("账号", store.currentUser?.displayName ?? "奶蛙用户")
+                infoRow(String(localized: "当前账号"), store.currentUser?.displayName ?? String(localized: "奶蛙用户"))
                 if let email = store.currentUser?.email, !email.isEmpty {
                     Divider()
-                    infoRow("邮箱", email)
+                    infoRow(String(localized: "邮箱"), email)
                 }
                 Divider()
                 Button { showModelSettings = true } label: {
                     HStack(spacing: 8) {
-                        infoRow("模型", modelSummary)
+                        infoRow(String(localized: "模型"), modelSummary)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(softInk)
@@ -2793,17 +2782,17 @@ struct NaiwaProfileSheet: View {
                 }
                 .buttonStyle(.plain)
                 Divider()
-                infoRow("时区", store.settings.timezone)
+                infoRow(String(localized: "时区"), store.settings.timezone)
             }
             .padding(.horizontal, 16)
             .background(card)
 
-            sectionTitle("外观", count: nil)
+            sectionTitle(String(localized: "外观"), count: nil)
                 .padding(.top, 8)
 
             appearancePicker
 
-            sectionTitle("演示", count: nil)
+            sectionTitle(String(localized: "演示"), count: nil)
                 .padding(.top, 8)
 
             VStack(alignment: .leading, spacing: 6) {
@@ -2824,9 +2813,9 @@ struct NaiwaProfileSheet: View {
     /// "这台 Mac 的默认模型" or "自带 · <model>".
     private var modelSummary: String {
         switch store.agentMode {
-        case .openai, .anthropic, .gemini: return "自带 · \(store.settings.model)"
-        case .demo: return "演示模式"
-        case .cloud: return "Mac 上的默认模型"
+        case .openai, .anthropic, .gemini: return String(localized: "自带 · \(store.settings.model)")
+        case .demo: return String(localized: "演示模式")
+        case .cloud: return String(localized: "Mac 上的默认模型")
         }
     }
 
@@ -2868,8 +2857,8 @@ struct NaiwaProfileSheet: View {
 
     private var accountActions: some View {
         VStack(spacing: 10) {
-            actionButton("清空对话", icon: "bubble.left.and.text.bubble.right", color: ink) { confirmClear = true }
-            actionButton("退出登录", icon: "rectangle.portrait.and.arrow.right", color: .red) { confirmSignOut = true }
+            actionButton(String(localized: "清空对话"), icon: "bubble.left.and.text.bubble.right", color: ink) { confirmClear = true }
+            actionButton(String(localized: "退出登录"), icon: "rectangle.portrait.and.arrow.right", color: .red) { confirmSignOut = true }
         }
     }
 
@@ -2942,32 +2931,16 @@ struct NaiwaProfileSheet: View {
     }
 
     private func relativeFuture(_ minutes: Int) -> String {
-        if minutes <= 0 { return "即将运行" }
-        if minutes < 60 { return "\(minutes) 分钟后" }
-        if minutes < 60 * 24 { return "\(minutes / 60) 小时后" }
-        return "\(minutes / (60 * 24)) 天后"
+        if minutes <= 0 { return String(localized: "即将运行") }
+        if minutes < 60 { return String(localized: "\(minutes) 分钟后") }
+        if minutes < 60 * 24 { return String(localized: "\(minutes / 60) 小时后") }
+        return String(localized: "\(minutes / (60 * 24)) 天后")
     }
 
     private func dateLabel(_ raw: String) -> String {
         guard let date = ISO8601Parser.parse(raw) else { return "" }
-        if Calendar.current.isDateInToday(date) { return "今天 " + Self.timeFormatter.string(from: date) }
-        if Calendar.current.isDateInYesterday(date) { return "昨天 " + Self.timeFormatter.string(from: date) }
-        return Self.dayTimeFormatter.string(from: date)
+        return ISO8601Parser.dayAndTime(date)
     }
-
-    /// Built once: every task, routine and approval row formats a date on each body pass.
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "HH:mm"
-        return f
-    }()
-    private static let dayTimeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "M月d日 HH:mm"
-        return f
-    }()
 }
 
 // MARK: - Inspiration Sheet (right lightbulb button)
@@ -2997,25 +2970,25 @@ private struct NaiwaInspirationSheet: View {
     }
 
     private let groups: [Group] = [
-        Group(title: "记住", emoji: "🧠", tint: .lilac, prompts: [
-            Prompt(emoji: "🧋", text: "帮我记住我喜欢喝冰燕麦拿铁"),
-            Prompt(emoji: "🥜", text: "记一下：我对花生过敏"),
-            Prompt(emoji: "🪞", text: "你都记得关于我的哪些事？"),
+        Group(title: String(localized: "记住"), emoji: "🧠", tint: .lilac, prompts: [
+            Prompt(emoji: "🧋", text: String(localized: "帮我记住我喜欢喝冰燕麦拿铁")),
+            Prompt(emoji: "🥜", text: String(localized: "记一下：我对花生过敏")),
+            Prompt(emoji: "🪞", text: String(localized: "你都记得关于我的哪些事？")),
         ]),
-        Group(title: "搜索", emoji: "🔎", tint: .sky, prompts: [
-            Prompt(emoji: "🌉", text: "搜一下旧金山周末有什么好玩的"),
-            Prompt(emoji: "🛸", text: "最近有什么值得看的科幻电影？"),
-            Prompt(emoji: "🌦️", text: "帮我查一下明天的天气"),
+        Group(title: String(localized: "搜索"), emoji: "🔎", tint: .sky, prompts: [
+            Prompt(emoji: "🌉", text: String(localized: "搜一下旧金山周末有什么好玩的")),
+            Prompt(emoji: "🛸", text: String(localized: "最近有什么值得看的科幻电影？")),
+            Prompt(emoji: "🌦️", text: String(localized: "帮我查一下明天的天气")),
         ]),
-        Group(title: "计划", emoji: "🗓️", tint: .mint, prompts: [
-            Prompt(emoji: "☀️", text: "每天早上帮我整理今日三件要事"),
-            Prompt(emoji: "🧳", text: "帮我规划一个周末两天的短途旅行"),
-            Prompt(emoji: "📌", text: "每周五提醒我复盘这周的工作"),
+        Group(title: String(localized: "计划"), emoji: "🗓️", tint: .mint, prompts: [
+            Prompt(emoji: "☀️", text: String(localized: "每天早上帮我整理今日三件要事")),
+            Prompt(emoji: "🧳", text: String(localized: "帮我规划一个周末两天的短途旅行")),
+            Prompt(emoji: "📌", text: String(localized: "每周五提醒我复盘这周的工作")),
         ]),
-        Group(title: "写作", emoji: "✍️", tint: .blush, prompts: [
-            Prompt(emoji: "🤒", text: "帮我写一条请假的消息给老板"),
-            Prompt(emoji: "💬", text: "把这段话改得更口语一点"),
-            Prompt(emoji: "🎂", text: "给朋友写一段生日祝福"),
+        Group(title: String(localized: "写作"), emoji: "✍️", tint: .blush, prompts: [
+            Prompt(emoji: "🤒", text: String(localized: "帮我写一条请假的消息给老板")),
+            Prompt(emoji: "💬", text: String(localized: "把这段话改得更口语一点")),
+            Prompt(emoji: "🎂", text: String(localized: "给朋友写一段生日祝福")),
         ]),
     ]
 
@@ -3112,7 +3085,7 @@ private struct NaiwaInspirationSheet: View {
     private var tabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                tab(title: "全部", emoji: "🗂", isOn: selected == nil) { selected = nil }
+                tab(title: String(localized: "全部"), emoji: "🗂", isOn: selected == nil) { selected = nil }
                 ForEach(groups) { g in
                     tab(title: g.title, emoji: g.emoji, isOn: selected == g.title) {
                         selected = selected == g.title ? nil : g.title

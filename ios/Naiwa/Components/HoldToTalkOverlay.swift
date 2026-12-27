@@ -77,7 +77,7 @@ struct VoiceOverlay: View {
 
     private var hint: String {
         if let error = voice.error { return error }
-        return voice.isCancelling ? "松开取消" : "松开发送 · 上滑取消"
+        return voice.isCancelling ? String(localized: "松开取消") : String(localized: "松开发送 · 上滑取消")
     }
 
     var body: some View {

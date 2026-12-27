@@ -36,9 +36,9 @@ struct NoticeScan: Codable, Hashable {
 
         var title: String {
             switch self {
-            case .daily: return "每天一次"
-            case .fourHours: return "每 4 小时一次"
-            case .off: return "关闭"
+            case .daily: return String(localized: "每天一次")
+            case .fourHours: return String(localized: "每 4 小时一次")
+            case .off: return String(localized: "不自动巡查")
             }
         }
     }
@@ -119,9 +119,7 @@ final class NoticeStore {
         if user != userID {
             reset()
             userID = user
-            #if DEBUG
             if store.isDemo { return loadDemo() }
-            #endif
             readCache()
         }
         await load()
@@ -221,13 +219,11 @@ final class NoticeStore {
         guard let agent, !isScanning else { return nil }
         isScanning = true
         defer { isScanning = false }
-        #if DEBUG
         if agent.isDemo {
             try? await Task.sleep(for: .seconds(1.5))
             scan?.lastAt = ISO8601DateFormatter().string(from: Date())
             return nil
         }
-        #endif
         return await changeScan(path: "/api/notices/scan", method: "POST", body: nil)
     }
 
@@ -299,35 +295,33 @@ final class NoticeStore {
             .write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    #if DEBUG
     private func loadDemo() {
         loaded = true
         func at(_ hours: Double) -> String { ISO8601DateFormatter().string(from: Date().addingTimeInterval(hours * 3600)) }
         scan = NoticeScan(every: .daily, running: false, lastAt: at(-1.2), error: nil)
         guard UserDefaults.standard.string(forKey: "naiwaDemo") != "empty" else { return }
         let list = [
-            Notice(id: "n1", title: "护照 1 月 20 日到期，早于你的东京行程",
-                   body: "日本要求入境时护照有效。加急换发大约 7 个工作日，这周约上还来得及。",
-                   weight: "urgent", topic: "证件到期", source: "证件夹 · 日历",
-                   action: .init(label: "让奶蛙帮我约", kind: "chat", value: "帮我查一下最近能约到的护照换发时间，要赶在东京行程之前拿到。"),
-                   dueAt: at(24 * 9), taskId: nil, status: .open, createdAt: at(-1.2), decidedAt: nil),
-            Notice(id: "n2", title: "周四 14:30 有两个会撞了",
-                   body: "「产品评审」和「和 Lisa 1:1」都在 14:30。Lisa 那场是你发起的，挪起来容易些。",
-                   weight: "fyi", topic: "日程冲突", source: "Google 日历",
-                   action: .init(label: "挪一下 1:1", kind: "chat", value: "把周四和 Lisa 的 1:1 挪到 15:30。"),
+            Notice(id: "n1", title: String(localized: "护照下个月到期，早于你的东京行程"),
+                   body: String(localized: "日本要求入境时护照有效。加急换发大约 7 个工作日，这周约上还来得及。"),
+                   weight: "urgent", topic: String(localized: "证件到期"), source: String(localized: "证件夹 · 日历"),
+                   action: .init(label: String(localized: "让奶蛙帮我约"), kind: "chat", value: String(localized: "帮我查一下最近能约到的护照换发时间，要赶在东京行程之前拿到。")),
+                   dueAt: at(24 * 27), taskId: nil, status: .open, createdAt: at(-1.2), decidedAt: nil),
+            Notice(id: "n2", title: String(localized: "周四 14:30 有两个会撞了"),
+                   body: String(localized: "「产品评审」和「和 Lisa 1:1」都在 14:30。Lisa 那场是你发起的，挪起来容易些。"),
+                   weight: "fyi", topic: String(localized: "日程冲突"), source: String(localized: "Google 日历"),
+                   action: .init(label: String(localized: "挪一下 1:1"), kind: "chat", value: String(localized: "把周四和 Lisa 的 1:1 挪到 15:30。")),
                    dueAt: nil, taskId: nil, status: .open, createdAt: at(-1.2), decidedAt: nil),
-            Notice(id: "n3", title: "「比价 AirPods」没做成",
-                   body: "商家页面打不开，换个说法再试试。",
-                   weight: "fyi", topic: "任务失败", source: "后台任务",
-                   action: .init(label: "看看怎么回事", kind: "task", value: "t_fail"),
+            Notice(id: "n3", title: String(localized: "「比价 AirPods」没做成"),
+                   body: String(localized: "商家页面打不开，换个说法再试试。"),
+                   weight: "fyi", topic: String(localized: "任务失败"), source: String(localized: "后台任务"),
+                   action: .init(label: String(localized: "看看怎么回事"), kind: "task", value: "t_fail"),
                    dueAt: nil, taskId: "t_fail", status: .open, createdAt: at(-24), decidedAt: nil),
-            Notice(id: "n4", title: "房东问 12 月房租什么时候转", body: "邮件是周二发来的，还没有回。",
-                   weight: "fyi", topic: "邮件待回", source: "Gmail", action: nil,
+            Notice(id: "n4", title: String(localized: "房东问这个月房租什么时候转"), body: String(localized: "邮件是周二发来的，还没有回。"),
+                   weight: "fyi", topic: String(localized: "邮件待回"), source: "Gmail", action: nil,
                    dueAt: nil, taskId: nil, status: .done, createdAt: at(-60), decidedAt: at(-40)),
         ]
         all = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
     }
-    #endif
 }
 
 /// Dates on 留意's cards. A due date may be a plain day.
@@ -348,37 +342,54 @@ enum NoticeTime {
     static func ago(_ raw: String?) -> String {
         guard let date = date(raw) else { return "" }
         let minutes = Int(Date().timeIntervalSince(date) / 60)
-        if minutes < 1 { return "刚刚" }
-        if minutes < 60 { return "\(minutes) 分钟前" }
-        if Calendar.current.isDateInToday(date) { return "\(minutes / 60) 小时前" }
+        if minutes < 1 { return String(localized: "刚刚") }
+        if minutes < 60 { return String(localized: "\(minutes) 分钟前") }
+        if Calendar.current.isDateInToday(date) { return String(localized: "\(minutes / 60) 小时前") }
         return ISO8601Parser.dayTime(ISO8601DateFormatter().string(from: date))
     }
 
-    /// "今天 08:30" / "昨天 18:00" / "12月20日 18:00".
-    static func moment(_ raw: String?) -> String? {
-        guard let raw, let date = date(raw) else { return nil }
-        return (Calendar.current.isDateInToday(date) ? "今天 " : "") + ISO8601Parser.dayTime(raw)
+    /// When the last patrol was: "奶蛙 今天 08:30 看过一遍" / "奶蛙 12月20日 18:00 看过一遍".
+    static func checked(_ raw: String?) -> String? {
+        guard let date = date(raw) else { return nil }
+        let time = clock(date)
+        if Calendar.current.isDateInToday(date) { return String(localized: "奶蛙 今天 \(time) 看过一遍") }
+        if Calendar.current.isDateInYesterday(date) { return String(localized: "奶蛙 昨天 \(time) 看过一遍") }
+        return String(localized: "奶蛙 \(monthDay(date)) \(time) 看过一遍")
     }
+
+    private static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+    private static func monthDay(_ date: Date) -> String { date.formatted(.dateTime.month().day()) }
 
     static func due(_ raw: String?) -> (text: String, late: Bool)? {
         guard let raw, let date = date(raw) else { return nil }
         let calendar = Calendar.current
-        let plainDay = raw.count == 10
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: date)).day ?? 0
+        // A plain day, or midnight, has no time worth showing.
+        let plainDay = raw.count == 10
         let late = plainDay ? days < 0 : date < Date()
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "M月d日"
-        var text = switch days {
-        case 0: "今天"
-        case 1: "明天"
-        case 2: "后天"
-        case -1: "昨天"
-        default: f.string(from: date)
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        if plainDay || (parts.hour == 0 && parts.minute == 0) {
+            let text = switch (days, late) {
+            case (0, false): String(localized: "今天 截止")
+            case (1, _): String(localized: "明天 截止")
+            case (2, _): String(localized: "后天 截止")
+            case (0, true): String(localized: "今天 已过期")
+            case (-1, _): String(localized: "昨天 已过期")
+            case (_, false): String(localized: "\(monthDay(date)) 截止")
+            case (_, true): String(localized: "\(monthDay(date)) 已过期")
+            }
+            return (text, late)
         }
-        f.dateFormat = "HH:mm"
-        let time = f.string(from: date)
-        if !plainDay, time != "00:00" { text += " " + time }
-        return (late ? "\(text) 已过期" : "\(text) 截止", late)
+        let time = clock(date)
+        let text = switch (days, late) {
+        case (0, false): String(localized: "今天 \(time) 截止")
+        case (1, _): String(localized: "明天 \(time) 截止")
+        case (2, _): String(localized: "后天 \(time) 截止")
+        case (0, true): String(localized: "今天 \(time) 已过期")
+        case (-1, _): String(localized: "昨天 \(time) 已过期")
+        case (_, false): String(localized: "\(monthDay(date)) \(time) 截止")
+        case (_, true): String(localized: "\(monthDay(date)) \(time) 已过期")
+        }
+        return (text, late)
     }
 }
