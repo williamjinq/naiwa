@@ -1,3 +1,4 @@
+import { tr, type Lang } from '../i18n';
 import { shortId } from '../auth';
 import type { D1AgentStore } from '../d1Store';
 import { pushToUser } from '../push';
@@ -102,6 +103,8 @@ export async function buildToolkit(
     opts.origin === 'chat' ? store.getUserValue(userId, SUGGEST_DISMISSED_KEY).catch(() => null) : Promise.resolve(null),
   ]);
   const tz = settings.timezone;
+  const lang = settings.language;
+  const t = (zh: string, en: string) => tr(lang, zh, en);
   const active = connectors.filter((c) => c.status === 'active');
   // Every kind can have several accounts (work + personal Gmail, two Notion workspaces, …).
   const googles = active.filter((c) => c.kind === 'google_calendar');
@@ -128,7 +131,7 @@ export async function buildToolkit(
       write: true,
       // Every command is different, and a web page could talk the agent into a bad one: always ask.
       allowAlways: false,
-      label: '在你的 Mac 上执行命令',
+      label: t('在你的 Mac 上执行命令', 'Run a command on your Mac'),
       color: 'peach',
       spec: {
         name: MAC_RUN_TOOL,
@@ -150,7 +153,7 @@ export async function buildToolkit(
         if (!command) throw new Error('command is required');
         const { output, exitCode } = await new Computer(env, opts.taskId ?? 'approved').exec(command, 120, true);
         if (exitCode !== 0) throw new Error(`exit ${exitCode}: ${output.trim().slice(-600) || 'no output'}`);
-        return { output: { exitCode, output: output.slice(-8000) }, detail: output.trim().slice(-600) || '完成了', untrusted: 'mac' };
+        return { output: { exitCode, output: output.slice(-8000) }, detail: output.trim().slice(-600) || t('完成了', 'Done'), untrusted: 'mac' };
       },
     });
   }
@@ -214,10 +217,10 @@ export async function buildToolkit(
         events = events
           .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
           .slice(0, 80)
-          .map((e) => ({ ...e, startLocal: e.allDay ? e.start.slice(0, 10) : formatLocal(e.start, tz) }));
+          .map((e) => ({ ...e, startLocal: e.allDay ? e.start.slice(0, 10) : formatLocal(e.start, tz, lang) }));
         return {
           output: {
-            range: { from: formatLocal(timeMin, tz), to: formatLocal(timeMax, tz) },
+            range: { from: formatLocal(timeMin, tz, lang), to: formatLocal(timeMax, tz, lang) },
             events,
             ...(errors.length ? { errors } : {}),
             ...(snapshot?.calendar && !only ? { iphoneSyncedAt: snapshot.capturedAt } : {}),
@@ -273,7 +276,7 @@ export async function buildToolkit(
         };
         const { c, name } = pickAccount(calendars, args.calendar);
         const created = c.kind === 'outlook' ? await outlookCreateEvent(await token(c), ev) : await googleCreateEvent(await token(c), ev);
-        return { output: { created: true, calendar: name, ...created, startLocal: formatLocal(ev.startIso, tz) }, detail: `${ev.title} · ${formatLocal(ev.startIso, tz)}` };
+        return { output: { created: true, calendar: name, ...created, startLocal: formatLocal(ev.startIso, tz, lang) }, detail: `${ev.title} · ${formatLocal(ev.startIso, tz, lang)}` };
       },
     });
   }
@@ -733,7 +736,7 @@ export async function buildToolkit(
     ...gmails.map((c) => `- Gmail (${c.label})`),
     ...outlooks.map((c) => `- Outlook mail & calendar (${c.label})`),
     ...notions.map((c) => `- Notion (${c.label}) — notion_* tools`),
-    snapshot?.calendar && `- iPhone Calendar (synced ${formatLocal(snapshot.capturedAt, tz)})`,
+    snapshot?.calendar && `- iPhone Calendar (synced ${formatLocal(snapshot.capturedAt, tz, lang)})`,
     snapshot?.reminders && '- iPhone Reminders (read-only)',
     snapshot?.health && '- Apple Health (daily totals)',
     ...appKinds.flatMap((kind) => {
@@ -802,11 +805,11 @@ ${notConnectedRule} iPhone Calendar, Reminders and Apple Health are turned on in
     promptBlock,
 
     async execute(name, args) {
-      if (name === SUGGEST_TOOL && suggestSpec) return suggestConnector(args, suggestable.map((e) => e.kind));
+      if (name === SUGGEST_TOOL && suggestSpec) return suggestConnector(args, suggestable.map((e) => e.kind), lang);
       const tool = byName.get(name);
       if (opts.readOnly && (tool ? tool.write : !OWN_READS.has(name))) {
         return {
-          event: { id: shortId('tool'), name, label: '这步不能做', status: 'error', detail: name, color: 'blush' },
+          event: { id: shortId('tool'), name, label: t('这步不能做', 'Not allowed here'), status: 'error', detail: name, color: 'blush' },
           output: { error: 'This run can only read.' },
         };
       }
@@ -816,13 +819,13 @@ ${notConnectedRule} iPhone Calendar, Reminders and Apple Health are turned on in
       // Invisible and direction-changing characters could make the card read differently from what runs.
       if (name === MAC_RUN_TOOL && /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(String(args.command ?? ''))) {
         return {
-          event: { id: shortId('tool'), name, label: tool.label, status: 'error', detail: '命令里有看不见的字符', color: 'blush' },
+          event: { id: shortId('tool'), name, label: tool.label, status: 'error', detail: t('命令里有看不见的字符', 'The command has invisible characters in it'), color: 'blush' },
           output: { error: 'The command contains invisible or control characters; write it without them.' },
         };
       }
       if (name === MAC_RUN_TOOL && String(args.command ?? '').length > MAX_MAC_COMMAND) {
         return {
-          event: { id: shortId('tool'), name, label: tool.label, status: 'error', detail: '命令太长', color: 'blush' },
+          event: { id: shortId('tool'), name, label: tool.label, status: 'error', detail: t('命令太长', 'The command is too long'), color: 'blush' },
           output: { error: `The user has to read the whole command: keep it under ${MAX_MAC_COMMAND} characters, or split it into steps.` },
         };
       }
@@ -830,7 +833,7 @@ ${notConnectedRule} iPhone Calendar, Reminders and Apple Health are turned on in
       const action = await cstore.addAction(userId, { toolKey: tool.key, label: tool.label, summary, args, allowAlways: tool.allowAlways, taskId: opts.taskId });
       if (opts.origin !== 'chat') {
         await pushToUser(store, env, userId, {
-          title: `需要你确认：${tool.label}`,
+          title: t(`需要你确认：${tool.label}`, `Needs your OK: ${tool.label}`),
           body: summary.split('\n')[0].slice(0, 120),
           threadId: 'approval',
           data: { kind: 'approval', actionId: action.id },
@@ -918,7 +921,7 @@ function calendarTitle({ c, name }: NamedAccount): string {
 }
 
 /** The card itself is the event: the app renders events carrying `connector` as a connect card. */
-function suggestConnector(args: Record<string, unknown>, allowed: string[]): ToolExecutionResult {
+function suggestConnector(args: Record<string, unknown>, allowed: string[], lang: Lang): ToolExecutionResult {
   const kind = String(args.app || '');
   const entry = CATALOG_BY_KIND[kind];
   if (!entry || !allowed.includes(kind)) {
@@ -933,7 +936,7 @@ function suggestConnector(args: Record<string, unknown>, allowed: string[]): Too
       name: SUGGEST_TOOL,
       label: `Connect ${entry.name}`,
       status: 'done',
-      detail: String(args.reason || entry.blurb).slice(0, 80),
+      detail: String(args.reason || tr(lang, entry.blurb, entry.blurbEn)).slice(0, 80),
       color: 'butter',
       connector: kind,
     },

@@ -1,3 +1,5 @@
+import { LANGUAGE_KEY, parseLang, ROUTINE_NOTE, tr, userLang, type Lang } from './i18n';
+import { VERSION } from './version';
 import { spacePlan } from './spacePlan';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
@@ -40,6 +42,8 @@ type AppEnv = {
     store: D1AgentStore;
     user: UserProfile;
     sessionToken: string;
+    /** The app's language on this request, else the user's last one. */
+    lang: Lang;
   };
 };
 
@@ -50,7 +54,8 @@ app.use('*', cors());
 // Anything that throws: a short human line for the app, the details only in the logs.
 app.onError((err, c) => {
   console.error(`${c.req.method} ${new URL(c.req.url).pathname} failed`, err);
-  return c.json({ error: '奶蛙这边出了点问题，稍后再试一下' }, 500);
+  const lang = c.get('lang') ?? parseLang(c.req.header('X-Naiwa-Language')) ?? 'zh';
+  return c.json({ error: tr(lang, '奶蛙这边出了点问题，稍后再试一下', 'Something went wrong on Naiwa\'s side. Try again in a moment.') }, 500);
 });
 
 app.use('*', async (c, next) => {
@@ -62,7 +67,7 @@ app.get('/health', (c) =>
   c.json({
     ok: true,
     service: 'naiwa-cf-worker',
-    version: '0.4.0',
+    version: VERSION,
     model: c.env.LLM_MODEL || 'gemini-4-neon',
     time: new Date().toISOString(),
   }),
@@ -80,7 +85,7 @@ app.use('/internal/*', async (c, next) => {
 /** A session for this Mac's owner, once a phone has presented a valid pairing code. */
 app.post('/internal/session', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { name?: string };
-  return c.json(await c.get('store').upsertOAuthUser({ provider: 'mac', providerSub: 'owner', email: 'owner@naiwa.local', displayName: body.name || null }));
+  return c.json(await c.get('store').upsertOAuthUser({ provider: 'mac', providerSub: 'owner', email: 'owner@naiwa.local', displayName: body.name || null, language: parseLang(c.req.header('X-Naiwa-Language')) }));
 });
 
 app.post('/internal/tick', (c) => {
@@ -114,7 +119,7 @@ app.post('/api/auth/register', async (c) => {
     return c.json({ error: 'Password must be at least 6 characters.' }, 400);
   }
   try {
-    const result = await store.registerUser({ email, password, displayName: body.displayName });
+    const result = await store.registerUser({ email, password, displayName: body.displayName, language: parseLang(c.req.header('X-Naiwa-Language')) });
     return c.json(result, 201);
   } catch (err) {
     if (err instanceof Error && err.message === 'EMAIL_EXISTS') {
@@ -157,6 +162,7 @@ app.post('/api/auth/apple', async (c) => {
       providerSub: claims.sub,
       email: claims.email || body.email || null,
       displayName: body.fullName || null,
+      language: parseLang(c.req.header('X-Naiwa-Language')),
     });
     return c.json(result);
   } catch (err) {
@@ -293,6 +299,10 @@ app.use('/api/*', async (c, next) => {
   }
   c.set('user', user);
   c.set('sessionToken', token);
+  // Kept for what happens without a request: background tasks, routines, pushes.
+  const sent = parseLang(c.req.header('X-Naiwa-Language'));
+  if (sent && sent !== (await c.get('store').getUserValue(user.id, LANGUAGE_KEY))) await c.get('store').setUserValue(user.id, LANGUAGE_KEY, sent);
+  c.set('lang', sent ?? (await userLang(c.env.DB, user.id)));
   return next();
 });
 
@@ -512,7 +522,7 @@ app.post('/api/chat', async (c) => {
     return c.json({ userMessage: { ...userMsg, reactions }, message: outcome.message });
   } catch (err) {
     console.error('chat (non-streaming) failed', err);
-    return c.json({ error: turnErrorText(err) }, 500);
+    return c.json({ error: turnErrorText(err, c.get('lang')) }, 500);
   }
 });
 
@@ -560,7 +570,7 @@ app.post('/api/chat/stream', async (c) => {
     history = await store.listMessages(user.id, 20);
     const target = history.find((m) => m.id === messageId);
     const isLatest = history.filter((m) => m.role === 'assistant').at(-1)?.id === messageId;
-    message = reactionNotice(emoji, reactedLine(target?.content ?? '', body.reaction.part, body.reaction.partText), isLatest);
+    message = reactionNotice(c.get('lang'), emoji, reactedLine(target?.content ?? '', body.reaction.part, body.reaction.partText), isLatest);
   } else {
     const parsed = parseChatImages(body.images);
     if ('error' in parsed) return c.json({ error: parsed.error }, 400);
@@ -691,10 +701,14 @@ function reactedLine(content: string, part: unknown, partText: unknown): string 
 }
 
 /** What the model sees when the user taps a reaction instead of typing. */
-function reactionNotice(emoji: string, replyText: string, isLatest: boolean): string {
+export function reactionNotice(lang: Lang, emoji: string, replyText: string, isLatest: boolean): string {
   const snippet = replyText.replace(/\s+/g, ' ').trim().slice(0, 80);
-  const which = isLatest ? '你刚才的回复' : '你之前的一条回复';
-  return `[用户没有打字，只是对${which}点了 ${emoji}：「${snippet}${replyText.length > 80 ? '…' : ''}」]`;
+  const cut = `${snippet}${replyText.length > 80 ? '…' : ''}`;
+  return tr(
+    lang,
+    `[用户没有打字，只是对${isLatest ? '你刚才的回复' : '你之前的一条回复'}点了 ${emoji}：「${cut}」]`,
+    `[User didn't type, only tapped ${emoji} on ${isLatest ? 'your last reply' : 'an earlier reply of yours'}: "${cut}"]`,
+  );
 }
 
 const MAX_REACTIONS = 8;
@@ -840,14 +854,14 @@ app.get('/api/memory/profile', async (c) => {
 app.post('/api/spaces/preview', async (c) => {
   const body = await c.req.json<{ input?: string }>().catch(() => null);
   if (typeof body?.input !== 'string' || !body.input.trim() || body.input.length > 12000) {
-    return c.json({ error: '请提供不超过 12000 字的内容。' }, 400);
+    return c.json({ error: tr(c.get('lang'), '请提供不超过 12000 字的内容。', 'Give it some text, up to 12,000 characters.') }, 400);
   }
   const brain = await resolveEffectiveBrain(c.get('user').id, c.get('store'), c.env, 'chat');
-  if (brain.provider === 'demo' || !brain.apiKey) return c.json({ error: '请先配置模型，或使用本机整理。' }, 409);
+  if (brain.provider === 'demo' || !brain.apiKey) return c.json({ error: tr(c.get('lang'), '请先配置模型，或使用本机整理。', 'Set up a model first.') }, 409);
   try {
-    return c.json(await spacePlan(brain, body.input));
+    return c.json(await spacePlan(brain, body.input, c.get('lang')));
   } catch {
-    return c.json({ error: '暂时不能生成有效的空间，请重试或使用本机整理。' }, 502);
+    return c.json({ error: tr(c.get('lang'), '暂时不能生成有效的空间，请重试或使用本机整理。', "Couldn't make a space out of that. Try again.") }, 502);
   }
 });
 
@@ -925,7 +939,7 @@ app.put('/api/settings', async (c) => {
   if (body.provider !== undefined && !isProvider(body.provider)) return c.json({ error: 'Unknown provider.' }, 400);
   if (body.baseUrl !== undefined) {
     const baseUrl = body.baseUrl.trim() ? normalizeBaseUrl(body.baseUrl) : defaultBaseUrl(body.provider ?? 'openai');
-    if (!baseUrl) return c.json({ error: '服务地址要是 http(s):// 开头的网址。' }, 400);
+    if (!baseUrl) return c.json({ error: tr(c.get('lang'), '服务地址要是 http(s):// 开头的网址。', "That server address isn't a full web address.") }, 400);
     body.baseUrl = baseUrl;
   }
   const updated = await c.get('store').updateSettings(c.get('user').id, body);
@@ -939,21 +953,21 @@ app.put('/api/settings', async (c) => {
 async function draftBrain(c: Context<AppEnv>): Promise<ResolvedBrain | Response> {
   const body = (await c.req.json().catch(() => ({}))) as { provider?: string; baseUrl?: string; model?: string; apiKey?: string };
   if (!isProvider(body.provider) || !BYO_PROVIDERS.includes(body.provider as ByoProvider)) {
-    return c.json({ error: '选一个提供方：OpenAI 兼容、Anthropic 或 Gemini。' }, 400);
+    return c.json({ error: tr(c.get('lang'), '选一个提供方：OpenAI 兼容、Anthropic 或 Gemini。', 'Pick a provider: OpenAI-compatible, Anthropic or Gemini.') }, 400);
   }
   const provider = body.provider as ByoProvider;
   const baseUrl = body.baseUrl?.trim() ? normalizeBaseUrl(body.baseUrl) : defaultBaseUrl(provider);
-  if (!baseUrl) return c.json({ error: '服务地址要是 http(s):// 开头的网址。' }, 400);
+  if (!baseUrl) return c.json({ error: tr(c.get('lang'), '服务地址要是 http(s):// 开头的网址。', "That server address isn't a full web address.") }, 400);
   const apiKey = body.apiKey?.trim() || (await c.get('store').savedKeyFor(c.get('user').id, provider, baseUrl));
-  if (!apiKey) return c.json({ error: '先填 API Key。' }, 400);
+  if (!apiKey) return c.json({ error: tr(c.get('lang'), '先填 API Key。', 'Enter an API key first.') }, 400);
   return { provider, baseUrl, model: body.model?.trim() ?? '', apiKey };
 }
 
 app.post('/api/settings/test', async (c) => {
   const brain = await draftBrain(c);
   if (brain instanceof Response) return brain;
-  if (!brain.model) return c.json({ error: '先填模型名。' }, 400);
-  return c.json(await testBrain(brain));
+  if (!brain.model) return c.json({ error: tr(c.get('lang'), '先填模型名。', 'Enter a model name first.') }, 400);
+  return c.json(await testBrain(brain, c.get('lang')));
 });
 
 app.post('/api/settings/models', async (c) => {
@@ -965,6 +979,15 @@ app.post('/api/settings/models', async (c) => {
     return c.json({ models: [], error: err instanceof Error ? err.message : String(err) });
   }
 });
+
+function englishRoutineBrief(routine: Routine): string {
+  const label = routine.scheduleLabel;
+  return `${routine.prompt}${ROUTINE_NOTE.en}, "${routine.name}". It runs by itself ${routine.runOnce ? 'once, at its time' : `on this schedule: ${label}`}. The user may not be around and can't be asked: settle anything unclear with the most sensible assumption. Write the result as a short note to the user, in English unless the request is in another language: what matters first; if there is nothing worth saying, one sentence is enough. ${
+    routine.runOnce
+      ? 'The result goes straight to the chat, so it needs no Heads-up card.'
+      : 'The result does not go to the chat. So when it needs the user to look or decide, put a card in Heads-up with add_notice: the title is the most pressing point, action is { kind: "task", value: "", label: "View report" }, and leave out key. A briefing the user asked for counts as needing a look; a watch on a price or on tickets only counts once the condition is met: no change, no card.'
+  })`;
+}
 
 /**
  * A routine run is a background task: it gets a worker's full toolkit and budget, and its result goes
@@ -978,19 +1001,18 @@ async function executeRoutine(
   env: WorkerEnv,
 ): Promise<RoutineRun> {
   const startedAt = new Date().toISOString();
+  const lang = await userLang(env.DB, userId);
   const run = await store.addRoutineRun(userId, {
     routineId: routine.id,
     routineName: routine.name,
     emoji: routine.emoji,
     status: 'running',
-    summary: '进行中',
+    summary: tr(lang, '进行中', 'Running'),
     output: '',
     startedAt,
     finishedAt: null,
   });
-  const brief = `${routine.prompt}
-
-（这是用户设置的定时任务「${routine.name}」，${routine.runOnce ? '到点自动运行一次' : `按「${routine.scheduleLabel}」自动运行`}。用户此刻不一定在线，不能提问：遇到不确定的按最合理的假设处理。结果写成给用户的简短通知：先说重点；如果没什么值得说的，一句话说明即可。${
+  const brief = lang === 'en' ? englishRoutineBrief(routine) : `${routine.prompt}${ROUTINE_NOTE.zh}「${routine.name}」，${routine.runOnce ? '到点自动运行一次' : `按「${routine.scheduleLabel}」自动运行`}。用户此刻不一定在线，不能提问：遇到不确定的按最合理的假设处理。结果写成给用户的简短通知：先说重点；如果没什么值得说的，一句话说明即可。${
     routine.runOnce
       ? '结果会直接发到聊天里，不用再放「留意」。'
       : '结果不会发到聊天里，所以：这次的结果需要用户看一眼或做决定时，用 add_notice 放一张卡片到「留意」，标题写最要紧的那一条，action 用 { kind: "task", value: "", label: "看报告" }，不填 key。用户专门要的简报算需要看；盯价格、盯余票这类，只有条件满足了才算，没变化就不要放。'
@@ -1004,7 +1026,7 @@ async function executeRoutine(
     await noticeTaskEnded(env, store, userId, task).catch(() => {});
     if (routine.runOnce) await pushToUser(store, env, userId, {
       title: routine.name,
-      body: '这次定时任务没跑成，回来看看怎么回事。',
+      body: tr(lang, '这次定时任务没跑成，回来看看怎么回事。', "This one didn't run. Open Naiwa to see what happened."),
       threadId: 'routine',
       data: { kind: 'routine' },
     });

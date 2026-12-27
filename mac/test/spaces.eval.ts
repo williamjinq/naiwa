@@ -14,7 +14,8 @@ import { chromium, type Page } from 'playwright-core';
  */
 type Space = { id: string; title: string; symbol: string; summary: string; data: Record<string, unknown>; rev: number; taskId: string | null };
 type Task = { id: string; title: string; status: string; error?: string; brief: string };
-type Reply = { text: string; tools: string[] };
+type Reply = { text: string; tools: string[]; labels: string };
+type Message = { role: string; content: string; toolEvents: Array<{ name: string; label: string; detail: string; taskId?: string }> };
 interface Ctx {
   say(text: string): Promise<Reply>;
   build(prompt: string, spaceId?: string): Promise<Task>;
@@ -23,6 +24,9 @@ interface Ctx {
   newest(seenBefore: Set<string>): Promise<Task>;
   spaces(): Promise<Space[]>;
   tasks(): Promise<Task[]>;
+  steps(task: Task): Promise<Array<{ label: string; detail: string }>>;
+  /** The chat message that brought the task's result back. */
+  relayed(task: Task): Promise<{ content: string; toolEvents: Array<{ label: string; detail: string }> }>;
   open(space: Space, name: string): Promise<Page>;
   get(id: string): Promise<Space>;
 }
@@ -34,7 +38,57 @@ const has = (space: Space, ...words: string[]) => {
   const all = JSON.stringify(space.data);
   for (const w of words) ok(all.includes(w), `data is missing ${w}: ${all.slice(0, 400)}`);
 };
+const CHINESE = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/;
+/** The Mac owner's own name may be Chinese, and may be used. */
+let owner = '';
+const english = (what: string, said: string) => {
+  // Also as the initial on an avatar.
+  const text = [owner, ...owner].filter(Boolean).reduce((t, name) => t.replaceAll(name, ''), said);
+  const at = text.search(CHINESE);
+  ok(at < 0, `${what} has Chinese in it: …${text.slice(Math.max(0, at - 60), at + 60)}…`);
+};
+/** The app's language, sent with every request. */
+let language = 'zh-Hans';
 const settle = (page: Page) => page.waitForTimeout(700);
+
+/** What a page shows across its tabs, if it has any; ends on the first one. */
+async function everyTab(page: Page): Promise<string> {
+  const tabs = page.locator('.seg').first().locator('[data-act]:visible');
+  let all = await page.locator('body').innerText();
+  for (let i = (await tabs.count()) - 1; i >= 0; i--) {
+    await tabs.nth(i).click();
+    await settle(page);
+    all += `\n${await page.locator('body').innerText()}`;
+  }
+  return all;
+}
+
+/** 480, 200 and 60 split four ways; then one more bill of 40. */
+async function bills(page: Page, add: RegExp, what: string): Promise<void> {
+  const text = await everyTab(page);
+  ok(/740/.test(text), `total 740 is not shown: ${text.slice(0, 300)}`);
+  // As balances (295, −125, −185) or as transfers (185 + 110 to me, 15 to 小林).
+  ok(/185/.test(text) && ((/295/.test(text) && /125/.test(text)) || (/110/.test(text) && /15\b/.test(text))), `the settlement is wrong: ${text.slice(0, 300)}`);
+  // Add a bill of 40: the total follows, and it is stored.
+  const adds = page.locator('[data-act]:visible').filter({ hasText: add });
+  if (!(await page.locator('form:visible').count())) {
+    // Adding may live on the tab with the bills.
+    if (!(await adds.count())) await page.locator('.seg [data-act]:visible').filter({ hasText: /bill|expense|账|明细/i }).first().click();
+    await settle(page);
+    if (!(await page.locator('form:visible').count())) await adds.first().click();
+  }
+  await settle(page);
+  const form = page.locator('form:visible').first();
+  for (const input of await form.locator('input:visible').all()) {
+    const type = (await input.getAttribute('type')) ?? 'text';
+    const numeric = type === 'number' || /numeric|decimal/.test((await input.getAttribute('inputmode')) ?? '');
+    if (numeric) await input.fill('40');
+    else if (type === 'text') await input.fill(what);
+  }
+  await form.locator('button:not([type=button]):visible').last().click();
+  await settle(page);
+  ok(/780/.test(await everyTab(page)), 'after adding 40 the total is not 780');
+}
 
 const CASES: Record<string, (c: Ctx) => Promise<void>> = {
   // One story: made in chat, ticked on the phone, ticked from chat, then changed without losing anything.
@@ -64,34 +118,24 @@ const CASES: Record<string, (c: Ctx) => Promise<void>> = {
     ok(changed.id === made.id, 'the change made a second space');
     for (const w of ['推车', '退烧药']) ok(Object.values(item(changed, w) ?? {}).includes(true), `${w} lost its tick in the change`);
     const after = await c.open(changed, 'packing-filter');
-    const chip = after.locator('[data-act]:visible').filter({ hasText: /^妈妈/ }).first();
-    ok(await chip.count(), 'no filter for 妈妈');
-    await chip.click();
+    // Every row may carry a 妈妈 tag that reassigns it; the filter is the one there are few of.
+    const moms = after.locator('[data-act]:visible').filter({ hasText: /^\s*妈妈/ });
+    const acts = await moms.evaluateAll((els) => els.map((e) => (e as unknown as { dataset: { act: string } }).dataset.act));
+    ok(acts.length, 'no filter for 妈妈');
+    const times = (a: string) => acts.filter((x) => x === a).length;
+    await moms.nth(acts.indexOf([...acts].sort((a, b) => times(a) - times(b))[0])).click();
     await settle(after);
     const shown = await after.locator('body').innerText();
-    ok(shown.includes('推车') && !shown.includes('护照'), 'filtering by 妈妈 should show 推车 and hide 护照');
+    // By full names: a summary of the must-haves on top may well keep saying 护照.
+    const dads = objects(changed.data).filter((o) => Object.values(o).includes('爸爸')).map((o) => String(o.title ?? o.name ?? o.text ?? '')).filter(Boolean);
+    const left = dads.length ? dads.filter((n) => shown.includes(n)) : ['护照'].filter((n) => shown.includes(n));
+    ok(shown.includes('推车') && left.length <= dads.length / 4, `filtering by 妈妈 should show 推车 and hide what 爸爸 packs, still there: ${left.join('、')}`);
   },
 
   async split(c) {
     const s = await c.finish(await c.build('聚餐 AA：我、小林、阿May、老陈四个人。火锅 480 我付的，KTV 200 小林付的，打车 60 阿May付的，都是四个人平摊。要能继续加账，自动算谁该给谁多少。'));
     const page = await c.open(s, 'split');
-    const text = await page.locator('body').innerText();
-    ok(/740/.test(text), `total 740 is not shown: ${text.slice(0, 300)}`);
-    // As balances (295, −125, −185) or as transfers (185 + 110 to me, 15 to 小林).
-    ok(/185/.test(text) && ((/295/.test(text) && /125/.test(text)) || (/110/.test(text) && /15\b/.test(text))), `the settlement is wrong: ${text.slice(0, 300)}`);
-    // Add a bill of 40: the total follows, and it is stored.
-    if (!(await page.locator('form:visible').count())) await page.locator('[data-act]:visible').filter({ hasText: /加|记/ }).first().click();
-    await settle(page);
-    const form = page.locator('form:visible').first();
-    for (const input of await form.locator('input:visible').all()) {
-      const type = (await input.getAttribute('type')) ?? 'text';
-      const numeric = type === 'number' || /numeric|decimal/.test((await input.getAttribute('inputmode')) ?? '');
-      if (numeric) await input.fill('40');
-      else if (type === 'text') await input.fill('奶茶');
-    }
-    await form.locator('button:not([type=button]):visible').last().click();
-    await settle(page);
-    ok(/780/.test(await page.locator('body').innerText()), 'after adding 40 the total is not 780');
+    await bills(page, /加|记/, '奶茶');
     has(await c.get(s.id), '奶茶');
   },
 
@@ -123,6 +167,30 @@ const CASES: Record<string, (c: Ctx) => Promise<void>> = {
     ok(/\d+[^\n]{0,30}(St|Ave|Dr|Blvd|Pier|Street|Avenue|Way|Rd|Plaza|Embarcadero|街|路)/i.test(text), `no real address: ${text.slice(0, 400)}`);
   },
 
+  // Someone whose app is in English: not a word of Chinese anywhere, and the sums still work.
+  async english(c) {
+    const before = new Set((await c.tasks()).map((t) => t.id));
+    const r = await c.say('Dinner with Sam, Priya and Leo, so four of us. I paid 480 for the food, Sam paid 200 for karaoke, Priya paid 60 for the cab, all split evenly four ways. Can you make me something to split this? I want to keep adding bills and see who owes whom.');
+    ok(r.tools.includes('build_space'), `expected build_space, got ${r.tools.join(', ') || 'no tools'}`);
+    english('the reply', r.text + r.labels);
+    const task = await c.newest(before);
+    english('the task title', task.title);
+    const s = await c.finish(task);
+    english('the title', s.title);
+    english('the tile line', s.summary);
+    english('the data', JSON.stringify(s.data));
+    english('the steps', JSON.stringify(await c.steps(task)));
+    const page = await c.open(s, 'english');
+    english('the page', await everyTab(page));
+    english('the page source', await page.content());
+    await bills(page, /add|new|\+/i, 'Bubble tea');
+    has(await c.get(s.id), 'Bubble tea');
+    english('the page after adding a bill', await everyTab(page));
+    const back = await c.relayed(task);
+    english('the relayed message', back.content + JSON.stringify(back.toolEvents));
+    console.log(`    relayed: ${back.content.replace(/\s+/g, ' ').slice(0, 200)}`);
+  },
+
   // Things that are not a space.
   async restraint(c) {
     const before = (await c.spaces()).length;
@@ -134,6 +202,11 @@ const CASES: Record<string, (c: Ctx) => Promise<void>> = {
     ok((await c.spaces()).length === before || (await c.tasks()).filter((t) => t.brief.startsWith('[build_space')).length >= tasks, 'made a space nobody asked for');
   },
 };
+
+function objects(v: unknown): Array<Record<string, unknown>> {
+  if (!v || typeof v !== 'object') return [];
+  return [...(Array.isArray(v) ? [] : [v as Record<string, unknown>]), ...Object.values(v).flatMap(objects)];
+}
 
 function find(v: unknown, test: (o: Record<string, unknown>) => boolean): Record<string, unknown> | null {
   if (!v || typeof v !== 'object') return null;
@@ -166,10 +239,12 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 let failed = 0;
 try {
   await until('the host', 40_000, async () => (await fetch(`http://127.0.0.1:${port + 1}/health`)).ok);
+  const want = process.argv.slice(2);
   const { createCode } = await import('../src/pairing.ts');
-  const { token } = (await (await fetch(`${base}/api/pair`, { method: 'POST', body: JSON.stringify({ code: createCode(), device: 'eval' }) })).json()) as { token: string };
+  const { token, user } = (await (await fetch(`${base}/api/pair`, { method: 'POST', body: JSON.stringify({ code: createCode(), device: 'eval' }), headers: { 'X-Naiwa-Language': want.includes('english') && want.length === 1 ? 'en' : 'zh-Hans' } })).json()) as { token: string; user: { displayName: string } };
+  owner = user.displayName;
   const api = async <T>(path: string, method = 'GET', body?: unknown): Promise<T> => {
-    const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(90_000) });
+    const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Naiwa-Language': language }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(90_000) });
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${(await r.text()).slice(0, 300)}`);
     return (await r.json()) as T;
   };
@@ -195,6 +270,8 @@ try {
     newest: (seen) => until('the task to start', 10_000, async () => (await c.tasks()).find((t) => !seen.has(t.id) && t.brief.startsWith('[build_space'))),
     spaces: async () => (await api<{ spaces: Space[] }>('/api/spaces')).spaces,
     tasks: async () => (await api<{ tasks: Task[] }>('/api/tasks')).tasks,
+    steps: async (task) => (await api<{ steps: Array<{ label: string; detail: string }> }>(`/api/tasks/${task.id}`)).steps,
+    relayed: (task) => until('the relayed message', 60_000, async () => (await api<{ messages: Message[] }>('/api/bootstrap')).messages.find((m) => m.toolEvents.some((e) => e.name === 'task_result' && e.taskId === task.id))),
     get: async (id) => (await api<{ space: Space }>(`/api/spaces/${id}`)).space,
     async open(space, name) {
       const { page: html } = await api<{ page: string }>(`/api/spaces/${space.id}`);
@@ -219,7 +296,6 @@ try {
     },
   };
 
-  const want = process.argv.slice(2);
   const run = async (name: string) => {
     const began = Date.now();
     try {
@@ -233,7 +309,12 @@ try {
   const names = Object.keys(CASES).filter((n) => !want.length || want.includes(n));
   // Composer builds run side by side; the ones that chat take turns, since a new message interrupts the last.
   const chats = names.filter((n) => ['packing', 'restraint'].includes(n));
-  await Promise.all([...names.filter((n) => !chats.includes(n)).map(run), (async () => { for (const n of chats) await run(n); })()]);
+  await Promise.all([...names.filter((n) => !chats.includes(n) && n !== 'english').map(run), (async () => { for (const n of chats) await run(n); })()]);
+  // On its own: the language belongs to the account, not to one request.
+  if (names.includes('english')) {
+    language = 'en';
+    await run('english');
+  }
   if (failed) console.log(log.split('\n').filter((l) => /error|failed/i.test(l)).slice(-12).join('\n'));
 } finally {
   await browser.close();
@@ -245,11 +326,11 @@ try {
 process.exit(failed ? 1 : 0);
 
 async function chat(api: <T>(path: string, method?: string, body?: unknown) => Promise<T>, message: string): Promise<{ assistant: Reply }> {
-  type Msg = { content: string; toolEvents: Array<{ name: string }> };
+  type Msg = Omit<Message, 'role'>;
   const r = await api<{ message?: Msg; assistantMessage?: Msg; reply?: Msg }>('/api/chat', 'POST', { message });
   const m = r.message ?? r.assistantMessage ?? r.reply;
   console.log(`    「${message.slice(0, 24)}」→ ${(m?.content ?? '(no words)').replace(/\s+/g, ' ').slice(0, 120)} [${(m?.toolEvents ?? []).map((e) => e.name).join(', ')}]`);
-  return { assistant: { text: m?.content ?? '', tools: (m?.toolEvents ?? []).map((e) => e.name) } };
+  return { assistant: { text: m?.content ?? '', tools: (m?.toolEvents ?? []).map((e) => e.name), labels: (m?.toolEvents ?? []).map((e) => ` ${e.label} ${e.detail}`).join('') } };
 }
 
 async function until<T>(what: string, ms: number, probe: () => Promise<T | null | undefined | false>): Promise<T> {

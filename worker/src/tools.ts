@@ -1,6 +1,8 @@
 import { shortId } from './auth';
+import { VERSION } from './version';
 import { keylessWebSearch } from './webSearch';
 import type { D1AgentStore } from './d1Store';
+import { tr, userLang, type Lang } from './i18n';
 import { normalizeWorkspacePath, writeWorkspaceText } from './computer/sessions';
 import type { MemoryKind, StickerColor, ToolEvent, WorkerEnv } from './types';
 import {
@@ -205,6 +207,8 @@ export async function executeTool(
   context: { taskId?: string } = {},
 ): Promise<ToolExecutionResult> {
   const id = shortId('tool');
+  const lang = await userLang(store.env.DB, userId);
+  const t = (zh: string, en: string) => tr(lang, zh, en);
 
   try {
     switch (name) {
@@ -212,7 +216,7 @@ export async function executeTool(
         const path = normalizeWorkspacePath(String(args.name || ''));
         const content = typeof args.content === 'string' ? args.content : '';
         const ext = path?.split('.').pop()?.toLowerCase() ?? '';
-        if (!path || !path.includes('.')) throw new Error('name needs a file name with an extension, e.g. 行程.html');
+        if (!path || !path.includes('.')) throw new Error('name needs a file name with an extension, e.g. itinerary.html');
         if (!CREATE_FILE_TYPES.has(ext)) throw new Error(`.${ext} isn't a text format create_file can make; use html, md, csv, json, svg, txt or ics.`);
         if (!content.trim()) throw new Error('content is empty');
         const file = await writeWorkspaceText(store.env, userId, context.taskId ?? null, path, content);
@@ -220,7 +224,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: '做了个文件',
+            label: t('做了个文件', 'Made a file'),
             status: 'done',
             detail: file.path,
             color: 'mint',
@@ -236,14 +240,14 @@ export async function executeTool(
         const grounded = await runGoogleGroundedSearch(query, store.env);
         if (grounded && (grounded.results.length || grounded.answer)) {
           return {
-            event: { id, name, label: '搜了网页', status: 'done', detail: `${grounded.results.length} 条 · ${query.slice(0, 28)}`, color: 'sky' },
+            event: { id, name, label: t('搜了网页', 'Searched the web'), status: 'done', detail: t(`${grounded.results.length} 条 · ${query.slice(0, 28)}`, `${plural(grounded.results.length, 'result')} · ${query.slice(0, 48)}`), color: 'sky' },
             output: { query, summary: grounded.answer, results: grounded.results },
           };
         }
         const found = await keylessWebSearch(query);
         if (found.status === 'ok') {
           return {
-            event: { id, name, label: '搜了网页', status: 'done', detail: `${found.results.length} 条 · ${query.slice(0, 28)}`, color: 'sky' },
+            event: { id, name, label: t('搜了网页', 'Searched the web'), status: 'done', detail: t(`${found.results.length} 条 · ${query.slice(0, 28)}`, `${plural(found.results.length, 'result')} · ${query.slice(0, 48)}`), color: 'sky' },
             output: { query, results: found.results, note: 'Web results (title, link, snippet). Use only what they state; snippets can be stale, so give dates as written.' },
           };
         }
@@ -252,9 +256,9 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: found.status === 'failed' ? '网页没搜成' : '网页没搜到',
+            label: found.status === 'failed' ? t('网页没搜成', "The web search didn't work") : t('网页没搜到', 'Found nothing online'),
             status: found.status === 'failed' ? 'error' : 'done',
-            detail: query.slice(0, 28),
+            detail: query.slice(0, lang === 'en' ? 48 : 28),
             color: 'sky',
           },
           output: {
@@ -278,7 +282,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: '记下了',
+            label: t('记下了', 'Saved to memory'),
             status: 'done',
             detail: mem.title,
             color: mem.color,
@@ -294,7 +298,7 @@ export async function executeTool(
         });
         if (!mem) throw new Error(`No memory with id ${String(args.id)}`);
         return {
-          event: { id, name, label: '更新了记忆', status: 'done', detail: mem.title, color: mem.color },
+          event: { id, name, label: t('更新了记忆', 'Updated a memory'), status: 'done', detail: mem.title, color: mem.color },
           output: mem,
         };
       }
@@ -306,9 +310,9 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: '翻了翻记忆',
+            label: t('翻了翻记忆', 'Looked through memory'),
             status: 'done',
-            detail: `${hits.length} 条 · ${q}`,
+            detail: t(`${hits.length} 条 · ${q}`, `${plural(hits.length, 'match', 'matches')} · ${q}`),
             color: 'sky',
           },
           output: hits,
@@ -325,19 +329,19 @@ export async function executeTool(
         ]);
         // Each message clipped so one long reply can't crowd out the rest.
         const out = messages.map((m) => ({
-          at: formatLocal(m.createdAt, timezone),
+          at: formatLocal(m.createdAt, timezone, lang),
           from: m.role === 'user' ? 'user' : 'naiwa',
           text: m.content.replace(/\s*<choices>[\s\S]*$/, '').slice(0, 1500),
         }));
         return {
-          event: { id, name, label: '翻了聊天记录', status: 'done', detail: q ? `${out.length} 条 · ${q.slice(0, 20)}` : `最近 ${hours} 小时 · ${out.length} 条`, color: 'sky' },
+          event: { id, name, label: t('翻了聊天记录', 'Read back in the chat'), status: 'done', detail: q ? t(`${out.length} 条 · ${q.slice(0, 20)}`, `${plural(out.length, 'message')} · ${q.slice(0, 40)}`) : t(`最近 ${hours} 小时 · ${out.length} 条`, `last ${plural(hours, 'hour')} · ${plural(out.length, 'message')}`), color: 'sky' },
           output: out.length ? out : { note: q ? 'No messages match.' : 'No messages in that window.' },
         };
       }
 
       case 'get_personal_info': {
         const pi = new PersonalInfoStore(store.env.DB, store.env);
-        const purpose = String(args.purpose || '').trim() || '(未说明)';
+        const purpose = String(args.purpose || '').trim() || t('(未说明)', '(not stated)');
         let items: PersonalInfoItem[] = [];
         if (args.id) {
           const one = await pi.get(userId, String(args.id));
@@ -352,9 +356,9 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: '看了证件夹',
+            label: t('看了证件夹', 'Checked your documents'),
             status: 'done',
-            detail: items.length ? items.map((i) => i.label).join('、') : '还没有',
+            detail: items.length ? items.map((i) => i.label).join(t('、', ', ')) : t('还没有', 'nothing saved yet'),
             color: 'lilac',
           },
           output: items.length
@@ -380,9 +384,9 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: args.id ? '更新了证件夹' : '存进了证件夹',
+            label: args.id ? t('更新了证件夹', 'Updated your documents') : t('存进了证件夹', 'Saved to your documents'),
             status: 'done',
-            detail: `${typeLabel(item.type)} · ${item.label}`,
+            detail: `${typeLabel(item.type, lang)} · ${item.label}`,
             color: 'lilac',
           },
           output: { id: item.id, type: item.type, label: item.label, summary: item.summary, savedFields: Object.keys(item.fields) },
@@ -406,7 +410,7 @@ export async function executeTool(
           throw new Error('runAt is required for a one-time task');
         }
         const routine = await store.addRoutine(userId, {
-          name: String(args.name || '定时任务'),
+          name: String(args.name || t('定时任务', 'Routine')),
           prompt: String(args.prompt || ''),
           intervalMinutes,
           runOnce: once,
@@ -419,12 +423,12 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: once ? '定了个一次性任务' : '定了个定时任务',
+            label: once ? t('定了个一次性任务', 'Scheduled a one-time task') : t('定了个定时任务', 'Set up a routine'),
             status: 'done',
             detail: `${routine.name} (${routine.scheduleLabel})`,
             color: routine.color,
           },
-          output: { ...routine, nextRunAtLocal: formatLocal(routine.nextRunAt, timezone) },
+          output: { ...routine, nextRunAtLocal: formatLocal(routine.nextRunAt, timezone, lang) },
         };
       }
 
@@ -434,9 +438,9 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: '看了定时任务',
+            label: t('看了定时任务', 'Checked your routines'),
             status: 'done',
-            detail: `${routines.length} 个在跑`,
+            detail: t(`${routines.length} 个在跑`, plural(routines.length, 'routine')),
             color: 'lilac',
           },
           output: routines,
@@ -463,7 +467,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: '读了网页',
+            label: t('读了网页', 'Read a page'),
             status: 'done',
             detail: title,
             color: 'sky',
@@ -475,7 +479,7 @@ export async function executeTool(
       case 'get_current_time': {
         const settings = await store.getSettings(userId);
         const now = new Date();
-        const formatted = new Intl.DateTimeFormat('zh-CN', {
+        const formatted = new Intl.DateTimeFormat(t('zh-CN', 'en-US'), {
           timeZone: settings.timezone,
           dateStyle: 'full',
           timeStyle: 'short',
@@ -484,7 +488,7 @@ export async function executeTool(
           event: {
             id,
             name,
-            label: '看了时间',
+            label: t('看了时间', 'Checked the time'),
             status: 'done',
             detail: formatted,
             color: 'peach',
@@ -502,7 +506,7 @@ export async function executeTool(
       event: {
         id,
         name,
-        label: '这步没做成',
+        label: t('这步没做成', "That step didn't work"),
         status: 'error',
         detail: message,
         color: 'blush',
@@ -628,9 +632,11 @@ function zoneOffsetMs(at: number, timeZone: string): number {
   }
 }
 
-export function formatLocal(iso: string, timeZone: string): string {
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function formatLocal(iso: string, timeZone: string, lang: Lang = 'zh'): string {
   try {
-    return new Intl.DateTimeFormat('zh-CN', {
+    return new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'zh-CN', {
       timeZone,
       hourCycle: 'h23',
       year: 'numeric',
@@ -651,7 +657,7 @@ async function fetchPublic(raw: string): Promise<Response> {
   let url = new URL(raw);
   for (let hop = 0; hop < 6; hop++) {
     if (!/^https?:$/.test(url.protocol) || isPrivateHost(url.hostname)) throw new Error('Only public web pages can be fetched.');
-    const res = await fetch(url, { redirect: 'manual', headers: { 'User-Agent': 'NaiwaAgent/0.3' } });
+    const res = await fetch(url, { redirect: 'manual', headers: { 'User-Agent': `NaiwaAgent/${VERSION}` } });
     const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
     if (!location) return res;
     await res.body?.cancel();

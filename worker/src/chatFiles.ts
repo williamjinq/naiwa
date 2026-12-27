@@ -1,3 +1,4 @@
+import { tr, type Lang } from './i18n';
 import type { ChatFile, ChatMessage, WorkerEnv } from './types';
 
 /**
@@ -131,17 +132,22 @@ export async function loadChatFiles(env: WorkerEnv, userId: string, messages: Ch
  * One file as the model reads it on this turn:
  * <file name="菜单.pdf" mime="application/pdf">…text…</file>, with a note when it was cut or has no text.
  */
-export function fileBlock(f: TurnFile): string {
+export function fileBlock(f: TurnFile, lang?: Lang): string {
   const attr = (s: string) => s.replace(/["<>]/g, '');
   const body = f.text.trim()
-    ? `${f.truncated ? `（文件太长，这里只有前 ${MAX_CHAT_FILE_CHARS} 字，后面的没收到）\n` : ''}${f.text.replace(/<\/file>/gi, '</ file>')}`
-    : '这个文件没有可读的文字（可能是扫描件）';
+    ? `${f.truncated ? tr(lang, `（文件太长，这里只有前 ${MAX_CHAT_FILE_CHARS} 字，后面的没收到）\n`, `(The file is too long: only its first ${MAX_CHAT_FILE_CHARS} characters are here.)\n`) : ''}${f.text.replace(/<\/file>/gi, '</ file>')}`
+    : tr(lang, '这个文件没有可读的文字（可能是扫描件）', 'This file has no readable text (it may be a scan).');
   return `<file name="${attr(f.name)}" mime="${attr(f.mime)}">\n${body}\n</file>`;
 }
 
 /** The note an earlier message's files leave in history: 「[用户发了文件：菜单.pdf、价目表.txt]」. */
-export function filesNote(files: ChatFile[], attachedThisTurn = false): string {
-  return `[用户发了文件：${files.map((f) => f.name).join('、')}${attachedThisTurn ? '，内容附在这一轮里' : ''}]`;
+export function filesNote(files: ChatFile[], attachedThisTurn = false, lang?: Lang): string {
+  const names = files.map((f) => f.name);
+  return tr(
+    lang,
+    `[用户发了文件：${names.join('、')}${attachedThisTurn ? '，内容附在这一轮里' : ''}]`,
+    `[User sent files: ${names.join(', ')}${attachedThisTurn ? '; their text is attached to this turn' : ''}]`,
+  );
 }
 
 const FILE_BLOCK = /(<file name="[^"\n]*" mime="[^"\n]*">\n)([\s\S]*?)(\n<\/file>)/g;

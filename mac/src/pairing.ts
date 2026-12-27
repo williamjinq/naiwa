@@ -29,24 +29,31 @@ export function createCode(now = Date.now()): string {
   return code;
 }
 
+/** What the phone asked for: the app says so on every request, a browser in Accept-Language. */
+export type Lang = 'zh' | 'en';
+export function requestLang(headers: Record<string, string | string[] | undefined>): Lang {
+  return String(headers['x-naiwa-language'] || headers['accept-language'] || '').trim().toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
 export type Redeemed = { ok: true } | { ok: false; status: 401 | 410 | 429; error: string };
 
 /** Checks a code and uses it up. Synchronous on purpose: two phones can't both redeem one. */
-export function redeemCode(code: string, now = Date.now()): Redeemed {
-  if (!existsSync(paths.pair)) return { ok: false, status: 410, error: '没有可用的配对码。在 Mac 上运行 naiwa pair 生成一个。' };
+export function redeemCode(code: string, now = Date.now(), lang: Lang = 'en'): Redeemed {
+  const say = (zh: string, en: string) => (lang === 'zh' ? zh : en);
+  if (!existsSync(paths.pair)) return { ok: false, status: 410, error: say('没有可用的配对码。在 Mac 上运行 naiwa pair 生成一个。', 'There is no pairing code to use. Run naiwa pair on the Mac to get one.') };
   const p = JSON.parse(readFileSync(paths.pair, 'utf8')) as Pending;
   if (now > p.expiresAt) {
     rmSync(paths.pair, { force: true });
-    return { ok: false, status: 410, error: '配对码过期了。在 Mac 上运行 naiwa pair 再生成一个。' };
+    return { ok: false, status: 410, error: say('配对码过期了。在 Mac 上运行 naiwa pair 再生成一个。', 'That pairing code has expired. Run naiwa pair on the Mac for a new one.') };
   }
   if (!sameKey(hash(code), p.hash)) {
     p.tries += 1;
     if (p.tries >= MAX_TRIES) {
       rmSync(paths.pair, { force: true });
-      return { ok: false, status: 429, error: '试错次数太多，这个配对码作废了。在 Mac 上运行 naiwa pair 再生成一个。' };
+      return { ok: false, status: 429, error: say('试错次数太多，这个配对码作废了。在 Mac 上运行 naiwa pair 再生成一个。', 'Too many wrong tries, so that code no longer works. Run naiwa pair on the Mac for a new one.') };
     }
     writePrivate(paths.pair, JSON.stringify(p));
-    return { ok: false, status: 401, error: '配对码不对，再核对一下。' };
+    return { ok: false, status: 401, error: say('配对码不对，再核对一下。', 'That pairing code is wrong. Check it and try again.') };
   }
   rmSync(paths.pair, { force: true });
   return { ok: true };

@@ -1,3 +1,4 @@
+import { languageRule, specsFor, tr, userLang, type Lang } from '../i18n';
 import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { shortId } from '../auth';
 import { ConnectorStore } from '../connectors/store';
@@ -7,7 +8,7 @@ import { personalInfoPromptSection } from '../personalInfo';
 import { resolveEffectiveBrain } from '../llm';
 import { formatLocal, type ToolExecutionResult, type ToolSpec } from '../tools';
 import { patrolEnded, patrolPrompt, patrolToolkit } from '../notices/scan';
-import { ADD_NOTICE, executeNoticeTool, noticeTaskEnded, NOTICE_TOOLS } from '../notices/tools';
+import { ADD_NOTICE, executeNoticeTool, noticeTaskEnded, NOTICE_TOOLS, TASK_ERRORS } from '../notices/tools';
 import type { ToolEvent, WorkerEnv } from '../types';
 import { executeSpaceTool, isSpaceTool, SPACE_TOOLS } from '../spaces/tools';
 import { executeCalls, type LoopToolkit } from './loop';
@@ -116,6 +117,8 @@ export interface TaskMeta {
   routineId: string | null;
   runId: string | null;
   origin: 'chat' | 'routine' | 'scan';
+  /** Missing on tasks started before the app said its language. */
+  lang?: Lang;
 }
 
 interface ToolStepOutput {
@@ -155,10 +158,14 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
     try {
       meta = JSON.parse(
         await step.do('meta', async () => {
-          const t = await tasks.get(userId, taskId);
-          return JSON.stringify({ brief: t?.brief ?? '', parentId: t?.parentId ?? null, routineId: t?.routineId ?? null, runId: t?.runId ?? null, origin: t?.origin ?? 'chat' });
+          const [t, lang] = await Promise.all([tasks.get(userId, taskId), userLang(env.DB, userId)]);
+          return JSON.stringify({
+            lang,
+            brief: t?.brief ?? '', parentId: t?.parentId ?? null, routineId: t?.routineId ?? null, runId: t?.runId ?? null, origin: t?.origin ?? 'chat' });
         }),
       ) as TaskMeta;
+      const lang = meta.lang ?? 'zh';
+      const l = (zh: string, en: string) => tr(lang, zh, en);
       const scan = meta.origin === 'scan';
       const role: WorkerRole = scan
         ? { canAsk: false, canSpawn: false, scan }
@@ -170,14 +177,14 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
           const t = await tasks.get(userId, taskId);
           if (!t || !ACTIVE_STATUSES.includes(t.status)) return 'gone';
           if (!meta.parentId && !scan && (await tasks.countRunning(userId, taskId)) >= MAX_PARALLEL_TASKS) return 'wait';
-          await tasks.update(userId, taskId, { status: 'running', startedAt: new Date().toISOString(), progressNote: '开始干活' });
+          await tasks.update(userId, taskId, { status: 'running', startedAt: new Date().toISOString(), progressNote: l('开始干活', 'Getting started') });
           await emitTask();
           return 'go';
         });
         if (slot === 'gone') return;
         if (slot === 'go') break;
         // Each check is a step: look every minute for 4 hours.
-        if (i >= 240) throw new Error('排队超过 4 小时，没有开始');
+        if (i >= 240) throw new Error(TASK_ERRORS.queue[lang]);
         await step.sleep(`slot-wait-${i}`, '1 minute');
       }
 
@@ -185,7 +192,7 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
         const brain = await resolveEffectiveBrain(userId, new D1AgentStore(env.DB, env), env, 'task');
         return brain.provider !== 'demo' && !!brain.apiKey;
       });
-      if (!ready) throw new Error('后台任务需要模型。请在「我 → 设置」里配置模型。');
+      if (!ready) throw new Error(TASK_ERRORS.noModel[lang]);
 
       const transcript: Turn[] = [{ role: 'user', text: meta.brief }];
       let spawned = 0;
@@ -198,14 +205,17 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
 
       for (let r = 0; r < MAX_ROUNDS; r++) {
         const steers = await step.do(`steer-${r}`, () => tasks.takeSteers(taskId));
-        if (steers.length) transcript.push({ role: 'user', text: steers.map((s) => `[用户补充] ${s}`).join('\n\n') });
+        if (steers.length) transcript.push({ role: 'user', text: steers.map((s) => `${l('[用户补充]', '[User added]')} ${s}`).join('\n\n') });
 
         // Near the budget (or the round cap): tell the worker to finish with what it has.
         if (!nudged && (used >= budget * WRAP_UP_AT || r >= MAX_ROUNDS * WRAP_UP_AT)) {
           nudged = true;
           transcript.push({
             role: 'user',
-            text: '[预算提醒] 这个任务的预算快用完了。不要再开新的搜索或阅读，最多再补一两个关键查询，然后基于已有信息给出最终报告，并说明哪些还没核实。',
+            text: l(
+              '[预算提醒] 这个任务的预算快用完了。不要再开新的搜索或阅读，最多再补一两个关键查询，然后基于已有信息给出最终报告，并说明哪些还没核实。',
+              "[Budget reminder] This task's budget is nearly used up. Start no new searches or reading; make one or two more key lookups at most, then give the final report from what you have and say what is still unchecked.",
+            ),
           });
         }
         const forceAnswer = mustAnswer || used >= budget || r === MAX_ROUNDS - 1;
@@ -227,7 +237,7 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
           // An empty reply (e.g. all the output went to thinking) isn't kept: a request may not end
           // on a model turn. Ask once more for the report, tools off; give up after that.
           if (forceAnswer && mustAnswer) break;
-          transcript.push({ role: 'user', text: '[请直接写最终报告] 基于以上信息，现在就给出最终报告，不要再调用工具。' });
+          transcript.push({ role: 'user', text: l('[请直接写最终报告] 基于以上信息，现在就给出最终报告，不要再调用工具。', '[Write the final report now] From the information above, with no more tool calls.') });
           mustAnswer = true;
           continue;
         }
@@ -252,18 +262,18 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
         transcript.push({ role: 'tool', results: round.calls.map((c, i) => ({ id: c.id, name: c.name, output: out.outputs[i] })) });
 
         spawned += out.children.length;
-        if (out.children.length) transcript.push({ role: 'user', text: await this.waitForChildren(step, r, userId, taskId, out.children, emitTask) });
-        if (out.awaiting.length) transcript.push({ role: 'user', text: await this.waitForApprovals(step, r, userId, taskId, out.awaiting, emitTask) });
+        if (out.children.length) transcript.push({ role: 'user', text: await this.waitForChildren(step, r, userId, taskId, out.children, emitTask, lang) });
+        if (out.awaiting.length) transcript.push({ role: 'user', text: await this.waitForApprovals(step, r, userId, taskId, out.awaiting, emitTask, lang) });
         if (out.question) {
           await step.do(`ask-${r}`, { retries: { limit: 1, delay: '5 seconds' } }, () => routerStub(env, userId).relayTask(userId, taskId, 'question'));
-          transcript.push({ role: 'user', text: await this.waitForAnswer(step, r, userId, taskId, emitTask) });
+          transcript.push({ role: 'user', text: await this.waitForAnswer(step, r, userId, taskId, emitTask, lang) });
         }
       }
 
       console.log(`task ${taskId} finished: ${used} tokens of ${budget}`);
       await release().catch((err) => console.warn('computer release failed', taskId, err instanceof Error ? err.message : err));
       const finished = await step.do('finish', async () => {
-        const body = report || '这次没整理出结果。';
+        const body = report || l('这次没整理出结果。', 'This one came back without a result.');
         const summary = summarize(body);
         const ok = await tasks.finish(userId, taskId, { status: 'done', resultSummary: summary, result: body });
         if (ok) {
@@ -295,35 +305,37 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
   }
 
   /** Pauses until every sub-task has ended; returns their reports, for the model. */
-  private async waitForChildren(step: WorkflowStep, r: number, userId: string, taskId: string, childIds: string[], emitTask: () => Promise<void>): Promise<string> {
+  private async waitForChildren(step: WorkflowStep, r: number, userId: string, taskId: string, childIds: string[], emitTask: () => Promise<void>, lang: Lang): Promise<string> {
+    const l = (zh: string, en: string) => tr(lang, zh, en);
     const tasks = new TaskStore(this.env.DB);
     const report = (children: AgentTask[]) =>
       children
         .map((c) =>
           c.status === 'done'
             ? `### ${c.title}\n${(c.result ?? '').slice(0, 6000)}`
-            : `### ${c.title}\n(${c.status === 'cancelled' ? '被取消了' : c.status === 'failed' ? `失败：${c.error ?? ''}` : '没在时限内完成'})`,
+            : `### ${c.title}\n(${c.status === 'cancelled' ? l('被取消了', 'cancelled') : c.status === 'failed' ? l(`失败：${c.error ?? ''}`, `failed: ${c.error ?? ''}`) : l('没在时限内完成', 'not finished in time')})`,
         )
         .join('\n\n');
     for (let k = 0; k < WAIT_CHECKS; k++) {
       const note = await step.do(`children-${r}-${k}`, async () => {
         const children = (await Promise.all(childIds.map((id) => tasks.get(userId, id)))).filter((c): c is AgentTask => Boolean(c));
         if (children.some((c) => ACTIVE_STATUSES.includes(c.status))) return '';
-        await tasks.update(userId, taskId, { progressNote: '子任务都完成了，汇总中' });
+        await tasks.update(userId, taskId, { progressNote: l('子任务都完成了，汇总中', 'All parts are done, putting them together') });
         await emitTask();
-        return `[子任务结果]\n${report(children)}`;
+        return `${l('[子任务结果]', '[Sub-task results]')}\n${report(children)}`;
       });
       if (note) return note;
       await waitForWake(step, `children-wait-${r}-${k}`);
     }
     return step.do(`children-timeout-${r}`, async () => {
       const children = (await Promise.all(childIds.map((id) => tasks.get(userId, id)))).filter((c): c is AgentTask => Boolean(c));
-      return `[子任务结果] 等了 24 小时还有子任务没完成，用已有的结果继续。\n${report(children)}`;
+      return `${l('[子任务结果] 等了 24 小时还有子任务没完成，用已有的结果继续。', '[Sub-task results] After 24 hours some sub-tasks are still not done; carry on with what there is.')}\n${report(children)}`;
     });
   }
 
   /** Pauses until every proposed write action is approved or denied; returns what happened, for the model. */
-  private async waitForApprovals(step: WorkflowStep, r: number, userId: string, taskId: string, actionIds: string[], emitTask: () => Promise<void>): Promise<string> {
+  private async waitForApprovals(step: WorkflowStep, r: number, userId: string, taskId: string, actionIds: string[], emitTask: () => Promise<void>, lang: Lang): Promise<string> {
+    const l = (zh: string, en: string) => tr(lang, zh, en);
     const cstore = new ConnectorStore(this.env.DB, this.env);
     const tasks = new TaskStore(this.env.DB);
     for (let k = 0; k < WAIT_CHECKS; k++) {
@@ -331,44 +343,45 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
         const actions = await Promise.all(actionIds.map((id) => cstore.getAction(userId, id)));
         if (actions.some((a) => a?.status === 'pending')) return '';
         const lines = actions.map((a) => {
-          if (!a) return '- 一个操作找不到了，当作没执行。';
-          if (a.status === 'approved') return `- 「${a.label}」用户批准了，已执行。结果：${(a.result ?? '').slice(0, 1500)}`;
-          if (a.status === 'denied') return `- 「${a.label}」用户拒绝了：没有执行，也不要换个方式绕过去。`;
-          return `- 「${a.label}」执行失败：${(a.result ?? '').slice(0, 500)}`;
+          if (!a) return l('- 一个操作找不到了，当作没执行。', '- One action could not be found: treat it as not done.');
+          if (a.status === 'approved') return `${l(`- 「${a.label}」用户批准了，已执行。结果：`, `- "${a.label}": the user approved it and it ran. Result: `)}${(a.result ?? '').slice(0, 1500)}`;
+          if (a.status === 'denied') return l(`- 「${a.label}」用户拒绝了：没有执行，也不要换个方式绕过去。`, `- "${a.label}": the user declined it. It did not run; don't look for a way around that.`);
+          return `${l(`- 「${a.label}」执行失败：`, `- "${a.label}" failed: `)}${(a.result ?? '').slice(0, 500)}`;
         });
-        await tasks.update(userId, taskId, { status: 'running', progressNote: '收到你的决定，继续' });
+        await tasks.update(userId, taskId, { status: 'running', progressNote: l('收到你的决定，继续', 'Got your decision, carrying on') });
         await emitTask();
-        return `[审批结果]\n${lines.join('\n')}`;
+        return `${l('[审批结果]', '[Approval results]')}\n${lines.join('\n')}`;
       });
       if (note) return note;
       await waitForWake(step, `approval-wait-${r}-${k}`);
     }
     await step.do(`approval-timeout-${r}`, async () => {
-      await tasks.update(userId, taskId, { status: 'running', progressNote: '审批超时，继续' });
+      await tasks.update(userId, taskId, { status: 'running', progressNote: l('审批超时，继续', 'No decision came, carrying on without it') });
       await emitTask();
     });
-    return '[审批结果] 用户 24 小时内没有处理，这些操作没有执行。在报告里说明需要用户之后自己确认。';
+    return l('[审批结果] 用户 24 小时内没有处理，这些操作没有执行。在报告里说明需要用户之后自己确认。', '[Approval results] The user did not decide within 24 hours, so these actions did not run. Say in the report that they still need the user.');
   }
 
   /** Pauses until the user answers the worker's question (relayed by the router). */
-  private async waitForAnswer(step: WorkflowStep, r: number, userId: string, taskId: string, emitTask: () => Promise<void>): Promise<string> {
+  private async waitForAnswer(step: WorkflowStep, r: number, userId: string, taskId: string, emitTask: () => Promise<void>, lang: Lang): Promise<string> {
+    const l = (zh: string, en: string) => tr(lang, zh, en);
     const tasks = new TaskStore(this.env.DB);
     for (let k = 0; k < WAIT_CHECKS; k++) {
       const answer = await step.do(`answer-${r}-${k}`, async () => {
         const got = await tasks.takeSteers(taskId);
         if (!got.length) return '';
-        await tasks.update(userId, taskId, { status: 'running', question: null, progressNote: '收到你的回复，继续' });
+        await tasks.update(userId, taskId, { status: 'running', question: null, progressNote: l('收到你的回复，继续', 'Got your answer, carrying on') });
         await emitTask();
         return got.join('\n\n');
       });
-      if (answer) return `[用户回复] ${answer}`;
+      if (answer) return `${l('[用户回复]', '[User answered]')} ${answer}`;
       await waitForWake(step, `answer-wait-${r}-${k}`);
     }
     await step.do(`answer-timeout-${r}`, async () => {
-      await tasks.update(userId, taskId, { status: 'running', question: null, progressNote: '没等到回复，按假设继续' });
+      await tasks.update(userId, taskId, { status: 'running', question: null, progressNote: l('没等到回复，按假设继续', 'No answer came, carrying on with an assumption') });
       await emitTask();
     });
-    return '[用户 24 小时内没有回复] 按最合理的假设继续，并在报告里写明你的假设。';
+    return l('[用户 24 小时内没有回复] 按最合理的假设继续，并在报告里写明你的假设。', '[No answer within 24 hours] Carry on with the most sensible assumption and state it in the report.');
   }
 }
 
@@ -394,7 +407,7 @@ export async function modelRoundJob(env: WorkerEnv, raw: string): Promise<string
   const res = await runModelRound(brain, {
     system: role.scan ? await patrolPrompt(userId, store, toolkit.promptBlock) : await workerPrompt(userId, store, toolkit.promptBlock, role, meta),
     transcript: compact(transcript),
-    tools: forceAnswer ? [] : toolkit.specs,
+    tools: forceAnswer ? [] : specsFor(meta.lang ?? 'zh', toolkit.specs),
     maxTokens: MAX_TOKENS,
     timeoutMs: ROUND_IDLE_MS,
   });
@@ -414,6 +427,7 @@ export interface ToolStepParams {
 /** Runs one round's tool calls and records them; returns a ToolStepOutput as JSON. */
 export async function toolStepJob(env: WorkerEnv, raw: string): Promise<string> {
   const { userId, taskId, role, meta, round, blocked, spawned } = JSON.parse(raw) as ToolStepParams;
+  const lang = meta.lang ?? 'zh';
   const tasks = new TaskStore(env.DB);
   const emit = async (ev: RouterEvent): Promise<void> => {
     if (!role.scan) await routerStub(env, userId).broadcast(ev).catch(() => {});
@@ -456,7 +470,7 @@ export async function toolStepJob(env: WorkerEnv, raw: string): Promise<string> 
     round.calls,
   );
   if (round.text.trim()) {
-    const note = await tasks.addStep(taskId, { kind: 'note', name: null, label: '想法', status: 'done', detail: round.text.trim(), color: null, actionId: null });
+    const note = await tasks.addStep(taskId, { kind: 'note', name: null, label: tr(lang, '想法', 'Thought'), status: 'done', detail: round.text.trim(), color: null, actionId: null });
     await emit({ type: 'task_step', taskId, step: note });
   }
   for (const res of results) {
@@ -474,12 +488,12 @@ export async function toolStepJob(env: WorkerEnv, raw: string): Promise<string> 
   const last = results[results.length - 1].event;
   const awaitingEvents = results.map((x) => x.event).filter((e) => e.status === 'awaiting' && e.actionId);
   await tasks.update(userId, taskId, {
-    progressNote: `${last.label}${last.detail ? `：${last.detail}` : ''}`.replace(/\s+/g, ' ').slice(0, 80),
+    progressNote: `${last.label}${last.detail ? `${tr(lang, '：', ': ')}${last.detail}` : ''}`.replace(/\s+/g, ' ').slice(0, 80),
     ...(awaitingEvents.length ? { status: 'waiting_approval' } : question ? { status: 'waiting_input', question } : {}),
   });
   await emitTask();
   if (awaitingEvents.length) await postApprovalCard(env, userId, taskId, awaitingEvents, emit);
-  if (children.length) await tasks.update(userId, taskId, { progressNote: `等 ${children.length} 个子任务完成` });
+  if (children.length) await tasks.update(userId, taskId, { progressNote: tr(lang, `等 ${children.length} 个子任务完成`, `Waiting for ${children.length} part${children.length === 1 ? '' : 's'} to finish`) });
   const output: ToolStepOutput = {
     outputs: results.map((x) => clip(x.output)),
     awaiting: awaitingEvents.map((e) => e.actionId!),
@@ -559,6 +573,7 @@ async function workerToolkit(
     buildToolkit(userId, store, env, { origin: 'task', taskId }),
     computerOn ? computerPromptBlock(env, userId) : Promise.resolve(''),
   ]);
+  const lang = await userLang(env.DB, userId);
   let asked = false;
   let split = false;
   return {
@@ -588,7 +603,7 @@ async function workerToolkit(
           onTakeover: role.canAsk
             ? (reason) => {
                 asked = true;
-                hooks.onAsk(`需要你接手浏览器：${reason}`);
+                hooks.onAsk(tr(lang, `需要你接手浏览器：${reason}`, `The browser needs you: ${reason}`));
               }
             : undefined,
         });
@@ -596,7 +611,7 @@ async function workerToolkit(
       if (name === SPAWN_TOOL && role.canSpawn) {
         const id = shortId('tool');
         const list = (Array.isArray(args.subtasks) ? args.subtasks : [])
-          .map((x) => ({ title: String((x as Record<string, unknown>)?.title ?? '').trim() || '子任务', brief: String((x as Record<string, unknown>)?.brief ?? '').trim() }))
+          .map((x) => ({ title: String((x as Record<string, unknown>)?.title ?? '').trim() || tr(lang, '子任务', 'Part'), brief: String((x as Record<string, unknown>)?.brief ?? '').trim() }))
           .filter((x) => x.brief);
         if (!list.length || split) {
           return {
@@ -613,7 +628,7 @@ async function workerToolkit(
           };
         }
         return {
-          event: { id, name, label: `拆成了 ${started.length} 个子任务`, status: 'done', detail: started.map((t) => t.title).join('、'), color: 'sky' },
+          event: { id, name, label: tr(lang, `拆成了 ${started.length} 个子任务`, `Split into ${started.length} part${started.length === 1 ? '' : 's'}`), status: 'done', detail: started.map((t) => t.title).join(tr(lang, '、', ', ')), color: 'sky' },
           output: {
             started: started.map((t) => ({ id: t.id, title: t.title })),
             ...(started.length < list.length ? { note: `Only ${started.length} started (limit reached); do the rest yourself.` } : {}),
@@ -633,7 +648,7 @@ async function workerToolkit(
       asked = true;
       hooks.onAsk(question.slice(0, 500));
       return {
-        event: { id, name, label: '问了你一个问题', status: 'done', detail: question, color: 'sky' },
+        event: { id, name, label: tr(lang, '问了你一个问题', 'Asked you a question'), status: 'done', detail: question, color: 'sky' },
         output: { status: 'sent', note: "The task pauses until the user answers; their answer arrives as the next message." },
       };
     },
@@ -656,7 +671,7 @@ async function workerPrompt(userId: string, store: D1AgentStore, connectorsBlock
       .join('\n') ||
     '(Nothing yet.)';
 
-  return `You are the background worker of ${settings.personaName} (Naiwa / 奶蛙), a personal agent in the user's iPhone app. The chat agent handed you one task, written as the first message. Do it fully on your own with your tools, then report back. The user doesn't watch your steps; they get your final report (the chat agent tells them the gist).
+  return `You are the background worker of ${settings.personaName} (Naiwa${tr(settings.language, ' / 奶蛙', '')}), a personal agent in the user's iPhone app. The chat agent handed you one task, written as the first message. Do it fully on your own with your tools, then report back. The user doesn't watch your steps; they get your final report (the chat agent tells them the gist).
 
 How to work:
 - Plan briefly, then act. Run independent tool calls in parallel (several searches at once). When details matter, read the actual page (fetch_webpage) instead of trusting a snippet.
@@ -674,11 +689,12 @@ ${
   }
 - Write actions (sending email, creating events, writing to Notion, MCP actions that change things) need the user's approval: call the tool and the task pauses until they decide; you'll be told the outcome. Never claim an action happened unless the outcome says so.
 - You don't see the chat with the user. When the task depends on what they're in the middle of (today's plans, something they just asked about, a decision they made), read it with read_chat instead of guessing.
-- Messages starting with [用户补充] are the user adding details or changing the plan mid-task: follow them.
+- Messages starting with ${tr(settings.language, '[用户补充]', '[User added]')} are the user adding details or changing the plan mid-task: follow them.
 - ${ADD_NOTICE} is for what the user must see or decide and would otherwise miss: something they asked you to watch, or a deadline or problem you ran into on the way. ${
     meta.origin === 'routine' ? 'The brief says when this run deserves one.' : "Not for this task's own result: that goes to the chat anyway."
   }
 - Stop as soon as the task is done. Don't pad.
+- ${languageRule(settings.language)}
 
 Final report (your last message, with no tool calls):
 - In the user's language. The first line is the conclusion in one plain sentence (no heading, no bold); it is shown as the summary.
@@ -691,7 +707,7 @@ ${personalInfo}
 
 ${connectorsBlock}
 
-Now: ${formatLocal(new Date().toISOString(), settings.timezone)} (${settings.timezone}).`;
+Now: ${formatLocal(new Date().toISOString(), settings.timezone, settings.language)} (${settings.timezone}).`;
 }
 
 /** Puts the approve/deny cards for a task's write actions into the chat. */
@@ -699,9 +715,10 @@ async function postApprovalCard(env: WorkerEnv, userId: string, taskId: string, 
   const tasks = new TaskStore(env.DB);
   const task = await tasks.get(userId, taskId);
   const store = new D1AgentStore(env.DB, env);
+  const lang = await userLang(env.DB, userId);
   const message = await store.addMessage(userId, {
     role: 'assistant',
-    content: `「${task?.title ?? '后台任务'}」这一步要你点个头：`,
+    content: tr(lang, `「${task?.title ?? '后台任务'}」这一步要你点个头：`, `"${task?.title ?? 'Background task'}" needs your OK for this step:`),
     toolEvents: events.map((e) => ({ ...e, taskId })),
   });
   await emit({ type: 'message', message });

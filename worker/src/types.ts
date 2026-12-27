@@ -1,3 +1,4 @@
+import type { Lang } from './i18n';
 export interface WorkerEnv {
   DB: D1Database;
   /** One chat router per user (Durable Object): serializes turns, relays task results, live events. */
@@ -171,6 +172,8 @@ export interface AgentSettings {
   apiKey: string;
   personaName: string;
   timezone: string;
+  /** The app's language; the user's phone sets it. */
+  language: Lang;
 }
 
 export interface PublicAgentSettings extends Omit<AgentSettings, 'apiKey'> {

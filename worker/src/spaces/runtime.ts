@@ -1,3 +1,4 @@
+import type { Lang } from '../i18n';
 import { sha256Base64Url } from '../oauth';
 import type { StickerColor } from '../types';
 
@@ -17,13 +18,13 @@ const TINT: Record<StickerColor, [string, string]> = {
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 
-export async function renderSpacePage(space: { title: string; color: StickerColor; html: string; data: unknown }): Promise<string> {
+export async function renderSpacePage(space: { title: string; color: StickerColor; html: string; data: unknown }, lang: Lang = 'zh'): Promise<string> {
   const [light, dark] = TINT[space.color] ?? TINT.mint;
   const body = space.html;
   const hash = (await sha256Base64Url(`${RUNTIME_VERSION}|${space.color}|${body}`)).slice(0, 16);
   return `<!--ui:${hash}-->
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
+<html lang="${lang === 'en' ? 'en' : 'zh-CN'}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${CSP}">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
@@ -38,7 +39,7 @@ ${body}
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** Bump when CSS or RUNTIME change, so open pages reload. */
-const RUNTIME_VERSION = 1;
+const RUNTIME_VERSION = 2;
 
 const CSS = `
 :root{--bg:#f6f6f7;--card:#fff;--ink:#1c1b1f;--soft:#716b7a;--line:rgba(0,0,0,.08);--fill:rgba(0,0,0,.05);--on-accent:#fff;--good:#1f9d68;--bad:#d6453d}
@@ -129,8 +130,19 @@ const RUNTIME = String.raw`(() => {
     if (waiting) apply(waiting, clone(ops));
     post({ type: 'ops', ops });
   }
+  // Tapping a button right after typing fires the field's change first. A redraw then would replace the button under
+  // the finger and the tap would be lost, so it waits until the tap has landed.
+  let pressing = 0, owed = false;
+  const landed = () => { clearTimeout(pressing); pressing = 0; if (owed) setTimeout(() => { if (owed) draw(); }, 0); };
+  document.addEventListener('pointerdown', () => { clearTimeout(pressing); pressing = setTimeout(landed, 1500); }, true);
+  document.addEventListener('pointerup', () => { clearTimeout(pressing); pressing = setTimeout(landed, 300); }, true);
+  document.addEventListener('pointercancel', landed, true);
+  document.addEventListener('click', landed, true);
+
   function draw() {
     if (drawing) return;
+    owed = !!pressing;
+    if (owed) return;
     drawing = true;
     const el = document.activeElement, id = el && el.id, sel = el && 'selectionStart' in el ? [el.selectionStart, el.selectionEnd] : null, value = el && el.value, y = scrollY;
     try { for (const fn of draws) fn(data); } catch (e) { report(e); } finally { drawing = false; }

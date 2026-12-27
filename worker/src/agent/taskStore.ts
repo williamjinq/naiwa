@@ -1,3 +1,4 @@
+import { tr, type Lang } from '../i18n';
 import { shortId } from '../auth';
 import type { StickerColor } from '../types';
 
@@ -180,8 +181,8 @@ export class TaskStore {
   }
 
   /** A message from the user for a running task; the worker picks it up before its next round. */
-  async addSteer(taskId: string, text: string): Promise<TaskStep> {
-    return this.addStep(taskId, { kind: 'steer', name: null, label: '你补充了', status: 'pending', detail: text, color: 'sky', actionId: null });
+  async addSteer(taskId: string, text: string, lang: Lang): Promise<TaskStep> {
+    return this.addStep(taskId, { kind: 'steer', name: null, label: tr(lang, '你补充了', 'You added'), status: 'pending', detail: text, color: 'sky', actionId: null });
   }
 
   /** Returns unread user messages for the task and marks them read. */

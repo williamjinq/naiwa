@@ -1,3 +1,4 @@
+import { tr, userLang, type Lang } from '../i18n';
 import { shortId } from '../auth';
 import { Computer } from '../computer/mac';
 import { computerEnabled } from '../computer/sessions';
@@ -10,7 +11,19 @@ import { MAX_SPACE_HTML, spaceColor, SpaceStore, type Space } from './store';
 /** First line of a task's brief when it builds (or changes) a space, so the app can show the tile being made. */
 export const buildMarker = (spaceId?: string) => (spaceId ? `[build_space:${spaceId}]` : '[build_space]');
 
-export function buildBrief(request: string, space?: { id: string; title: string } | null): string {
+export const spaceTaskTitle = (lang: Lang, space: { title: string } | null, wish: string) =>
+  space ? tr(lang, `改空间：${space.title}`, `Change space: ${space.title}`) : tr(lang, `做空间：${wish.slice(0, 16) || '新空间'}`, `New space: ${wish.slice(0, 40) || 'untitled'}`);
+
+export function buildBrief(request: string, space: { id: string; title: string } | null | undefined, lang: Lang): string {
+  if (lang === 'en') {
+    return `${buildMarker(space?.id)}
+${space ? `Change the user's space "${space.title}" (${space.id}): read_space first, then update_space. Keep the data they have already put in.` : 'Make the user a space (a small app on their phone) with create_space.'}
+
+What they want:
+${request}
+
+Write everything in it (title, labels, buttons, data, the tile line) in English, unless the request is in another language. If it needs real information to be useful (places, prices, times, course material), look that up first and put what you find in data. When it's done, the final report is one or two sentences: what you made and how to use it.`;
+  }
   return `${buildMarker(space?.id)}
 ${space ? `改一下用户的空间「${space.title}」(${space.id})：先 read_space，再用 update_space 改。用户已经填进去的数据要保留。` : '给用户做一个空间（手机里的小应用），用 create_space。'}
 
@@ -151,6 +164,8 @@ export async function executeSpaceTool(
   ctx: { taskId?: string; onChange: (space: Space) => void },
 ): Promise<ToolExecutionResult> {
   const store = new SpaceStore(env.DB);
+  const lang = await userLang(env.DB, userId);
+  const t = (zh: string, en: string) => tr(lang, zh, en);
   const done = (label: string, space: Space, output: unknown, card = true): ToolExecutionResult => ({
     event: { id: shortId('tool'), name, label, status: 'done', detail: space.title, color: space.color, ...(card ? { space: spaceRef(space) } : {}) },
     output,
@@ -161,11 +176,11 @@ export async function executeSpaceTool(
       const html = cleanHtml(args.html);
       const title = String(args.title ?? '').trim();
       if (!title) throw new Error('title is required');
-      const check = await checkPage(env, ctx.taskId, { title, color: args.color, html, data });
-      if (check.problems.length) return rejected(name, check);
+      const check = await checkPage(env, ctx.taskId, { title, color: args.color, html, data }, lang);
+      if (check.problems.length) return rejected(name, check, lang);
       const space = await store.create(userId, { title, symbol: args.symbol, color: args.color, html, data, summary: check.summary, taskId: ctx.taskId });
       ctx.onChange(space);
-      return done('做好了一个空间', space, { created: space.id, ...check.note, note: "It's in the user's 空间 tab now, and attached to your result." });
+      return done(t('做好了一个空间', 'Made a space'), space, { created: space.id, ...check.note, note: `It's in the user's ${t('空间', 'Spaces')} tab now, and attached to your result.` });
     }
 
     const id = String(args.id ?? '');
@@ -173,7 +188,7 @@ export async function executeSpaceTool(
     if (!cur) throw new Error(`No space with id ${id}`);
     if (name === 'read_space') {
       const { html, taskId: _, ...space } = cur;
-      return done('看了空间', cur, args.html === true ? { ...space, html } : space, false);
+      return done(t('看了空间', 'Looked at a space'), cur, args.html === true ? { ...space, html } : space, false);
     }
 
     const ops = args.ops === undefined ? [] : parseOps((Array.isArray(args.ops) ? args.ops : []).map(jsonValue));
@@ -182,7 +197,7 @@ export async function executeSpaceTool(
       const res = (await store.update(userId, id, { ops }))!;
       ctx.onChange(res.space);
       if (res.skipped.length === ops.length) throw new Error(`Nothing matched: ${res.skipped.join('; ')}. Read the space again for its ids and fields.`);
-      return done('改了空间', res.space, { ok: true, ...(res.skipped.length ? { notFound: res.skipped } : {}), data: res.space.data });
+      return done(t('改了空间', 'Updated a space'), res.space, { ok: true, ...(res.skipped.length ? { notFound: res.skipped } : {}), data: res.space.data });
     }
 
     let html = args.html === undefined || args.html === '' ? cur.html : cleanHtml(args.html);
@@ -195,8 +210,8 @@ export async function executeSpaceTool(
     html = cleanHtml(html);
     const preview = applyOps(cur.data, ops);
     if (preview.skipped.length) throw new Error(`Not found in the data: ${preview.skipped.join('; ')}`);
-    const check = await checkPage(env, ctx.taskId, { title: cur.title, color: args.color ?? cur.color, html, data: preview.data });
-    if (check.problems.length) return rejected(name, check);
+    const check = await checkPage(env, ctx.taskId, { title: cur.title, color: args.color ?? cur.color, html, data: preview.data }, lang);
+    if (check.problems.length) return rejected(name, check, lang);
     const res = (await store.update(userId, id, {
       title: args.title === undefined ? undefined : String(args.title),
       symbol: args.symbol,
@@ -207,17 +222,17 @@ export async function executeSpaceTool(
       ...(check.summary ? { summary: check.summary } : {}),
     }))!;
     ctx.onChange(res.space);
-    return done('改好了空间', res.space, { updated: id, ...check.note });
+    return done(t('改好了空间', 'Changed a space'), res.space, { updated: id, ...check.note });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return { event: { id: shortId('tool'), name, label: '空间没弄成', status: 'error', detail: message.slice(0, 200), color: 'blush' }, output: { error: message } };
+    return { event: { id: shortId('tool'), name, label: t('空间没弄成', "The space didn't work out"), status: 'error', detail: message.slice(0, 200), color: 'blush' }, output: { error: message } };
   }
 }
 
 /** The user's spaces, for the system prompt. */
 export async function spacesPromptBlock(env: WorkerEnv, userId: string): Promise<string> {
-  const spaces = await new SpaceStore(env.DB).list(userId).catch(() => [] as Space[]);
-  return `## The user's spaces (空间: small apps you made for them)
+  const [spaces, lang] = await Promise.all([new SpaceStore(env.DB).list(userId).catch(() => [] as Space[]), userLang(env.DB, userId)]);
+  return `## The user's spaces (${tr(lang, '空间: ', '')}small apps you made for them)
 ${spaces.length ? spaces.slice(0, 20).map((s) => `- ${s.title} (${s.id})${s.summary ? ` — ${s.summary}` : ''}`).join('\n') : '(none yet)'}`;
 }
 
@@ -227,17 +242,17 @@ interface PageCheck {
   note: { warnings?: string[]; shows?: string };
 }
 
-function rejected(name: string, check: PageCheck): ToolExecutionResult {
+function rejected(name: string, check: PageCheck, lang: Lang): ToolExecutionResult {
   return {
-    event: { id: shortId('tool'), name, label: '试运行有问题，在改', status: 'error', detail: check.problems[0].slice(0, 200), color: 'blush' },
+    event: { id: shortId('tool'), name, label: tr(lang, '试运行有问题，在改', 'The test run found a problem, fixing it'), status: 'error', detail: check.problems[0].slice(0, 200), color: 'blush' },
     output: { error: 'Not saved: the test run found problems. Fix them and call again.', problems: check.problems, ...check.note },
   };
 }
 
 /** Runs the page once in a headless Chrome on the Mac: does it start, show something, and survive every button? */
-async function checkPage(env: WorkerEnv, taskId: string | undefined, page: { title: string; color: unknown; html: string; data: Record<string, unknown> }): Promise<PageCheck> {
+async function checkPage(env: WorkerEnv, taskId: string | undefined, page: { title: string; color: unknown; html: string; data: Record<string, unknown> }, lang: Lang): Promise<PageCheck> {
   if (!computerEnabled(env)) return { problems: [], summary: '', note: {} };
-  const html = await renderSpacePage({ ...page, color: spaceColor(page.color) });
+  const html = await renderSpacePage({ ...page, color: spaceColor(page.color) }, lang);
   try {
     const r = await new Computer(env, taskId ?? 'space').call<{ problems: string[]; warnings: string[]; summary: string; text: string }>('POST', '/space/check', { html }, 45_000);
     return { problems: r.problems, summary: r.summary, note: { ...(r.warnings.length ? { warnings: r.warnings } : {}), shows: r.text } };
@@ -293,10 +308,11 @@ function jsonValue(o: unknown): unknown {
 
 /** Cards for the spaces a finished task made or changed. */
 export async function spaceCards(env: WorkerEnv, userId: string, taskIds: string[]): Promise<ToolEvent[]> {
-  return (await new SpaceStore(env.DB).forTasks(userId, taskIds)).map((s) => ({
+  const [made, lang] = await Promise.all([new SpaceStore(env.DB).forTasks(userId, taskIds), userLang(env.DB, userId)]);
+  return made.map((s) => ({
     id: shortId('tool'),
     name: 'space',
-    label: '空间',
+    label: tr(lang, '空间', 'Space'),
     status: 'done',
     detail: s.summary || s.title,
     color: s.color,

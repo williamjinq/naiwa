@@ -1,3 +1,4 @@
+import { tr, userLang, type Lang } from '../i18n';
 import { Hono } from 'hono';
 import type { D1AgentStore } from '../d1Store';
 import type { UserProfile, WorkerEnv } from '../types';
@@ -20,7 +21,7 @@ import { buildToolkit, type DeviceSnapshot } from './toolkit';
 
 type Env = {
   Bindings: WorkerEnv;
-  Variables: { store: D1AgentStore; user: UserProfile; sessionToken: string };
+  Variables: { store: D1AgentStore; user: UserProfile; sessionToken: string; lang: Lang };
 };
 
 /** Public (no session): the OAuth provider redirects the browser here. */
@@ -48,7 +49,7 @@ connectorRoutes.get('/connectors', async (c) => {
     connectors: connectors.filter((x) => x.status !== 'pending').map(publicConnector),
     available: availability(c.env),
     // Every one-tap app, so the app can list new ones without an update.
-    catalog: CONNECTOR_CATALOG.map(({ useFor: _useFor, ...entry }) => entry),
+    catalog: CONNECTOR_CATALOG.map(({ useFor: _useFor, blurbEn, ...entry }) => ({ ...entry, blurb: tr(c.get('lang'), entry.blurb, blurbEn) })),
     secretsReady: cs(c.env).canStoreSecrets,
     device: device
       ? {
@@ -393,7 +394,9 @@ connectorRoutes.post('/actions/:id', async (c) => {
   if (action.taskId) await actionDecided(c.env, user.id, action, ok ? 'approved' : 'failed', result.event.detail);
   const message = await c.get('store').addMessage(user.id, {
     role: 'assistant',
-    content: ok ? `✅ ${action.label}：${result.event.detail}` : `⚠️ ${action.label} 没成功：${result.event.detail}`,
+    content: ok
+      ? tr(c.get('lang'), `✅ ${action.label}：${result.event.detail}`, `✅ ${action.label}: ${result.event.detail}`)
+      : tr(c.get('lang'), `⚠️ ${action.label} 没成功：${result.event.detail}`, `⚠️ ${action.label} didn't work: ${result.event.detail}`),
     toolEvents: [result.event],
   });
   return c.json({ action: { ...action, status: ok ? 'approved' : 'failed' }, message });
@@ -407,10 +410,16 @@ connectorRoutes.delete('/actions/always/:key', async (c) => {
 /** Records the decision in the task's timeline and wakes the worker waiting on it. */
 async function actionDecided(env: WorkerEnv, userId: string, action: PendingAction, status: 'approved' | 'denied' | 'failed', detail = ''): Promise<void> {
   const taskId = action.taskId!;
+  const lang = await userLang(env.DB, userId);
   const step = await new TaskStore(env.DB).addStep(taskId, {
     kind: 'approval',
     name: action.toolKey,
-    label: status === 'approved' ? `你批准了：${action.label}` : status === 'denied' ? `你拒绝了：${action.label}` : `${action.label} 没成功`,
+    label:
+      status === 'approved'
+        ? tr(lang, `你批准了：${action.label}`, `You approved: ${action.label}`)
+        : status === 'denied'
+          ? tr(lang, `你拒绝了：${action.label}`, `You declined: ${action.label}`)
+          : tr(lang, `${action.label} 没成功`, `${action.label} didn't work`),
     status: status === 'approved' ? 'done' : 'error',
     detail,
     color: status === 'approved' ? 'mint' : 'blush',

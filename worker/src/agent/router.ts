@@ -1,15 +1,16 @@
+import { tr, userLang } from '../i18n';
 import { DurableObject } from 'cloudflare:workers';
 import { shortId } from '../auth';
 import { loadChatImages } from '../chatImages';
 import { loadChatFiles, type TurnFile } from '../chatFiles';
 import { D1AgentStore } from '../d1Store';
-import { REACT_TOOL_NAME, runAgentTurn, TURN_FALLBACK, turnErrorText } from '../llm';
+import { REACT_TOOL_NAME, runAgentTurn, turnErrorText, turnFallback } from '../llm';
 import { filesForTasks, linkFilesToMessage } from '../computer/sessions';
 import { catchphraseSound, pushChatFailure, pushChatReply, pushPreview, pushToUser } from '../push';
 import type { ChatMessage, ToolEvent, WorkerEnv } from '../types';
 import type { RouterEvent } from './tasks';
 import { spaceCards } from '../spaces/tools';
-import { TaskStore } from './taskStore';
+import { TaskStore, type AgentTask } from './taskStore';
 
 /** What a chat turn answers: a typed message (saved already), or a reaction tap (no user message). */
 export interface ChatTurnInput {
@@ -226,7 +227,7 @@ export class UserRouter extends DurableObject<WorkerEnv> {
           rerun = this.liveStream(userId, { ...turn, retry: false }, false);
         } else if (settled.timedOut) {
           // Never `done` with no reply here: the app would drop the bubble. An error keeps 重试.
-          await send('error', { error: TURN_FALLBACK });
+          await send('error', { error: turnFallback(await userLang(this.env.DB, userId)) });
         } else {
           if (settled.reaction) await send('reaction', { messageId: userMsg.id, emoji: settled.reaction });
           if (settled.message?.content) await send('token', { chunk: settled.message.content });
@@ -234,7 +235,7 @@ export class UserRouter extends DurableObject<WorkerEnv> {
         }
       } catch (err) {
         console.error(`chat retry failed: ${err instanceof Error ? err.message : String(err)}`);
-        await send('error', { error: TURN_FALLBACK });
+        await send('error', { error: turnFallback(await userLang(this.env.DB, userId)) });
       } finally {
         clearInterval(beat);
       }
@@ -277,10 +278,10 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       },
     })
       .then(({ message }) => send('done', { message }))
-      .catch((err) => {
+      .catch(async (err) => {
         // The app shows this text in the chat: never the raw error.
         console.error(`chat turn failed: ${err instanceof Error ? err.message : String(err)}`);
-        send('error', { error: turnErrorText(err) });
+        send('error', { error: turnErrorText(err, await userLang(this.env.DB, userId).catch(() => 'zh' as const)) });
       })
       .finally(async () => {
         clearInterval(heartbeat);
@@ -375,9 +376,12 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       if (!task) return;
       // Recurring routine reports are read in Discover, not chat. One-time reminders and questions still come here.
       if (kind !== 'question' && task.origin === 'routine' && task.routineId && !(await store.getRoutine(userId, task.routineId))?.runOnce) return;
+      const lang = await userLang(this.env.DB, userId);
+      const t = (zh: string, en: string) => tr(lang, zh, en);
       const what = task.origin === 'routine' ? `定时任务「${task.title}」` : `「${task.title}」`;
-      const input =
-        kind === 'done'
+      const input = lang === 'en'
+        ? englishRelay(task, kind)
+        : kind === 'done'
           ? `[后台任务回报] ${what}做完了${task.origin === 'routine' ? '（用户没在等，这是到点自动跑的，开头点明是哪个定时任务）' : ''}。\n结论：${task.resultSummary ?? ''}\n\n完整报告：\n${(task.result ?? '').slice(0, 6000)}\n\n用你的口吻把结果发给用户。如果报告本身就是用户要拿来用的东西（计划、行程、简报、清单、推荐、草稿），直接把它的内容发出来：时间、地点、名字、数字都写上，按聊天气泡格式，需要时用短列表，砍掉铺垫和用户不会照着做的细节。不要只说“整理好了一份 X”而不给内容。接上刚才的聊天：用户正在做的事、已经定下的计划，回报要跟它对上，重复的部分一句带过，有冲突就直说哪个该改，别像没聊过一样。只有长篇调研或分析，才只说最重要的结论（1–3 句），其余留在任务卡片里。`
           : kind === 'failed'
             ? `[后台任务回报] ${what}没做成：${(task.error ?? '未知错误').slice(0, 300)}\n用一两句告诉用户，并说可以怎么办（比如换个说法再让你做）。`
@@ -391,16 +395,16 @@ export class UserRouter extends DurableObject<WorkerEnv> {
         console.error('relay failed', taskId, err instanceof Error ? err.message : err);
         content =
           kind === 'done'
-            ? `「${task.title}」弄好了：${task.resultSummary ?? ''}`
+            ? t(`「${task.title}」弄好了：${task.resultSummary ?? ''}`, `"${task.title}" is done: ${task.resultSummary ?? ''}`)
             : kind === 'failed'
-              ? `「${task.title}」这次没做成，换个说法再让我试试？`
-              : `「${task.title}」想问你：${task.question ?? ''}`;
+              ? t(`「${task.title}」这次没做成，换个说法再让我试试？`, `"${task.title}" didn't work out this time. Put it another way and I'll try again?`)
+              : t(`「${task.title}」想问你：${task.question ?? ''}`, `"${task.title}" has a question: ${task.question ?? ''}`);
       }
 
       const card: ToolEvent = {
         id: shortId('tool'),
         name: 'task_result',
-        label: kind === 'done' ? '任务完成' : kind === 'failed' ? '任务没做成' : '任务有个问题',
+        label: kind === 'done' ? t('任务完成', 'Task done') : kind === 'failed' ? t('任务没做成', "Task didn't work") : t('任务有个问题', 'Task has a question'),
         status: kind === 'failed' ? 'error' : 'done',
         detail: (kind === 'question' ? task.question : kind === 'done' ? task.resultSummary : task.error) ?? task.title,
         color: kind === 'failed' ? 'blush' : 'sky',
@@ -416,7 +420,7 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       const attachments: ToolEvent[] = files.map((f) => ({
         id: shortId('tool'),
         name: 'task_file',
-        label: '文件',
+        label: t('文件', 'File'),
         status: 'done',
         detail: f.path,
         color: 'mint',
@@ -435,4 +439,16 @@ export class UserRouter extends DurableObject<WorkerEnv> {
       });
     });
   }
+}
+
+/** What the chat agent is told when a task reports back, for a user whose app is in English. */
+function englishRelay(task: AgentTask, kind: 'done' | 'failed' | 'question'): string {
+  const what = task.origin === 'routine' ? `the routine "${task.title}"` : `"${task.title}"`;
+  if (kind === 'question') {
+    return `[Background task report] "${task.title}" needs to ask the user something: ${task.question ?? ''}\nPass the question on in your own voice, in one or two sentences, so the user can simply answer you.`;
+  }
+  if (kind === 'failed') {
+    return `[Background task report] ${what} didn't work: ${(task.error ?? 'unknown error').slice(0, 300)}\nTell the user in a sentence or two, and what they could do about it (such as asking in other words).`;
+  }
+  return `[Background task report] ${what} is done${task.origin === 'routine' ? ' (the user was not waiting: it ran by itself at its time, so open by saying which routine this is)' : ''}.\nConclusion: ${task.resultSummary ?? ''}\n\nFull report:\n${(task.result ?? '').slice(0, 6000)}\n\nSend the user the result in your own voice, in English unless they write to you in another language. If the report is itself the thing they asked for (a plan, an itinerary, a briefing, a list, recommendations, a draft), send its content: times, places, names and numbers included, as chat bubbles, with a short list where it helps, minus the build-up and any detail they wouldn't act on. Don't just say "I put together an X" without giving it. Pick up from the conversation: the report has to fit what they are doing and what is already decided; pass over what they know in half a sentence, say plainly what should change if something conflicts, and don't sound as if you had never talked. Only for long research or analysis, give just the main conclusions (1 to 3 sentences) and leave the rest in the task card.`;
 }

@@ -1,3 +1,4 @@
+import { tr, userLang, type Lang } from '../i18n';
 import { shortId } from '../auth';
 import type { D1AgentStore } from '../d1Store';
 import { buildToolkit, SUGGEST_TOOL } from '../connectors/toolkit';
@@ -9,7 +10,7 @@ import { releaseComputer } from '../computer/sessions';
 import { ADD_NOTICE, executeNoticeTool, noticesPromptBlock, NOTICE_TOOLS, RESOLVE_NOTICE } from '../notices/tools';
 import type { Notice, ScanState } from '../notices/store';
 import { SpaceStore, type Space } from '../spaces/store';
-import { buildBrief, executeSpaceTool, isSpaceTool, ROUTER_SPACE_TOOLS, spacesPromptBlock } from '../spaces/tools';
+import { buildBrief, executeSpaceTool, isSpaceTool, ROUTER_SPACE_TOOLS, spacesPromptBlock, spaceTaskTitle } from '../spaces/tools';
 
 /** Live events the router pushes to the app over its WebSocket. */
 export type RouterEvent =
@@ -80,13 +81,13 @@ export async function messageTask(env: WorkerEnv, userId: string, taskId: string
   const tasks = new TaskStore(env.DB);
   const task = await tasks.get(userId, taskId);
   if (!task || !ACTIVE_STATUSES.includes(task.status)) return null;
-  const step = await tasks.addSteer(taskId, text.slice(0, 4000));
+  const step = await tasks.addSteer(taskId, text.slice(0, 4000), await userLang(env.DB, userId));
   await wakeTask(env, taskId);
   return { task, step };
 }
 
 /** What the router knows about background work, injected into its system prompt every turn. */
-export async function tasksPromptBlock(env: WorkerEnv, userId: string, timezone: string): Promise<string> {
+export async function tasksPromptBlock(env: WorkerEnv, userId: string, timezone: string, lang: Lang): Promise<string> {
   const recent = await new TaskStore(env.DB).list(userId, 12);
   const dayAgo = Date.now() - 86_400_000;
   const active = recent.filter((t) => ACTIVE_STATUSES.includes(t.status));
@@ -97,7 +98,7 @@ export async function tasksPromptBlock(env: WorkerEnv, userId: string, timezone:
     else if (ACTIVE_STATUSES.includes(t.status) && t.progressNote) parts.push(`  now: ${t.progressNote}`);
     if (t.resultSummary) parts.push(`  result: ${t.resultSummary}`);
     if (t.error) parts.push(`  error: ${t.error.slice(0, 120)}`);
-    if (t.finishedAt) parts.push(`  finished ${formatLocal(t.finishedAt, timezone)}`);
+    if (t.finishedAt) parts.push(`  finished ${formatLocal(t.finishedAt, timezone, lang)}`);
     return parts.join('\n');
   };
   return `## Background tasks
@@ -170,9 +171,10 @@ export async function buildRouterToolkit(
   emit: (event: RouterEvent) => void,
 ): Promise<LoopToolkit & { promptBlock: string }> {
   const tasks = new TaskStore(env.DB);
-  const [full, noticesBlock, spacesBlock] = await Promise.all([buildToolkit(userId, store, env, { origin: 'chat' }), noticesPromptBlock(env, userId), spacesPromptBlock(env, userId)]);
+  const [lang, full, noticesBlock, spacesBlock] = await Promise.all([userLang(env.DB, userId), buildToolkit(userId, store, env, { origin: 'chat' }), noticesPromptBlock(env, userId), spacesPromptBlock(env, userId)]);
   const direct = full.specs.filter((t) => ROUTER_CONNECTOR_TOOLS.has(t.name));
   const directNames = direct.map((t) => t.name).filter((n) => n !== SUGGEST_TOOL);
+  const t = (zh: string, en: string) => tr(lang, zh, en);
   let searches = 0;
 
   const event = (name: string, label: string, detail: string, extra: Partial<ToolExecutionResult['event']> = {}): ToolExecutionResult['event'] => ({
@@ -214,7 +216,7 @@ ${noticesBlock}`,
           return executeTool(userId, name, args, store);
 
         case 'delegate_task': {
-          const title = str('title') || '后台任务';
+          const title = str('title') || t('后台任务', 'Background task');
           const brief = str('brief');
           if (!brief) return { event: event(name, 'Task not started', 'missing brief', { status: 'error', color: 'blush' }), output: { error: 'brief is required' } };
           const running = (await tasks.listActive(userId)).length;
@@ -240,13 +242,13 @@ ${noticesBlock}`,
           const request = str('request');
           const space = str('spaceId') ? await new SpaceStore(env.DB).get(userId, str('spaceId')) : null;
           if (!request || (str('spaceId') && !space)) {
-            return { event: event(name, '空间没开始做', request ? '找不到这个空间' : '没说要什么', { status: 'error', color: 'blush' }), output: { error: request ? 'No space with that id.' : 'request is required' } };
+            return { event: event(name, t('空间没开始做', "The space wasn't started"), request ? t('找不到这个空间', "Can't find that space") : t('没说要什么', 'Nothing to make was given'), { status: 'error', color: 'blush' }), output: { error: request ? 'No space with that id.' : 'request is required' } };
           }
-          const task = await startTask(env, userId, { title: `${space ? '改空间' : '做空间'}：${space?.title ?? (str('title') || '新空间')}`, brief: buildBrief(request, space) });
+          const task = await startTask(env, userId, { title: spaceTaskTitle(lang, space, str('title')), brief: buildBrief(request, space, lang) });
           emit({ type: 'task', task });
-          if (task.status === 'failed') return { event: event(name, '空间没开始做', task.error ?? '', { status: 'error', color: 'blush', taskId: task.id }), output: { error: task.error } };
+          if (task.status === 'failed') return { event: event(name, t('空间没开始做', "The space wasn't started"), task.error ?? '', { status: 'error', color: 'blush', taskId: task.id }), output: { error: task.error } };
           return {
-            event: event(name, space ? '去改空间了' : '去做空间了', space?.title ?? str('title'), { taskId: task.id }),
+            event: event(name, space ? t('去改空间了', 'Changing the space') : t('去做空间了', 'Making the space'), space?.title ?? str('title'), { taskId: task.id }),
             output: { taskId: task.id, status: 'started', note: 'Being built in the background, about a minute or two. Tell the user in one short line; it comes back to this chat.' },
           };
         }

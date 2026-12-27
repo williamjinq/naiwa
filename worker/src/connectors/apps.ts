@@ -31,6 +31,7 @@ export interface ComposioApp {
   name: string;
   /** One line for the Connectors list and the suggestion card. */
   blurb: string;
+  blurbEn: string;
   category: AppCategory;
   /** When the model should reach for this app; also used to pick it for a suggestion. */
   useFor: string;
@@ -53,6 +54,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'googledrive',
     name: 'Google Drive',
     blurb: '找文件、读取文档内容、新建文件夹和文本文件',
+    blurbEn: 'Find files, read documents, create folders and text files',
     category: 'files',
     useFor: 'finding files in Google Drive and reading Google Docs/Sheets/Slides content as text',
     tools: [
@@ -68,6 +70,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'googledocs',
     name: 'Google Docs',
     blurb: '搜索和阅读文档，新建文档、往文档里写内容',
+    blurbEn: 'Search and read documents, create and add to them',
     category: 'docs',
     useFor: 'reading, creating and adding to Google Docs',
     tools: [
@@ -82,6 +85,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'googlesheets',
     name: 'Google Sheets',
     blurb: '读表格、追加一行记录、更新单元格',
+    blurbEn: 'Read sheets, add rows, update cells',
     category: 'docs',
     useFor: 'reading spreadsheets and logging rows (expenses, habits, lists) in Google Sheets',
     tools: [
@@ -98,6 +102,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'googletasks',
     name: 'Google Tasks',
     blurb: '查看待办、添加待办、标记完成',
+    blurbEn: 'See, add and check off to-dos',
     category: 'tasks',
     useFor: "the user's to-do list in Google Tasks",
     tools: [
@@ -112,6 +117,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'microsoft_todo',
     name: 'Microsoft To Do',
     blurb: '查看待办、添加待办、标记完成',
+    blurbEn: 'See, add and check off to-dos',
     category: 'tasks',
     useFor: "the user's to-do list in Microsoft To Do",
     tools: [
@@ -127,6 +133,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'todoist',
     name: 'Todoist',
     blurb: '查看今天和逾期的任务、添加任务、标记完成',
+    blurbEn: "See today's and overdue tasks, add tasks, check them off",
     category: 'tasks',
     useFor: "the user's tasks in Todoist (today, overdue, by project)",
     tools: [
@@ -142,6 +149,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'ticktick',
     name: 'TickTick',
     blurb: '滴答清单国际版：查看和添加任务、标记完成',
+    blurbEn: 'See, add and check off tasks',
     category: 'tasks',
     useFor: "the user's tasks in TickTick (滴答清单, international accounts)",
     tools: [
@@ -158,6 +166,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'one_drive',
     name: 'OneDrive',
     blurb: '搜索和浏览文件、新建文本文件',
+    blurbEn: 'Search and browse files, create text files',
     category: 'files',
     useFor: 'finding files in OneDrive',
     tools: [
@@ -172,6 +181,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'dropbox',
     name: 'Dropbox',
     blurb: '搜索文件、读取文本文件、新建文件夹',
+    blurbEn: 'Search files, read text files, create folders',
     category: 'files',
     useFor: 'finding and reading files in Dropbox',
     tools: [
@@ -186,6 +196,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'onenote',
     name: 'OneNote',
     blurb: '浏览笔记本、读取页面、新建笔记',
+    blurbEn: 'Browse notebooks, read pages, create notes',
     category: 'notes',
     useFor: "the user's OneNote notebooks and pages",
     tools: [
@@ -201,6 +212,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'slack',
     name: 'Slack',
     blurb: '搜索消息、看频道和讨论串、帮你发消息',
+    blurbEn: 'Search messages, read channels and threads, send messages for you',
     category: 'chat',
     useFor: "searching and reading the user's Slack messages and sending Slack messages",
     tools: [
@@ -218,6 +230,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'github',
     name: 'GitHub',
     blurb: '查看通知、Issue 和 PR，帮你开 Issue、写评论',
+    blurbEn: 'See notifications, issues and PRs, open issues, write comments',
     category: 'dev',
     useFor: "the user's GitHub notifications, issues, pull requests and repositories",
     tools: [
@@ -236,6 +249,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'linear',
     name: 'Linear',
     blurb: '查看和搜索 Issue，帮你建 Issue、更新状态、写评论',
+    blurbEn: 'See and search issues, create and update them, write comments',
     category: 'dev',
     useFor: 'issues and projects in Linear',
     tools: [
@@ -253,6 +267,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'zoom',
     name: 'Zoom',
     blurb: '查看会议、读取会议纪要和转写、创建会议',
+    blurbEn: 'See meetings, read their notes and transcripts, create meetings',
     category: 'meetings',
     useFor: "the user's Zoom meetings, meeting summaries and transcripts, and scheduling Zoom meetings",
     tools: [
@@ -271,6 +286,7 @@ export const COMPOSIO_APPS: ComposioApp[] = [
     toolkit: 'googlemeet',
     name: 'Google Meet',
     blurb: '创建会议链接、读取会议转写',
+    blurbEn: 'Create meeting links, read meeting transcripts',
     category: 'meetings',
     useFor: 'creating Google Meet links and reading past Google Meet transcripts',
     tools: [

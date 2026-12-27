@@ -1,3 +1,4 @@
+import { languageRule, ROUTINE_NOTE, userLang } from './i18n';
 import { DREAM_LOG_KEY, LAST_DREAM_AT_KEY, MEMORY_PROFILE_KEY, type D1AgentStore } from './d1Store';
 import { resolveEffectiveBrain, type ResolvedBrain } from './llm';
 import { TaskStore } from './agent/taskStore';
@@ -61,10 +62,11 @@ export async function dreamForUser(userId: string, store: D1AgentStore, env: Wor
   if (brain.provider === 'demo' || !brain.apiKey) return { ran: false, reason: 'no model configured', ...empty };
 
   const startedAt = new Date().toISOString();
-  const [lastDreamAt, profile, memories] = await Promise.all([
+  const [lastDreamAt, profile, memories, lang] = await Promise.all([
     store.getUserValue(userId, LAST_DREAM_AT_KEY),
     store.getUserValue(userId, MEMORY_PROFILE_KEY),
     store.listMemories(userId),
+    userLang(env.DB, userId),
   ]);
   const transcript = await store.listMessagesSince(userId, lastDreamAt, 150);
   const tasks = await taskDigest(env, userId, lastDreamAt);
@@ -73,7 +75,7 @@ export async function dreamForUser(userId: string, store: D1AgentStore, env: Wor
     return { ran: false, reason: 'nothing new', ...empty };
   }
 
-  const plan = await completeJSON<DreamPlan>(brain, DREAM_SYSTEM, buildDreamInput(profile, memories, transcript, tasks));
+  const plan = await completeJSON<DreamPlan>(brain, lang === 'en' ? `${DREAM_SYSTEM.replace(' (奶蛙)', '')}\n\n${languageRule(lang)}` : DREAM_SYSTEM, buildDreamInput(profile, memories, transcript, tasks));
   const byId = new Map(memories.map((m) => [m.id, m]));
   const log: Array<Record<string, unknown>> = [];
   let updated = 0;
@@ -162,7 +164,7 @@ async function taskDigest(env: WorkerEnv, userId: string, since: string | null):
       return [
         `- [${(t.finishedAt ?? t.createdAt).slice(0, 16).replace('T', ' ')}] ${t.origin === 'routine' ? 'routine' : 'task'} 「${t.title}」 (${t.status})`,
         // A routine's brief ends with run instructions for the worker; the dream only needs the ask.
-        `  asked: ${t.brief.split('\n\n（这是用户设置的定时任务')[0].replace(/\s+/g, ' ').slice(0, 600)}`,
+        `  asked: ${t.brief.split(ROUTINE_NOTE.zh)[0].split(ROUTINE_NOTE.en)[0].replace(/\s+/g, ' ').slice(0, 600)}`,
         ...steers.map((x) => `  user added: ${x.replace(/\s+/g, ' ').slice(0, 300)}`),
         t.resultSummary ? `  result: ${t.resultSummary}` : t.error ? `  error: ${t.error.slice(0, 200)}` : '',
       ]

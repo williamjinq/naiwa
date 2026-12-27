@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type { D1AgentStore } from './d1Store';
 import type { ChatMessage, WorkerEnv } from './types';
 
@@ -152,10 +153,10 @@ function b64url(input: string | Uint8Array): string {
 
 // One voice for every chat push: titled with the agent's name, body is the reply itself.
 export async function pushChatReply(store: D1AgentStore, env: WorkerEnv, userId: string, reply: ChatMessage): Promise<void> {
-  const { personaName } = await store.getPublicSettings(userId);
+  const { personaName, language } = await store.getPublicSettings(userId);
   await pushToUser(store, env, userId, {
     title: personaName || 'Naiwa',
-    body: pushPreview(reply.content) || '回复好了，回来看看。',
+    body: pushPreview(reply.content) || tr(language, '回复好了，回来看看。', 'Your reply is ready.'),
     threadId: 'chat',
     sound: catchphraseSound(reply.content),
     data: { kind: 'chat', messageId: reply.id },
@@ -163,10 +164,10 @@ export async function pushChatReply(store: D1AgentStore, env: WorkerEnv, userId:
 }
 
 export async function pushChatFailure(store: D1AgentStore, env: WorkerEnv, userId: string): Promise<void> {
-  const { personaName } = await store.getPublicSettings(userId);
+  const { personaName, language } = await store.getPublicSettings(userId);
   await pushToUser(store, env, userId, {
     title: personaName || 'Naiwa',
-    body: '这条没回成，回来再发一次试试。',
+    body: tr(language, '这条没回成，回来再发一次试试。', "I couldn't answer that one. Open the chat and send it again."),
     threadId: 'chat',
     data: { kind: 'chat' },
   });

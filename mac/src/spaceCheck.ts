@@ -25,7 +25,7 @@ export async function checkSpace(html: string): Promise<SpaceCheck> {
   let browser: Browser | null = null;
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--no-first-run', '--no-default-browser-check'] });
-    const context = await browser.newContext({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true, locale: 'zh-CN', serviceWorkers: 'block' });
+    const context = await browser.newContext({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true, locale: /<html lang="en">/.test(html) ? 'en-US' : 'zh-CN', serviceWorkers: 'block' });
     // The page itself comes from here; everything else it asks for goes nowhere.
     await context.route('**/*', (r) => (r.request().url() === ORIGIN ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }) : r.abort()));
     const page = await context.newPage();
@@ -61,7 +61,7 @@ async function inspect(page: Page): Promise<SpaceCheck> {
     if (m.type === 'error') problems.push(`While ${doing}: ${String(m.message).split('\n').slice(0, 2).join(' ').trim()}`);
   });
   await page.addInitScript('window.webkit = { messageHandlers: { naiwa: { postMessage: (m) => window.__post(JSON.parse(JSON.stringify(m))) } } }');
-  page.on('dialog', (d) => void (d.type() === 'prompt' ? d.accept('测试') : d.accept()).catch(() => {}));
+  page.on('dialog', (d) => void (d.type() === 'prompt' ? d.accept('Test') : d.accept()).catch(() => {}));
   page.on('pageerror', (e) => problems.push(`While ${doing}: ${e.message}`));
 
   await page.goto(ORIGIN, { waitUntil: 'load', timeout: 6000 }).catch(() => {
@@ -129,7 +129,7 @@ const FILL = `(form) => {
     else if (el.type === 'date') el.value = el.value || '2027-01-02';
     else if (el.type === 'time') el.value = el.value || '09:30';
     else if (el.type === 'number' || el.type === 'range' || /numeric|decimal/.test(el.inputMode)) el.value = el.value || '12';
-    else if (!/^(button|submit|hidden|color|month|week|datetime-local)$/.test(el.type)) el.value = el.value || '测试一下';
+    else if (!/^(button|submit|hidden|color|month|week|datetime-local)$/.test(el.type)) el.value = el.value || (document.documentElement.lang === 'en' ? 'Just a test' : '测试一下');
   }
 }`;
 
@@ -152,6 +152,6 @@ const PRESS = `() => {
   else if (el.type === 'number' || el.type === 'range' || /numeric|decimal/.test(el.inputMode)) el.value = '12';
   else if (el.type === 'date') el.value = '2027-01-02';
   else if (el.type === 'time') el.value = '09:30';
-  else el.value = '测试一下';
+  else el.value = document.documentElement.lang === 'en' ? 'Just a test' : '测试一下';
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }`;

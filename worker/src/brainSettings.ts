@@ -1,3 +1,4 @@
+import { tr, type Lang } from './i18n';
 import { runModelRound } from './agent/model';
 import type { ResolvedBrain } from './llm';
 import type { LLMProvider, WorkerEnv } from './types';
@@ -95,7 +96,7 @@ export interface BrainTestResult {
 }
 
 /** One tiny round with one tool, since Naiwa can't work with a model that can't call tools. */
-export async function testBrain(brain: ResolvedBrain): Promise<BrainTestResult> {
+export async function testBrain(brain: ResolvedBrain, lang?: Lang): Promise<BrainTestResult> {
   const started = Date.now();
   const signal = AbortSignal.timeout(25_000);
   try {
@@ -108,7 +109,7 @@ export async function testBrain(brain: ResolvedBrain): Promise<BrainTestResult> 
     });
     return { ok: true, toolsOk: round.calls.length > 0, latencyMs: Date.now() - started };
   } catch (err) {
-    return { ok: false, error: shortError(err) };
+    return { ok: false, error: shortError(err, lang) };
   }
 }
 
@@ -149,8 +150,8 @@ async function errorText(res: Response): Promise<string> {
   return `HTTP ${res.status}${message ? `: ${message}` : ''}`;
 }
 
-function shortError(err: unknown): string {
-  let msg = err instanceof Error ? (err.name === 'TimeoutError' ? '25 秒内没有响应' : err.message) : String(err);
+function shortError(err: unknown, lang?: Lang): string {
+  let msg = err instanceof Error ? (err.name === 'TimeoutError' ? tr(lang, '25 秒内没有响应', 'No answer within 25 seconds.') : err.message) : String(err);
   // Provider errors arrive as "… (401): {json}": keep the status and the human message.
   const m = msg.match(/^(.*?\((\d{3})\)):?\s*(\{[\s\S]*\})\s*$/);
   if (m) {

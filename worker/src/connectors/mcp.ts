@@ -1,3 +1,4 @@
+import { VERSION } from '../version';
 import type { McpToolInfo } from './store';
 
 /**
@@ -67,7 +68,7 @@ export class McpSession {
       const result = await this.request('initialize', {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: {},
-        clientInfo: { name: 'Naiwa', version: '0.3.0' },
+        clientInfo: { name: 'Naiwa', version: VERSION },
       });
       if (typeof result.protocolVersion === 'string') this.protocolVersion = result.protocolVersion;
       await this.notify('notifications/initialized');

@@ -5,7 +5,7 @@ import { uptime } from 'node:os';
 import { body, json } from './bridge.ts';
 import { chromeInstalled, type Browser } from './browser.ts';
 import { expand, readEnv, type Config } from './config.ts';
-import { addresses, command, macName, redeemCode } from './pairing.ts';
+import { addresses, command, macName, redeemCode, requestLang } from './pairing.ts';
 
 /**
  * The one port other devices can reach. It passes /api on to the backend (which only listens on loopback, with
@@ -51,7 +51,7 @@ export function createGateway(config: Config, browser: Browser, version: string)
     if (path === '/health') return json(res, 200, { ok: true, service: 'naiwa-mac', version, host });
     if (path === '/api/auth/providers') return json(res, 200, { apple: false, google: false, email: false, pairing: true });
     if (path === '/api/pair' && req.method === 'POST') return pair(req, res);
-    if (CLOSED.test(path)) return json(res, 403, { error: '这台 Mac 只能用配对码连接。在 Mac 上运行 naiwa pair。' });
+    if (CLOSED.test(path)) return json(res, 403, { error: say(req, '这台 Mac 只能用配对码连接。在 Mac 上运行 naiwa pair。', 'This Mac only takes pairing codes. Run naiwa pair on it.') });
     if (path === '/api/host') return hostInfo(req, res);
     if (path.startsWith('/api/')) return proxy(req, res);
     json(res, 404, { error: 'Not found' });
@@ -59,15 +59,15 @@ export function createGateway(config: Config, browser: Browser, version: string)
 
   async function pair(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const b = await body(req, 10_000).catch(() => ({}) as Record<string, unknown>);
-    const redeemed = redeemCode(String(b.code ?? ''));
+    const redeemed = redeemCode(String(b.code ?? ''), Date.now(), requestLang(req.headers));
     if (!redeemed.ok) return json(res, redeemed.status, { error: redeemed.error });
     const made = await fetch(`http://127.0.0.1:${config.workerPort}/internal/session`, {
       method: 'POST',
-      headers: { 'X-Naiwa-Key': config.hostKey, 'Content-Type': 'application/json' },
+      headers: { 'X-Naiwa-Key': config.hostKey, 'Content-Type': 'application/json', 'X-Naiwa-Language': requestLang(req.headers) },
       body: JSON.stringify({ name: ownerName() }),
       signal: AbortSignal.timeout(20_000),
     }).catch(() => null);
-    if (!made?.ok) return json(res, 503, { error: '奶蛙还在启动，过几秒在 Mac 上重新运行 naiwa pair。' });
+    if (!made?.ok) return json(res, 503, { error: say(req, '奶蛙还在启动，过几秒在 Mac 上重新运行 naiwa pair。', 'Naiwa is still starting. Run naiwa pair on the Mac again in a few seconds.') });
     console.log(`paired: ${String(b.device ?? 'iPhone').slice(0, 60)}`);
     json(res, 201, { ...((await made.json()) as object), host });
   }
@@ -99,7 +99,7 @@ export function createGateway(config: Config, browser: Browser, version: string)
       r.on('error', () => res.destroy());
     });
     up.on('error', () => {
-      if (!res.headersSent) json(res, 503, { error: '奶蛙正在启动，稍等几秒再试。' });
+      if (!res.headersSent) json(res, 503, { error: say(req, '奶蛙正在启动，稍等几秒再试。', 'Naiwa is starting up. Try again in a few seconds.') });
       else res.destroy();
     });
     // A phone that locks mid-reply must not cut the reply short: only reads are dropped with the connection.
@@ -109,6 +109,8 @@ export function createGateway(config: Config, browser: Browser, version: string)
     req.pipe(up);
   }
 }
+
+const say = (req: IncomingMessage, zh: string, en: string) => (requestLang(req.headers) === 'zh' ? zh : en);
 
 /** The request path, or null for anything a proxy could read two ways (dot segments, encoded slashes, absolute URLs). */
 function pathOf(req: IncomingMessage): string | null {

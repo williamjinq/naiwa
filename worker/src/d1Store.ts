@@ -1,3 +1,4 @@
+import { LANGUAGE_KEY, tr, userLang, type Lang } from './i18n';
 import { parseLocalTime } from './tools';
 import { generateSessionToken, hashPassword, normalizeEmail, shortId, verifyPassword } from './auth';
 import type {
@@ -81,6 +82,7 @@ export class D1AgentStore {
     email: string;
     password: string;
     displayName?: string;
+    language?: Lang | null;
   }): Promise<{ user: UserProfile; token: string }> {
     const email = normalizeEmail(input.email);
     const existing = await this.db.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
@@ -102,7 +104,7 @@ export class D1AgentStore {
       .bind(user.id, user.email, user.displayName, passwordHash, user.createdAt)
       .run();
 
-    await this.seedUserWorkspace(user.id, user.displayName);
+    await this.seedUserWorkspace(user.id, user.displayName, input.language);
     const token = await this.createSession(user.id);
     return { user, token };
   }
@@ -168,6 +170,8 @@ export class D1AgentStore {
     providerSub: string;
     email?: string | null;
     displayName?: string | null;
+    /** The app's, when it said so: a new account starts in it. */
+    language?: Lang | null;
   }): Promise<{ user: UserProfile; token: string }> {
     const existingLink = await this.db
       .prepare(
@@ -222,7 +226,7 @@ export class D1AgentStore {
         .prepare('INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
         .bind(user.id, user.email, user.displayName, randomSecret, user.createdAt)
         .run();
-      await this.seedUserWorkspace(user.id, user.displayName);
+      await this.seedUserWorkspace(user.id, user.displayName, input.language);
     }
 
     await this.db
@@ -260,7 +264,10 @@ export class D1AgentStore {
     };
   }
 
-  private async seedUserWorkspace(userId: string, displayName: string): Promise<void> {
+  private async seedUserWorkspace(userId: string, displayName: string, language: Lang | null = null): Promise<void> {
+    const lang = language ?? 'en';
+    // Saved right away: the welcome message below would otherwise make this look like an old, Chinese account.
+    await this.setUserValue(userId, LANGUAGE_KEY, lang);
     const tz = this.env.TZ || 'Asia/Shanghai';
     const now = new Date();
 
@@ -290,14 +297,22 @@ export class D1AgentStore {
       emoji: r1.emoji,
       status: 'completed',
       summary: `Welcome postcard for ${displayName} · Naiwa is awake`,
-      output: `嘎嘎滴辣虾~ 欢迎你，${displayName}！\n\n我是 Naiwa，就住在你自己的 Mac 上，一直开着：直接问我任何问题、让我搜网页、贴链接总结、记住偏好，或者定个定时任务让我准时寄明信片给你。`,
+      output: tr(
+        lang,
+        `嘎嘎滴辣虾~ 欢迎你，${displayName}！\n\n我是 Naiwa，就住在你自己的 Mac 上，一直开着：直接问我任何问题、让我搜网页、贴链接总结、记住偏好，或者定个定时任务让我准时寄明信片给你。`,
+        `Welcome, ${displayName}!\n\nI'm Naiwa. I live on your own Mac and I'm always on: ask me anything, have me search the web, send a link for a summary, tell me what to remember, or set a routine and I'll report back on time.`,
+      ),
       startedAt: new Date(now.getTime() - 5 * 60_000).toISOString(),
       finishedAt: new Date(now.getTime() - 4 * 60_000).toISOString(),
     });
 
     await this.addMessage(userId, {
       role: 'assistant',
-      content: `安迪！你好呀 **${displayName}**，我是住在你 Mac 上的助手 **Naiwa**。\n\n现在就可以直接用我啦——问我任何问题、让我上网搜资料、丢链接给我总结、让我记住你的习惯，或者定个到点自动跑的任务。要用浏览器、跑命令的活，我在你这台 Mac 上做。想先聊点什么？`,
+      content: tr(
+        lang,
+        `安迪！你好呀 **${displayName}**，我是住在你 Mac 上的助手 **Naiwa**。\n\n现在就可以直接用我啦——问我任何问题、让我上网搜资料、丢链接给我总结、让我记住你的习惯，或者定个到点自动跑的任务。要用浏览器、跑命令的活，我在你这台 Mac 上做。想先聊点什么？`,
+        `Hi **${displayName}**, I'm **Naiwa**, the assistant living on your Mac.\n\nAsk me anything, have me look something up, send a link for a summary, tell me your habits so I remember them, or set a task that runs on a schedule. When a job needs a browser or the command line, I do it here on this Mac. What's first?`,
+      ),
       toolEvents: [],
     });
   }
@@ -309,13 +324,16 @@ export class D1AgentStore {
       .bind(userId)
       .all<{ key: string; value: string }>();
     const map = new Map((res.results || []).map((r) => [r.key, r.value]));
+    const saved = map.get(LANGUAGE_KEY);
+    const language = saved === 'zh' || saved === 'en' ? saved : await userLang(this.db, userId);
     return {
       provider: (map.get('provider') as LLMProvider) || 'cloud',
       baseUrl: map.get('baseUrl') || this.env.LLM_BASE_URL || 'https://api.openai.com/v1',
       model: map.get('model') || this.env.LLM_MODEL || 'gemini-4-neon',
       apiKey: await openApiKey(this.env, map.get('apiKey') ?? ''),
-      personaName: map.get('personaName') || this.env.AGENT_NAME || '奶蛙',
+      personaName: map.get('personaName') || this.env.AGENT_NAME || tr(language, '奶蛙', 'Naiwa'),
       timezone: map.get('timezone') || this.env.TZ || 'Asia/Shanghai',
+      language,
     };
   }
 
@@ -328,6 +346,7 @@ export class D1AgentStore {
       model: s.model,
       personaName: s.personaName,
       timezone: s.timezone,
+      language: s.language,
       hasApiKey: Boolean(s.apiKey),
       apiKeyHint: maskApiKey(s.apiKey),
       apiKeyFor: s.apiKey ? ((await this.getUserValue(userId, LLM_KEY_DEST_KEY)) ?? keyDestination(s.provider, s.baseUrl)) : '',
@@ -352,6 +371,7 @@ export class D1AgentStore {
       apiKey: patch.apiKey !== undefined ? patch.apiKey.trim() : current.apiKey,
       personaName: patch.personaName ?? current.personaName,
       timezone: patch.timezone && isTimeZone(patch.timezone) ? patch.timezone : current.timezone,
+      language: current.language,
     };
     // A saved key only ever goes where it was entered for: pointing it at another provider or host
     // without typing a key again drops it, so it can't be sent somewhere else. (Switching to the
@@ -364,7 +384,9 @@ export class D1AgentStore {
       next.apiKey = '';
     }
 
-    const stored = { ...next, apiKey: await sealApiKey(this.env, next.apiKey), [LLM_KEY_DEST_KEY]: keyDest };
+    // The language is the phone's to set (see the auth middleware), not this form's.
+    const { language: _, ...rest } = next;
+    const stored = { ...rest, apiKey: await sealApiKey(this.env, next.apiKey), [LLM_KEY_DEST_KEY]: keyDest };
     const stmts = Object.entries(stored).map(([k, v]) =>
       this.db
         .prepare(
@@ -1032,7 +1054,7 @@ export function nextRoutineRun(
     let t = parseLocalTime(`${day} ${hhmm}`, timeZone);
     if (t !== null) {
       // Anchor weekly Friday editions to the local calendar, including across DST.
-      if (days === 7 && /^周五/.test(routine.scheduleLabel)) {
+      if (days === 7 && /^(?:周五|(?:every )?fri)/i.test(routine.scheduleLabel)) {
         const date = new Date(day + 'T00:00:00Z');
         const delta = (5 - date.getUTCDay() + 7) % 7;
         date.setUTCDate(date.getUTCDate() + (delta || (t <= after ? 7 : 0)));

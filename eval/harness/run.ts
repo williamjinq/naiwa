@@ -1,3 +1,4 @@
+import { LANGUAGE_KEY } from '../../worker/src/i18n';
 import { D1AgentStore, MEMORY_PROFILE_KEY } from '../../worker/src/d1Store';
 import { runAgentTurn } from '../../worker/src/llm';
 import { TaskStore, type TaskStatus } from '../../worker/src/agent/taskStore';
@@ -130,6 +131,8 @@ async function seed(store: D1AgentStore, db: D1Database, c: EvalCase): Promise<s
     timezone: c.timezone ?? 'Asia/Shanghai',
     ...(c.persona ? { personaName: c.persona } : {}),
   });
+  // The cases are in Chinese; so is the app they stand for.
+  await store.setUserValue(USER_ID, LANGUAGE_KEY, 'zh');
   if (c.profile) await store.setUserValue(USER_ID, MEMORY_PROFILE_KEY, c.profile);
   for (const m of c.memories ?? []) await store.addMemory(USER_ID, { kind: m.kind ?? 'note', title: m.title, content: m.content, pinned: m.pinned });
   for (const [i, k] of (c.connectors ?? []).entries()) {
@@ -169,7 +172,7 @@ async function seed(store: D1AgentStore, db: D1Database, c: EvalCase): Promise<s
   return undefined;
 }
 
-/** Same text as reactionNotice in worker/src/index.ts (kept in sync by hand). */
+/** Same text as reactionNotice in worker/src/index.ts, in Chinese (kept in sync by hand). */
 function reactionNotice(emoji: string, replyText: string, isLatest: boolean): string {
   const snippet = replyText.replace(/\s+/g, ' ').trim().slice(0, 80);
   const which = isLatest ? '你刚才的回复' : '你之前的一条回复';

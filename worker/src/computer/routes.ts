@@ -1,3 +1,4 @@
+import { tr, type Lang } from '../i18n';
 import { Hono } from 'hono';
 import type { D1AgentStore } from '../d1Store';
 import type { UserProfile, WorkerEnv } from '../types';
@@ -18,7 +19,7 @@ import {
 
 type Env = {
   Bindings: WorkerEnv;
-  Variables: { store: D1AgentStore; user: UserProfile; sessionToken: string };
+  Variables: { store: D1AgentStore; user: UserProfile; sessionToken: string; lang: Lang };
 };
 
 /** The app's side of the Mac: live browser, takeover input and handback, workspace, saved logins. */
@@ -45,7 +46,7 @@ computerRoutes.get('/tasks/:id/computer/screen', async (c) => {
   const live = await view.computer.fetch('/frame', { headers: etag ? { 'If-None-Match': etag } : {}, signal: AbortSignal.timeout(20_000) }).catch(() => null);
   if (!live || !(live.ok || live.status === 304)) {
     await live?.body?.cancel();
-    return c.json({ error: '暂时看不到 Mac 的浏览器' }, 502);
+    return c.json({ error: tr(c.get('lang'), '暂时看不到 Mac 的浏览器', "Can't see the Mac's browser right now.") }, 502);
   }
   const headers = new Headers({ 'Cache-Control': 'no-store' });
   for (const h of ['Content-Type', 'ETag', 'X-Naiwa-Frame']) {
@@ -64,12 +65,12 @@ computerRoutes.post('/tasks/:id/computer/input', async (c) => {
   const view = await computerForView(c.env, c.get('user').id, c.req.param('id')).catch(() => null);
   if (!view) return c.json({ error: 'No computer running for this task' }, 410);
   const body = (await c.req.json().catch(() => ({}))) as InputBody;
-  if (body.type !== 'viewport' && view.session.status !== 'takeover') return c.json({ error: '奶蛙正在用浏览器' }, 409);
+  if (body.type !== 'viewport' && view.session.status !== 'takeover') return c.json({ error: tr(c.get('lang'), '奶蛙正在用浏览器', 'Naiwa is using the browser.') }, 409);
   if (typeof body.text === 'string') body.text = body.text.slice(0, 2000);
   const live = await view.computer
     .fetch('/input', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20_000) })
     .catch(() => null);
-  if (!live) return c.json({ ok: false, error: '没连上 Mac 的浏览器' }, 502);
+  if (!live) return c.json({ ok: false, error: tr(c.get('lang'), '没连上 Mac 的浏览器', "Couldn't reach the Mac's browser.") }, 502);
   const json = (await live.json().catch(() => ({ ok: false, error: `input failed (${live.status})` }))) as Record<string, unknown>;
   return c.json(json, live.ok ? 200 : 502);
 });
@@ -89,7 +90,11 @@ computerRoutes.post('/tasks/:id/computer/handback', async (c) => {
     c.env,
     user.id,
     taskId,
-    '[接手结束] 用户在浏览器里处理完了，交还给你。先 browser_snapshot 看看现在的页面，再继续。',
+    tr(
+      c.get('lang'),
+      '[接手结束] 用户在浏览器里处理完了，交还给你。先 browser_snapshot 看看现在的页面，再继续。',
+      '[Browser handed back] The user is done in the browser. Take a browser_snapshot to see where the page is now, then carry on.',
+    ),
   );
   const task = await new TaskStore(c.env.DB).get(user.id, taskId);
   if (task) await routerStub(c.env, user.id).broadcast({ type: 'task', task });

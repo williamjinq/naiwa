@@ -1,3 +1,4 @@
+import { tr, userLang, type Lang } from '../i18n';
 import { shortId } from '../auth';
 import type { ToolExecutionResult, ToolSpec } from '../tools';
 import type { ToolEvent, WorkerEnv } from '../types';
@@ -149,22 +150,24 @@ export async function executeComputerTool(
   hooks: { onTakeover?: (reason: string) => void } = {},
 ): Promise<ToolExecutionResult> {
   const id = shortId('tool');
+  const lang = await userLang(env.DB, userId);
+  const t = (zh: string, en: string) => tr(lang, zh, en);
   const event = (label: string, detail: string, extra: Partial<ToolEvent> = {}): ToolEvent => ({ id, name, label, status: 'done', detail, color: 'lilac', ...extra });
   const fail = (label: string, error: string): ToolExecutionResult => ({ event: event(label, error.slice(0, 160), { status: 'error', color: 'blush' }), output: { error } });
   const str = (k: string) => String(args[k] ?? '').trim();
 
-  if (!computerEnabled(env)) return fail('没有连着 Mac', 'This server is not running on a Mac, so there is no shell or browser.');
+  if (!computerEnabled(env)) return fail(t('没有连着 Mac', 'No Mac connected'), 'This server is not running on a Mac, so there is no shell or browser.');
 
   try {
     if (name === TAKEOVER_TOOL) {
-      const reason = str('reason') || '需要你在浏览器里操作一下';
-      if (!hooks.onTakeover) return fail('没法请你接手', 'Nobody can take over here (sub-task or scheduled routine). Work around it or report what is blocked.');
+      const reason = str('reason') || t('需要你在浏览器里操作一下', 'Something in the browser needs you');
+      if (!hooks.onTakeover) return fail(t('没法请你接手', "Couldn't hand you the browser"), 'Nobody can take over here (sub-task or scheduled routine). Work around it or report what is blocked.');
       // Make sure there is a window to hand over.
       await computerFor(env, userId, taskId);
       await setTakeover(env, taskId, reason);
       hooks.onTakeover(reason);
       return {
-        event: event('请你接手浏览器', reason, { color: 'butter' }),
+        event: event(t('请你接手浏览器', 'Asked you to take over the browser'), reason, { color: 'butter' }),
         output: { status: 'handed_over', note: 'The task pauses until the user hands it back; then take a browser_snapshot and continue.' },
       };
     }
@@ -172,7 +175,7 @@ export async function executeComputerTool(
     // Listing files doesn't need the Mac.
     if (name === 'workspace_list') {
       const files = await listWorkspace(env, userId, { limit: 100 });
-      return { event: event('看了看文件', `${files.length} 个文件`, { color: 'mint' }), output: files.map((f) => ({ name: f.path, size: f.size, updatedAt: f.updatedAt })) };
+      return { event: event(t('看了看文件', 'Looked at your files'), t(`${files.length} 个文件`, `${files.length} file${files.length === 1 ? '' : 's'}`), { color: 'mint' }), output: files.map((f) => ({ name: f.path, size: f.size, updatedAt: f.updatedAt })) };
     }
 
     const { computer } = await computerFor(env, userId, taskId);
@@ -182,12 +185,12 @@ export async function executeComputerTool(
     switch (name) {
       case 'computer_run': {
         const command = str('command');
-        if (!command) return fail('没有命令', 'command is required');
+        if (!command) return fail(t('没有命令', 'No command given'), 'command is required');
         const timeout = Math.min(300, Math.max(1, Number(args.timeout) || 60));
         const { output, exitCode } = await computer.exec(command, timeout);
         const timedOut = exitCode === 124;
         return {
-          event: event('在 Mac 上运行', `${command.split('\n')[0].slice(0, 100)}`, exitCode && !timedOut ? { color: 'peach' } : {}),
+          event: event(t('在 Mac 上运行', 'Ran on the Mac'), `${command.split('\n')[0].slice(0, 100)}`, exitCode && !timedOut ? { color: 'peach' } : {}),
           output: { exitCode, ...(timedOut ? { note: `Stopped after ${timeout}s.` } : {}), output: tail(output, 8000) },
         };
       }
@@ -195,70 +198,81 @@ export async function executeComputerTool(
       case 'computer_read_file': {
         const path = str('path');
         const content = await computer.readFile(path);
-        return { event: event('读了文件', path), output: { path, content: tail(content, 20000, true) } };
+        return { event: event(t('读了文件', 'Read a file'), path), output: { path, content: tail(content, 20000, true) } };
       }
 
       case 'computer_write_file': {
         const path = str('path');
         await computer.writeFile(path, String(args.content ?? ''));
-        return { event: event('写了文件', path), output: { ok: true, path } };
+        return { event: event(t('写了文件', 'Wrote a file'), path), output: { ok: true, path } };
       }
 
       case 'browser_open': {
         const url = str('url');
-        if (!url) return fail('没有网址', 'url is required');
+        if (!url) return fail(t('没有网址', 'No address given'), 'url is required');
         const snap = await computer.browser('open', { url });
-        if (snap.ok === false) return fail('网页没打开', String(snap.error));
-        return { event: event('打开网页', `${snap.title || url}`), output: slimSnapshot(snap) };
+        if (snap.ok === false) return fail(t('网页没打开', "The page didn't open"), String(snap.error));
+        return { event: event(t('打开网页', 'Opened a page'), `${snap.title || url}`), output: slimSnapshot(snap) };
       }
 
       case 'browser_snapshot': {
         const snap = await computer.browser('snapshot');
-        if (snap.ok === false) return fail('没看到页面', String(snap.error));
-        return { event: event('看了看页面', String(snap.title || snap.url || '')), output: slimSnapshot(snap) };
+        if (snap.ok === false) return fail(t('没看到页面', "Couldn't see the page"), String(snap.error));
+        return { event: event(t('看了看页面', 'Looked at the page'), String(snap.title || snap.url || '')), output: slimSnapshot(snap) };
       }
 
       case 'browser_act': {
         const action = str('action');
-        if (!BROWSER_ACT_ACTIONS.includes(action)) return fail('不认识的操作', `action must be one of ${BROWSER_ACT_ACTIONS.join(', ')}`);
+        if (!BROWSER_ACT_ACTIONS.includes(action)) return fail(t('不认识的操作', 'Unknown action'), `action must be one of ${BROWSER_ACT_ACTIONS.join(', ')}`);
         const snap = await computer.browser('act', args);
-        if (snap.ok === false) return fail(actLabel(action), String(snap.error));
-        const what = action === 'type' && args.text ? `「${String(args.text).slice(0, 40)}」` : args.ref != null ? `#${args.ref}` : String(args.key ?? args.dy ?? '');
-        return { event: event(actLabel(action), `${what} · ${String(snap.title || snap.url || '')}`.slice(0, 120)), output: slimSnapshot(snap) };
+        if (snap.ok === false) return fail(actLabel(action, lang), String(snap.error));
+        const what = action === 'type' && args.text ? t(`「${String(args.text).slice(0, 40)}」`, `"${String(args.text).slice(0, 40)}"`) : args.ref != null ? `#${args.ref}` : String(args.key ?? args.dy ?? '');
+        return { event: event(actLabel(action, lang), `${what} · ${String(snap.title || snap.url || '')}`.slice(0, 120)), output: slimSnapshot(snap) };
       }
 
       case 'workspace_save': {
         const from = str('from') || str('path') || str('file') || str('source');
         const path = normalizeWorkspacePath(str('name') || from.split('/').pop() || '');
-        if (!from || !path) return fail('没存上', 'from (and a valid name) is required');
+        if (!from || !path) return fail(t('没存上', "Couldn't save the file"), 'from (and a valid name) is required');
         const file = await saveToWorkspace(env, computer, userId, taskId, from, path);
         return {
-          event: event('存好了文件', `${file.path} · ${formatSize(file.size)}`, { color: 'mint', file: { path: file.path, size: file.size, mime: file.mime } }),
+          event: event(t('存好了文件', 'Saved a file'), `${file.path} · ${formatSize(file.size)}`, { color: 'mint', file: { path: file.path, size: file.size, mime: file.mime } }),
           output: { saved: file.path, size: file.size },
         };
       }
 
       case 'workspace_get': {
         const path = normalizeWorkspacePath(str('name'));
-        if (!path) return fail('没拿到', 'name is required');
+        if (!path) return fail(t('没拿到', "Couldn't get the file"), 'name is required');
         const to = `files/${path}`;
         const size = await fetchFromWorkspace(env, computer, userId, path, to);
-        return { event: event('取了文件', `${path}`, { color: 'mint' }), output: { path: to, size } };
+        return { event: event(t('取了文件', 'Fetched a file'), `${path}`, { color: 'mint' }), output: { path: to, size } };
       }
 
       default:
-        return fail('未知工具', `Unknown computer tool ${name}`);
+        return fail(t('未知工具', 'Unknown tool'), `Unknown computer tool ${name}`);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (err instanceof ComputerBusyError) return fail('Mac 正忙', message);
+    if (err instanceof ComputerBusyError) return fail(t('Mac 正忙', 'The Mac is busy'), message);
     console.error('computer tool failed', name, taskId, message);
-    return fail('Mac 上出了点问题', message);
+    return fail(t('Mac 上出了点问题', 'Something went wrong on the Mac'), message);
   }
 }
 
-function actLabel(action: string): string {
-  return ({ click: '点击', type: '输入', select: '选择', check: '勾选', press: '按键', scroll: '滚动', back: '返回', wait: '等页面' } as Record<string, string>)[action] ?? action;
+const ACT_LABELS: Record<string, [zh: string, en: string]> = {
+  click: ['点击', 'Tapped'],
+  type: ['输入', 'Typed'],
+  select: ['选择', 'Chose'],
+  check: ['勾选', 'Ticked'],
+  press: ['按键', 'Pressed a key'],
+  scroll: ['滚动', 'Scrolled'],
+  back: ['返回', 'Went back'],
+  wait: ['等页面', 'Waited for the page'],
+};
+
+function actLabel(action: string, lang: Lang): string {
+  return ACT_LABELS[action] ? tr(lang, ...ACT_LABELS[action]) : action;
 }
 
 function slimSnapshot(snap: Record<string, unknown>): Record<string, unknown> {

@@ -142,7 +142,7 @@ export async function runToolLoop(
       // An empty reply isn't kept in the transcript: a request may not end on a model turn.
       if (roundText) transcript.push({ role: 'assistant', text: roundText, raw: res.raw });
       // 「我帮你查一下。」 and nothing else: there is no later turn, so make it do the lookup now.
-      if (!nudged && opts.toolkit.specs.length && toolEvents.length === 0 && round < maxRounds - 1 && ANNOUNCE_ONLY.test(res.text.trim())) {
+      if (!nudged && opts.toolkit.specs.length && toolEvents.length === 0 && round < maxRounds - 1 && (ANNOUNCE_ONLY.test(res.text.trim()) || ANNOUNCE_ONLY_EN.test(res.text.trim()))) {
         nudged = true;
         // The redo replaces it: the saved reply (which replaces what streamed) is only the real answer.
         if (roundText && content.endsWith(roundText)) content = content.slice(0, content.length - roundText.length);
@@ -180,8 +180,12 @@ export async function runToolLoop(
   return { content: content.trim(), toolEvents, transcript, interrupted: opts.signal?.aborted || undefined };
 }
 
-/** Release threshold: a round has said something real once this many characters survive the narration filter. */
+/**
+ * Release threshold: a round has said something real once this many characters survive the narration filter.
+ * Letters say less than Chinese characters: "Let me look that up." is only a preamble too.
+ */
 const RELEASE_CHARS = 12;
+const RELEASE_LETTERS = 40;
 
 /**
  * Streams one round's text clause by clause, dropping narrating clauses, and holds the start back until
@@ -196,7 +200,7 @@ function roundFilter(emit: (chunk: string) => void): { push: (chunk: string) => 
     if (!s) return;
     if (released) return emit(s);
     held += s;
-    if (answerLength(held) >= RELEASE_CHARS) {
+    if (answerLength(held) >= (/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(held) ? RELEASE_CHARS : RELEASE_LETTERS)) {
       released = true;
       emit(held);
       held = '';
@@ -231,6 +235,9 @@ function roundFilter(emit: (chunk: string) => void): { push: (chunk: string) => 
 
 /** A short reply that only announces a lookup («我帮你查一下。», «稍等，我去看看», «好，我去刷刷看。»). */
 const ANNOUNCE_ONLY = /^.{0,24}(查一下|查查|看一下|看看|找一下|找找|翻一下|翻翻|搜一下|搜搜|刷一下|刷刷|稍等|等我|马上|这就去|去查|去找|去搜|去刷|去翻)[^。！？\n]{0,12}[。…~]?$/s;
+
+/** The same in English: "Let me check.", "One sec, I'll look that up." */
+const ANNOUNCE_ONLY_EN = /^(?:(?:ok(?:ay)?|sure|got it|on it|one sec(?:ond)?|give me a (?:sec(?:ond)?|minute|moment)|hang on|hold on)[,.!— ]+)*(?:let me|i(?:'|’)ll|i will|i(?:'|’)m going to)\s+(?:just |quickly |go )?(?:check|look|search|find|see|pull|dig)\b[^.!?\n]{0,40}[.!…]*$/i;
 
 /** A transcript turn as shown in Langfuse: provider-neutral, without the provider's raw parts. */
 function traceTurn(t: Turn): unknown {

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
 
 /**
  * The whole host, with a scripted model in place of a real one: pair a phone, chat, hand a task to the
@@ -30,6 +31,35 @@ process.env.NAIWA_HOME = home;
 
 type Msg = { role: string; content?: unknown };
 const seen: string[] = [];
+/** The app's language, as it says on every request. */
+let language = 'zh-Hans';
+const CHINESE = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/;
+/** Everything the model was sent while the app was in English. */
+const englishRequests: string[] = [];
+
+/** The same model for a user whose app is in English; every word it writes is English, so any Chinese is Naiwa's own. */
+function englishScript(messages: Msg[], tools: string[]): { text?: string; tool?: [string, object] } {
+  const results = messages.filter((m) => m.role === 'tool').length;
+  const last = messages.at(-1)!;
+  const asked = last.role === 'user' ? JSON.stringify(last.content) : '';
+  if (tools.includes('add_notice') && !tools.includes('computer_run') && !tools.includes('delegate_task')) return { text: 'Done looking.' };
+  if (tools.includes('computer_run')) {
+    const steps: Array<[string, object]> = [
+      ['computer_run', { command: 'echo hello > note.txt && cat note.txt' }],
+      ['workspace_save', { from: 'note.txt', name: 'note.txt' }],
+      ['read_chat', {}],
+      ['get_personal_info', { type: 'passport', purpose: 'a form' }],
+      ['get_current_time', {}],
+      ['browser_act', { action: 'nope' }],
+      ['add_notice', { key: 'k', title: 'Rent is due tomorrow', body: 'Not paid yet.', weight: 'fyi', topic: 'Rent', source: 'Notes' }],
+      ['mac_run', { command: 'echo hi', reason: 'Say hi' }],
+    ];
+    return results < steps.length ? { tool: steps[results] } : { text: 'The note is written.' };
+  }
+  if (asked.includes('MAKE')) return { tool: ['delegate_task', { title: 'Test task', brief: 'Do the steps.' }] };
+  if (asked.includes('EVERY DAY')) return { tool: ['create_routine', { name: 'Water the plants', prompt: 'Remind me to water the plants' }] };
+  return { text: 'All right.' };
+}
 
 /** Plays both roles: the chat router delegates; the task worker walks through its tools, one per round. */
 function script(messages: Msg[], tools: string[]): { text?: string; tool?: [string, object] } {
@@ -60,7 +90,9 @@ const model = createServer(async (req, res) => {
   let raw = '';
   for await (const c of req) raw += c;
   const body = JSON.parse(raw) as { messages: Msg[]; stream?: boolean; tools?: Array<{ function: { name: string } }> };
-  const { text, tool } = script(body.messages, (body.tools ?? []).map((t) => t.function.name));
+  const names = (body.tools ?? []).map((t) => t.function.name);
+  if (language === 'en') englishRequests.push(raw);
+  const { text, tool } = (language === 'en' ? englishScript : script)(body.messages, names);
   const message = tool
     ? { role: 'assistant', content: null, tool_calls: [{ index: 0, id: `c${Date.now()}`, type: 'function', function: { name: tool[0], arguments: JSON.stringify(tool[1]) } }] }
     : { role: 'assistant', content: text };
@@ -74,14 +106,20 @@ const model = createServer(async (req, res) => {
 let host: ReturnType<typeof spawn>;
 let log = '';
 let token = '';
+/** The Mac owner's name may be in any language. */
+let owner = '';
 const api = (path: string, init: RequestInit = {}) =>
-  fetch(base + path, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30_000) });
+  fetch(base + path, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Naiwa-Language': language }, signal: AbortSignal.timeout(30_000) });
 
 async function until<T>(what: string, ms: number, probe: () => Promise<T | null | undefined | false>): Promise<T> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (host.exitCode !== null) throw new Error(`the host quit\n${log.slice(-3000)}`);
-    const v = await probe().catch(() => null);
+    // Not there yet is fine; a failed check inside the probe isn't.
+    const v = await probe().catch((err) => {
+      if (err instanceof assert.AssertionError) throw err;
+      return null;
+    });
     if (v) return v;
     await new Promise((r) => setTimeout(r, 400));
   }
@@ -125,20 +163,81 @@ test('the door is closed without a pairing code', async () => {
   assert.equal((await fetch(`${base}/cdn-cgi/handler/scheduled`)).status, 404);
   assert.equal((await fetch(`${base}/api/host`)).status, 401);
   assert.equal((await fetch(`${base}/api/bootstrap`)).status, 401);
-  assert.equal((await post('/api/pair', { code: 'ABCDEFGH' })).status, 410);
+  for (const [headers, chinese] of [[{ 'X-Naiwa-Language': 'zh-Hans' }, true], [{ 'Accept-Language': 'zh-CN,zh;q=0.9' }, true], [{ 'X-Naiwa-Language': 'en', 'Accept-Language': 'zh-CN' }, false]] as const) {
+    const refused = await post('/api/pair', { code: 'ABCDEFGH' }, headers);
+    assert.equal(refused.status, 410);
+    assert.equal(CHINESE.test(await refused.text()), chinese);
+  }
 });
 
 test('pair, and read the host page', async () => {
   const { createCode } = await import('../src/pairing.ts');
-  const res = await fetch(`${base}/api/pair`, { method: 'POST', body: JSON.stringify({ code: createCode(), device: 'test phone' }) });
+  const res = await fetch(`${base}/api/pair`, { method: 'POST', body: JSON.stringify({ code: createCode(), device: 'test phone' }), headers: { 'X-Naiwa-Language': 'en' } });
   assert.equal(res.status, 201);
-  const paired = (await res.json()) as { token: string; user: { id: string }; host: { kind: string } };
+  const paired = (await res.json()) as { token: string; user: { displayName: string }; host: { kind: string } };
   assert.equal(paired.host.kind, 'mac');
   token = paired.token;
+  owner = paired.user.displayName;
   const info = (await (await api('/api/host')).json()) as { llm: { model: string }; host: { freeDiskGB: number } };
   assert.equal(info.llm.model, 'scripted');
   assert.ok(info.host.freeDiskGB > 0);
   assert.equal((await api('/api/bootstrap')).status, 200);
+});
+
+test('with the app in English, nothing Naiwa says or tells the model is in Chinese', { timeout: 120_000 }, async (t) => {
+  language = 'en';
+  t.after(() => (language = 'zh-Hans'));
+  const read = async (what: string, res: Response, status = 200) => {
+    const text = await res.text();
+    assert.equal(res.status, status, `${what}: ${text.slice(0, 300)}`);
+    const at = text.replaceAll(owner, '').search(CHINESE);
+    assert.equal(at, -1, `${what}: …${text.slice(Math.max(0, at - 80), at + 80)}…`);
+    return text;
+  };
+  const post = (path: string, body: object, method = 'POST') => api(path, { method, body: JSON.stringify(body) });
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+
+  const boot = JSON.parse(await read('the welcome', await api('/api/bootstrap'))) as { settings: { language: string }; messages: Array<{ id: string }> };
+  assert.equal(boot.settings.language, 'en');
+  await read('the connector list', await api('/api/connectors'));
+  await read('a space with no name', await post('/api/spaces', {}), 400);
+  await read('a space that is gone', await api('/api/spaces/none'), 404);
+  await read('a bad server address', await post('/api/settings', { provider: 'openai', baseUrl: 'nope' }, 'PUT'), 400);
+  const checklist = JSON.parse(await read('the checklist', await post('/api/spaces', { title: 'Packing', data: { items: [{ id: 'a', title: 'Passport' }] } }), 201)) as { space: { summary: string }; page: string };
+  assert.equal(checklist.space.summary, '0/1 done');
+  assert.match(checklist.page, /<html lang="en">/);
+
+  await read('a document', await post('/api/personal-info', { type: 'passport', fields: { nationality: 'US', number: 'X1234567', expiryDate: day(40).slice(0, 10) } }), 201);
+  await read('the phone data', await post('/api/device/snapshot', { capturedAt: day(0), reminders: [{ title: 'Pay rent', due: day(-1), list: 'Home' }] }, 'PUT'));
+  await read('starting a patrol', await api('/api/notices/scan', { method: 'POST' }), 202);
+  const board = await until('the patrol', 40_000, async () => {
+    const text = await read('the cards', await api('/api/notices'));
+    return !(JSON.parse(text) as { scan: { running: boolean } }).scan.running && text;
+  });
+  assert.match(board, /Passport · US expires in (39|40) days/);
+  assert.match(board, /Overdue: Pay rent/);
+
+  await read('a routine', await post('/api/chat/stream', { message: 'EVERY DAY, water the plants' }));
+  await read('a tapped reaction', await post('/api/chat/stream', { reaction: { messageId: boot.messages[0].id, reactions: ['👍'], added: ['👍'] } }));
+  await read('starting a task', await post('/api/chat/stream', { message: 'MAKE it' }));
+  type Task = { id: string; status: string };
+  const tasks = async () => (JSON.parse(await read('the tasks', await api('/api/tasks'))) as { tasks: Task[] }).tasks;
+  const waiting = await until('the approval', 40_000, async () => (await tasks()).find((t) => t.status === 'waiting_approval'));
+  const { actions } = JSON.parse(await read('the approval', await api('/api/actions'))) as { actions: Array<{ id: string; status: string }> };
+  await read('the decision', await post(`/api/actions/${actions.find((a) => a.status === 'pending')!.id}`, { decision: 'approve' }));
+  await until('the report', 30_000, async () => (await tasks()).find((t) => t.id === waiting.id && t.status === 'done'));
+  const { steps } = JSON.parse(await read('the steps', await api(`/api/tasks/${waiting.id}`))) as { steps: Array<{ label: string }> };
+  for (const label of ['Ran on the Mac', 'Saved a file', 'Read back in the chat', 'Checked your documents', 'Unknown action', 'Added to Heads-up', 'You approved: Run a command on your Mac']) {
+    assert.ok(steps.some((s) => s.label === label), `no step "${label}" in ${steps.map((s) => s.label).join(' | ')}`);
+  }
+  await until('the relayed report', 15_000, async () => (await read('the chat', await api('/api/bootstrap'))).includes('"task_result"'));
+  await read('the routines', await api('/api/routines'));
+
+  assert.ok(englishRequests.length > 8, `${englishRequests.length} requests`);
+  for (const r of englishRequests) {
+    const at = r.replaceAll(owner, '').search(CHINESE);
+    assert.equal(at, -1, `the model was sent: …${r.slice(Math.max(0, at - 120), at + 60)}…`);
+  }
 });
 
 test('live events pass through the gateway', async () => {
@@ -238,6 +337,25 @@ test('a space: made once per request, edited by ops, checked before it is saved'
   assert.deepEqual(good.problems, []);
   assert.equal(good.summary, '0/2 已完成');
   assert.match(bad.problems.join(), /nope/);
+
+  // Typing, then tapping a button that the field's own change redraws: one tap is enough.
+  const shell = first.page.slice(0, first.page.indexOf('<body>') + 6);
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`${shell}<div id="x"></div><script>
+      let typed = '', added = 0;
+      naiwa.render(() => { document.getElementById('x').innerHTML = '<p>added ' + added + '</p><form data-act="add"><input data-act="typed" value="' + typed + '"><button>Add</button></form>'; });
+      naiwa.on('typed', (el) => { typed = el.value; naiwa.render(); });
+      naiwa.on('add', () => { added++; naiwa.render(); });
+    </script></body></html>`);
+    await page.locator('input').fill('tea');
+    await page.locator('button').click();
+    await page.waitForTimeout(100);
+    assert.match(await page.locator('body').innerText(), /added 1/);
+  } finally {
+    await browser.close();
+  }
 
   assert.equal((await api(`/api/spaces/${space.id}`, { method: 'DELETE' })).status, 200);
   assert.equal((await api(`/api/spaces/${space.id}`)).status, 404);

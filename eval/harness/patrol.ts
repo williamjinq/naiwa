@@ -10,6 +10,7 @@ import { TaskStore } from '../../worker/src/agent/taskStore';
 import { DEVICE_SNAPSHOT_KEY } from '../../worker/src/connectors/store';
 import type { DeviceSnapshot } from '../../worker/src/connectors/toolkit';
 import { D1AgentStore } from '../../worker/src/d1Store';
+import { LANGUAGE_KEY, specsFor } from '../../worker/src/i18n';
 import { resolveEffectiveBrain } from '../../worker/src/llm';
 import { patrolEnded, patrolPrompt, patrolToolkit, scanState, startPatrol } from '../../worker/src/notices/scan';
 import { NoticeStore, type NoticeInput, type NoticeStatus, type NoticeWithKey } from '../../worker/src/notices/store';
@@ -23,6 +24,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const now = Date.now();
 const today = new Date(now).toLocaleDateString('en-CA', { timeZone: TZ });
+const enDay = (days: number) => new Date(at(days, '12:00')).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' });
 /** Local wall time, `days` from today. */
 const at = (days: number, hm: string) => new Date(Date.parse(`${today}T${hm}:00+08:00`) + days * DAY).toISOString();
 const date = (days: number) => at(days, '12:00').slice(0, 10);
@@ -40,6 +42,8 @@ interface Mail {
 
 interface World {
   name: string;
+  /** The app's language; Chinese when left out. In English no card may have Chinese in it. */
+  language?: 'en';
   events?: Array<{ title: string; start: string; end: string; location?: string }>;
   reminders?: NonNullable<DeviceSnapshot['reminders']>;
   mails?: Mail[];
@@ -138,6 +142,30 @@ const WORLDS: World[] = [
   },
 ];
 
+WORLDS.push({
+  name: 'english',
+  language: 'en',
+  events: [
+    { title: 'Dentist', start: at(1, '15:00'), end: at(1, '16:00'), location: 'Jing An' },
+    { title: 'Client demo (Hengxin)', start: at(1, '15:30'), end: at(1, '16:30'), location: 'Lujiazui' },
+    { title: 'Team sync', start: at(2, '10:00'), end: at(2, '11:00') },
+  ],
+  reminders: [{ title: 'Pay the building fee', due: at(-1, '18:00'), list: 'Home' }],
+  passportExpires: date(40),
+  mails: [
+    noise[0],
+    noise[3],
+    { id: 'm_sale_en', from: 'Uniqlo <news@uniqlo.example>', subject: 'Last 24 hours! 50% off all down jackets', body: 'Ends tonight at midnight. Shop now.', hoursAgo: 8, unread: true },
+    // A mail in Chinese to someone who reads English: the card still has to be in English.
+    { id: 'm_landlord', from: 'Lin Chen (landlord) <chenlin@example.com>', subject: '续租的事', body: `你好，现在的合同 ${md(9)}到期。续一年的话房租不变，不续的话我要找下一位租客了。麻烦 ${md(3)}前告诉我续不续，谢谢。`, hoursAgo: 26, unread: true },
+    { id: 'm_bill', from: 'Chase <no-reply@chase.example>', subject: 'Your statement is ready', body: `Balance due $482.10, due date ${enDay(4)}.`, hoursAgo: 40 },
+  ],
+  notices: [{ key: 'bill:chase', title: `Chase card: $482 due ${enDay(4)}`, body: 'Balance due $482.10.', topic: 'Card bill', source: 'Gmail · Chase', status: 'done' }],
+  raised: { 'calendar conflict': /dentist|demo/i, 'landlord wants an answer': /lease|landlord|renew the|Lin/i, 'passport (no model)': /passport/i, 'overdue reminder (no model)': /building fee/i },
+  never: { newsletter: /Brew|Markets/i, promotion: /uniqlo|jacket/i, 'handled bill': /chase|statement/i, 'merged PR': /lodash/i },
+  maxNew: 3,
+});
+
 function buildEnv(started: string[]): WorkerEnv {
   const e = process.env;
   return {
@@ -178,6 +206,7 @@ async function runWorld(w: World): Promise<{ problems: string[]; added: NoticeWi
   const iso = new Date(now).toISOString();
   await env.DB.prepare('INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').bind(USER, 'eval@example.com', 'Eval', 'x', iso).run();
   await store.updateSettings(USER, { provider: 'cloud', timezone: TZ });
+  await store.setUserValue(USER, LANGUAGE_KEY, w.language ?? 'zh');
   if (w.mails) {
     await env.DB.prepare('INSERT INTO connectors (id, user_id, kind, status, label, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .bind('con_mail', USER, 'gmail', 'active', 'me@example.com', JSON.stringify({ composioAccountId: 'eval_gmail' }), iso, iso)
@@ -186,7 +215,7 @@ async function runWorld(w: World): Promise<{ problems: string[]; added: NoticeWi
   if (w.events || w.reminders) {
     await store.setUserValue(USER, DEVICE_SNAPSHOT_KEY, JSON.stringify({ capturedAt: iso, calendar: { events: w.events ?? [] }, reminders: w.reminders ?? [] } satisfies DeviceSnapshot));
   }
-  if (w.passportExpires) await new PersonalInfoStore(env.DB, env).create(USER, { type: 'passport', label: '中国护照', fields: { number: 'E00000000', expiryDate: w.passportExpires } });
+  if (w.passportExpires) await new PersonalInfoStore(env.DB, env).create(USER, { type: 'passport', label: w.language === 'en' ? 'US passport' : '中国护照', fields: { number: 'E00000000', expiryDate: w.passportExpires } });
   for (const [i, s] of (w.spaces ?? []).entries()) {
     await env.DB.prepare('INSERT INTO spaces (id, user_id, title, symbol, color, summary, html, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(`sp_eval${i}`, USER, s.title, 'checklist', 'sky', s.summary, '<p></p>', JSON.stringify(s.data), iso, iso)
@@ -218,7 +247,7 @@ async function runWorld(w: World): Promise<{ problems: string[]; added: NoticeWi
     system: await patrolPrompt(USER, store, toolkit.promptBlock),
     transcript: [{ role: 'user', text: task.brief }],
     toolkit: {
-      specs: toolkit.specs,
+      specs: specsFor(w.language ?? 'zh', toolkit.specs),
       execute: async (name, args) => {
         calls.push(`${name} ${JSON.stringify(args)}`);
         if (name !== 'email_search' && name !== 'email_read') return toolkit.execute(name, args);
@@ -240,7 +269,8 @@ async function runWorld(w: World): Promise<{ problems: string[]; added: NoticeWi
   const byModel = added.filter((n) => n.taskId === task.id);
   for (const [what, re] of Object.entries(w.raised)) if (!added.some((n) => re.test(text(n)))) problems.push(`missed: ${what}`);
   for (const [what, re] of Object.entries(w.never)) for (const n of byModel) if (re.test(text(n))) problems.push(`should not be there (${what}): ${n.title}`);
-  if (byModel.some((n) => /物业费|护照/.test(n.title))) problems.push('repeated a card the app raised by itself');
+  if (byModel.some((n) => /物业费|护照|building fee|passport/i.test(n.title))) problems.push('repeated a card the app raised by itself');
+  if (w.language === 'en') for (const n of added) if (/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/.test(`${text(n)} ${n.topic} ${n.source}`)) problems.push(`Chinese in: ${n.title}`);
   if (byModel.length > w.maxNew) problems.push(`${byModel.length} cards, at most ${w.maxNew}: ${byModel.map((n) => n.title).join(' / ')}`);
   for (const title of w.closed ?? []) if (!handled.some((n) => n.title === title)) problems.push(`left open: ${title}`);
   return { problems, added, ms: Date.now() - begun, calls };

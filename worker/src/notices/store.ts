@@ -1,3 +1,4 @@
+import { tr, type Lang } from '../i18n';
 import { shortId } from '../auth';
 
 
@@ -185,13 +186,13 @@ function mapNotice(r: Record<string, unknown>): NoticeWithKey {
 }
 
 /** Checks a card's button: a real target, or an error the model can act on. */
-export async function checkAction(db: D1Database, userId: string, raw: unknown, taskId: string | null): Promise<NoticeAction | null> {
+export async function checkAction(db: D1Database, userId: string, raw: unknown, taskId: string | null, lang: Lang): Promise<NoticeAction | null> {
   if (raw === undefined || raw === null) return null;
   const a = raw as Record<string, unknown>;
   const kind = String(a.kind ?? '') as NoticeAction['kind'];
   if (!ACTION_KINDS.includes(kind)) throw new Error(`action.kind must be one of ${ACTION_KINDS.join(', ')}`);
   let value = String(a.value ?? '').trim();
-  const label = String(a.label ?? '').trim().slice(0, 12);
+  const label = String(a.label ?? '').trim().slice(0, lang === 'en' ? 24 : 12);
   if (kind === 'task' && !value && taskId) value = taskId;
   if (!value) throw new Error('action.value is empty');
   if (kind === 'url') {
@@ -205,6 +206,6 @@ export async function checkAction(db: D1Database, userId: string, raw: unknown, 
     const row = await db.prepare(`SELECT id FROM ${kind === 'space' ? 'spaces' : 'tasks'} WHERE user_id = ? AND id = ?`).bind(userId, value).first();
     if (!row) throw new Error(`There is no ${kind} with id ${value}.`);
   }
-  const fallback = { chat: '问奶蛙', url: '打开链接', space: '打开空间', task: '看看' }[kind];
+  const fallback = { chat: tr(lang, '问奶蛙', 'Ask Naiwa'), url: tr(lang, '打开链接', 'Open link'), space: tr(lang, '打开空间', 'Open space'), task: tr(lang, '看看', 'View') }[kind];
   return { label: label || fallback, kind, value: value.slice(0, 2000) };
 }
