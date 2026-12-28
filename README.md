@@ -49,6 +49,13 @@ naiwa up        # 在后台运行，以后登录 Mac 时自动启动
 
 **2. 把 App 装到 iPhone**
 
+在 iPhone（iOS 17 以上）上打开 [TestFlight 链接](https://testflight.apple.com/join/SWb6VuvV)，按提示安装。
+
+还没装 Mac 端也可以先看看：App 首屏的「先看看演示」不需要 Mac，里面是示例数据。
+
+<details>
+<summary>想自己编译？</summary>
+
 需要 Xcode 26 以上和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。
 
 ```sh
@@ -59,9 +66,9 @@ xcodegen generate
 open Naiwa.xcodeproj
 ```
 
-**3. 配对**
+</details>
 
-想先看看？App 首屏的「先看看演示」不需要 Mac。
+**3. 配对**
 
 在 Mac 上运行 `naiwa pair`，用 App 扫屏幕上的二维码。每个码 10 分钟内有效，只能连一部手机。
 

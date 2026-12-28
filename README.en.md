@@ -49,6 +49,13 @@ naiwa up        # run in the background, now and at every login
 
 **2. Install the app on your iPhone**
 
+On an iPhone with iOS 17 or later, open the [TestFlight link](https://testflight.apple.com/join/SWb6VuvV) and follow the steps.
+
+No Mac set up yet? **Try the demo** on the app's first screen needs none. It shows sample data.
+
+<details>
+<summary>Prefer to build it yourself?</summary>
+
 You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
@@ -59,9 +66,9 @@ xcodegen generate
 open Naiwa.xcodeproj
 ```
 
-**3. Pair**
+</details>
 
-Want a look first? **Try the demo** on the app's first screen needs no Mac.
+**3. Pair**
 
 Run `naiwa pair` on the Mac and scan the QR code in the app. Each code lasts 10 minutes and connects one phone.
 
