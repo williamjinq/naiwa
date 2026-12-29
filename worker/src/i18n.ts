@@ -42,7 +42,7 @@ export const ROUTINE_NOTE: Record<Lang, string> = {
 /** The Chinese in the tool descriptions, for a user whose app is in English. Longest first; tab names last. */
 const SPEC_TEXT: Array<[string, string]> = [
   ["At most 24 Chinese characters: the fact itself, with the date or number, in the user's language (「护照 3 月 2 日到期」), not a label (「证件提醒」).", 'At most 48 characters: the fact itself, with the date or number ("Passport expires Mar 2"), not a label ("Document reminder").'],
-  ['Narrow category, 2–6 characters, e.g. 信用卡账单, 日程冲突, 证件到期, 待回邮件. The user can mute a topic, so never something as broad as 邮件.', 'Narrow category, 1–3 words, e.g. Card bill, Schedule conflict, Expiring document, Unanswered mail. The user can mute a topic, so never something as broad as Mail.'],
+  ['Narrow category, 2–6 characters, e.g. 信用卡账单, 日程冲突, 证件到期, 待回邮件. The user can mute a topic, and ones they ignore come up less, so never something as broad as 邮件, and the same wording every time.', 'Narrow category, 1–3 words, e.g. Card bill, Schedule conflict, Expiring document, Unanswered mail. The user can mute a topic, and ones they ignore come up less, so never something as broad as Mail, and the same wording every time.'],
   ['Gmail · 房东 Linda, 日历, 提醒事项', 'Gmail · Linda (landlord), Calendar, Reminders'],
   ['「帮我给 Linda 回邮件，确认周六看房」', '"Reply to Linda and confirm the viewing on Saturday"'],
   ['2–6 characters, a verb: 起草回复, 看行程', '1–2 words, a verb: Draft reply, See trip'],

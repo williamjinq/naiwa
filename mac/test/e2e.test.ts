@@ -61,12 +61,16 @@ function englishScript(messages: Msg[], tools: string[]): { text?: string; tool?
   return { text: 'All right.' };
 }
 
+/** What the next patrol tries to raise, in place of the usual rent card. */
+let patrolCards: object[] = [];
+
 /** Plays both roles: the chat router delegates; the task worker walks through its tools, one per round. */
 function script(messages: Msg[], tools: string[]): { text?: string; tool?: [string, object] } {
   const results = messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
   // The patrol: read-only tools plus its card.
   if (tools.includes('add_notice') && !tools.includes('computer_run') && !tools.includes('delegate_task')) {
     assert.ok(!tools.some((t) => /create|update_space|edit_space|web_search|mac_run/.test(t)), `the patrol got ${tools.join()}`);
+    if (patrolCards.length) return results.length < patrolCards.length ? { tool: ['add_notice', { body: '。', source: '邮件', ...patrolCards[results.length] }] } : { text: '看完了。' };
     return results.length ? { text: '看完了。' } : { tool: ['add_notice', { key: 'rent', title: '房租明天到期', body: '还没交。', weight: 'urgent', topic: '房租', source: '清单' }] };
   }
   if (!tools.includes('computer_run')) {
@@ -379,4 +383,104 @@ test('the patrol runs in the background, unseen, and leaves its card', { timeout
   assert.equal((await api(`/api/notices/${card.id}`, { method: 'POST', body: '{"outcome":"done"}' })).status, 200);
   const after = await board();
   assert.ok(!after.notices.some((n) => n.id === card.id) && after.handled.some((n) => n.id === card.id));
+});
+
+test('topics the user ignores go quiet by themselves, and one act brings them back', { timeout: 90_000 }, async (t) => {
+  t.after(() => (patrolCards = []));
+  type Board = { notices: Array<{ id: string; title: string; weight: string }>; quiet: Array<{ topic: string; level: string; ignored: number }>; scan: { running: boolean; error: string | null } };
+  const board = async (query = '') => (await (await api(`/api/notices${query}`)).json()) as Board;
+  const levels = async () => Object.fromEntries((await board()).quiet.map((q) => [q.topic, q.level]));
+  const post = async (path: string, body: object = {}) => assert.equal((await api(path, { method: 'POST', body: JSON.stringify(body) })).status, 200);
+  const db = <T>(use: (d: DatabaseSync) => T): T => {
+    const dir = join(home, 'data/v3/d1/miniflare-D1DatabaseObject');
+    const d = new DatabaseSync(join(dir, readdirSync(dir).find((n) => n.endsWith('.sqlite') && n !== 'metadata.sqlite')!), { timeout: 5000 });
+    try {
+      return use(d);
+    } finally {
+      d.close();
+    }
+  };
+  const patrol = async (...cards: object[]) => {
+    patrolCards = cards;
+    assert.equal((await api('/api/notices/scan', { method: 'POST' })).status, 202);
+    const b = await until('the patrol', 30_000, async () => {
+      const x = await board();
+      return !x.scan.running && x;
+    });
+    assert.equal(b.scan.error, null);
+    return (title: string) => b.notices.find((n) => n.title === title);
+  };
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const { id: me } = db((d) => d.prepare('SELECT user_id AS id FROM notices LIMIT 1').get()) as { id: string };
+  let n = 0;
+  const seed = (topic: string, days: number, status = 'dismissed', user = me) => {
+    const id = `ntc_seed${n++}`;
+    db((d) => d.prepare('INSERT INTO notices (id, user_id, dedupe_key, title, topic, status, created_at, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, user, id, id, topic, status, ago(days), status === 'open' ? null : ago(days)));
+    return id;
+  };
+
+  // Someone else on this Mac ignores the same things; that says nothing about this user.
+  db((d) => {
+    const cols = (d.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name);
+    d.exec(`INSERT INTO users (${cols.join()}) SELECT ${cols.map((c) => (c === 'id' ? "'other'" : c === 'email' ? "'other@x.co'" : c)).join()} FROM users WHERE id = '${me}'`);
+  });
+  for (const d of [1, 2, 3]) seed('快递', d, 'dismissed', 'other');
+  for (const d of [1, 2, 3]) seed('日程冲突', d);
+  for (const d of [1, 2, 3, 4, 5]) seed('账单', d);
+  seed('已读', 1);
+  seed('已读', 2);
+  const auto = seed('已读', 3, 'open');
+  assert.deepEqual(await levels(), { 日程冲突: 'quiet', 账单: 'held' });
+
+  const [soon, later] = [2, 20].map((days) => ago(-days).slice(0, 10));
+  let up = await patrol(
+    { key: 'a', title: '周五两场会撞了', weight: 'fyi', topic: '日程冲突', risk: 'none' },
+    { key: 'b', title: '周六要赶两个地方', weight: 'urgent', topic: '日程 冲突', risk: 'none' },
+    { key: 'c', title: '账单出来了', weight: 'urgent', topic: '账单', risk: 'none' },
+    { key: 'd', title: '自动扣款失败', weight: 'urgent', topic: '账单' },
+    { key: 'e', title: '电费后天截止', weight: 'fyi', topic: '账单', dueAt: soon },
+    { key: 'f', title: '年费下个月扣', weight: 'fyi', topic: '账单', dueAt: later },
+    { key: 'g', title: '快递到驿站了', weight: 'fyi', topic: '快递', risk: 'none' },
+  );
+  assert.equal(up('周五两场会撞了'), undefined);
+  assert.equal(up('周六要赶两个地方')?.weight, 'fyi');
+  assert.equal(up('账单出来了'), undefined);
+  assert.equal(up('自动扣款失败')?.weight, 'urgent');
+  assert.ok(up('电费后天截止') && up('年费下个月扣') && up('快递到驿站了'));
+
+  // Closed by the agent: neither ignored nor acted on. Dismissing the next one is the third time.
+  db((d) => d.prepare("UPDATE notices SET status = 'done', decided_at = ? WHERE id = ?").run(ago(0), auto));
+  assert.equal((await levels())['已读'], undefined);
+  await post(`/api/notices/${seed('已读', 4, 'open')}`, { outcome: 'dismissed' });
+  assert.equal((await levels())['已读'], 'quiet');
+
+  // Its button, 知道了 and the settings page each bring a topic back.
+  await post(`/api/notices/${up('周六要赶两个地方')!.id}/used`);
+  await post(`/api/notices/${up('电费后天截止')!.id}`, { outcome: 'done' });
+  await post('/api/notices/topics', { topic: '已读' });
+  assert.deepEqual(await levels(), {});
+  up = await patrol({ key: 'a2', title: '周日两场会撞了', weight: 'urgent', topic: '日程冲突', risk: 'none' });
+  assert.equal(up('周日两场会撞了')?.weight, 'urgent');
+
+  // Left open counts from when a phone that reports its buttons has shown it.
+  const left = [4, 5, 6].map((d) => seed('订阅', d, 'open'));
+  await board();
+  const seenAt = () => db((d) => d.prepare('SELECT seen_at AS at FROM notices WHERE id = ?').get(left[0])) as { at: string | null };
+  assert.equal(seenAt().at, null);
+  await board('?seen=1');
+  assert.ok(seenAt().at);
+  db((d) => d.prepare("UPDATE notices SET seen_at = ? WHERE topic = '订阅'").run(ago(3.1)));
+  assert.equal((await levels())['订阅'], 'quiet');
+
+  // Muting by hand still keeps a topic out, whatever is at stake, until it's undone.
+  const muted = seed('团购', 1, 'open');
+  await post(`/api/notices/${muted}`, { outcome: 'muted' });
+  assert.equal((await levels())['团购'], 'muted');
+  up = await patrol({ key: 'm', title: '团购今晚结束', weight: 'urgent', topic: '团购提醒', risk: 'deadline' });
+  assert.equal(up('团购今晚结束'), undefined);
+  await post('/api/notices/topics', { topic: '团购' });
+  up = await patrol({ key: 'm', title: '团购今晚结束', weight: 'urgent', topic: '团购', risk: 'deadline' });
+  assert.ok(up('团购今晚结束'));
+  // The other user's topics are still as they left them.
+  assert.equal((db((d) => d.prepare("SELECT COUNT(*) AS n FROM notices WHERE user_id = 'other' AND acted_at IS NULL").get()) as { n: number }).n, 3);
 });

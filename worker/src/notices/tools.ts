@@ -6,6 +6,7 @@ import { routerStub } from '../agent/tasks';
 import { TaskStore, type AgentTask } from '../agent/taskStore';
 import { parseLocalTime, type ToolExecutionResult, type ToolSpec } from '../tools';
 import type { WorkerEnv } from '../types';
+import { isAtStake, levelOf, verdict } from './attention';
 import { checkAction, NoticeStore, publicNotice, type Notice, type NoticeInput, type NoticeWithKey } from './store';
 
 export const ADD_NOTICE = 'add_notice';
@@ -29,7 +30,13 @@ export const NOTICE_TOOLS: ToolSpec[] = [
         title: { type: 'string', description: "At most 24 Chinese characters: the fact itself, with the date or number, in the user's language (「护照 3 月 2 日到期」), not a label (「证件提醒」)." },
         body: { type: 'string', description: 'One to three plain sentences: what happened, what it means for the user, what to do. At most 200 characters. No emoji.' },
         weight: { type: 'string', enum: ['urgent', 'fyi'], description: 'urgent: costs something if not handled within about two days (it also sends a push). Everything else is fyi.' },
-        topic: { type: 'string', description: 'Narrow category, 2–6 characters, e.g. 信用卡账单, 日程冲突, 证件到期, 待回邮件. The user can mute a topic, so never something as broad as 邮件.' },
+        topic: { type: 'string', description: 'Narrow category, 2–6 characters, e.g. 信用卡账单, 日程冲突, 证件到期, 待回邮件. The user can mute a topic, and ones they ignore come up less, so never something as broad as 邮件, and the same wording every time.' },
+        risk: {
+          type: 'string',
+          enum: ['payment', 'security', 'deadline', 'none'],
+          description:
+            'What the user loses by missing this card. payment: a payment failed or a bill is unpaid. security: an account or money is under threat. deadline: a booking, right or sum is lost after a date. none: everything else, which is most cards. Only what you actually read.',
+        },
         source: { type: 'string', description: 'Where it comes from, e.g. Gmail · 房东 Linda, 日历, 提醒事项' },
         dueAt: { type: 'string', description: "When it's due, local time 'YYYY-MM-DD HH:mm' (or 'YYYY-MM-DD'). Only a date you actually read." },
         action: {
@@ -44,7 +51,7 @@ export const NOTICE_TOOLS: ToolSpec[] = [
           required: ['label', 'kind', 'value'],
         },
       },
-      required: ['title', 'body', 'weight', 'topic', 'source'],
+      required: ['title', 'body', 'weight', 'topic', 'risk', 'source'],
     },
   },
   {
@@ -62,13 +69,24 @@ export async function broadcastNotice(env: WorkerEnv, userId: string, notice: No
   } catch {}
 }
 
-/** Saves a card, tells open apps, and pushes a new urgent one. */
-export async function raiseNotice(store: D1AgentStore, userId: string, input: NoticeInput): Promise<{ notice: NoticeWithKey; outcome: 'created' | 'updated' | 'handled' }> {
+type Raised = { notice: NoticeWithKey; outcome: 'created' | 'updated' | 'handled' } | { notice: null; outcome: 'held' };
+
+/** Saves a card, tells open apps, and pushes a new urgent one. A topic the user keeps ignoring goes in quietly, or not at all. */
+export async function raiseNotice(store: D1AgentStore, userId: string, input: NoticeInput, opts: { asked?: boolean } = {}): Promise<Raised> {
   const env = store.env;
-  const res = await new NoticeStore(env.DB).upsert(userId, input);
+  const notices = new NoticeStore(env.DB);
+  const now = Date.now();
+  const card = { ...input, atStake: isAtStake(input, now) };
+  const level = input.topic ? levelOf(await notices.quietTopics(userId), input.topic) : null;
+  const how = verdict(level, card, !!opts.asked, now);
+  const before = level && (await notices.find(userId, card));
+  // A card that is already up still gets its facts updated.
+  if (how === 'hold' && !before) return { notice: null, outcome: 'held' };
+  const res = await notices.upsert(userId, how === 'normal' ? card : { ...card, weight: 'fyi' });
   if (res.outcome === 'handled') return res;
   await broadcastNotice(env, userId, res.notice);
-  if (res.outcome === 'created' && res.notice.weight === 'urgent') {
+  // One that went in quietly and is now pressing gets the push it missed.
+  if ((res.outcome === 'created' || before?.weight === 'fyi') && res.notice.weight === 'urgent') {
     await pushToUser(store, env, userId, {
       title: res.notice.title,
       body: res.notice.body.slice(0, 140) || res.notice.source,
@@ -79,13 +97,14 @@ export async function raiseNotice(store: D1AgentStore, userId: string, input: No
   return res;
 }
 
-export async function closeNotice(env: WorkerEnv, userId: string, id: string): Promise<Notice | null> {
-  const notice = await new NoticeStore(env.DB).setStatus(userId, id, 'done');
+/** byUser: they said it's dealt with. Otherwise it closed by itself, which says nothing about its topic. */
+export async function closeNotice(env: WorkerEnv, userId: string, id: string, byUser = false): Promise<Notice | null> {
+  const notice = await new NoticeStore(env.DB).setStatus(userId, id, 'done', byUser);
   if (notice) await broadcastNotice(env, userId, notice);
   return notice && publicNotice(notice);
 }
 
-/** by chat: the user asked for the card, so a topic they muted earlier is welcome again. */
+/** by chat: the user asked for the card, so a topic they muted or ignored earlier is welcome again. */
 export async function executeNoticeTool(
   store: D1AgentStore,
   userId: string,
@@ -102,7 +121,7 @@ export async function executeNoticeTool(
     if (name === RESOLVE_NOTICE) {
       const current = await notices.get(userId, String(args.id ?? '').trim());
       if (!current) throw new Error('No notice with that id.');
-      if (current.status === 'open') await closeNotice(env, userId, current.id);
+      if (current.status === 'open') await closeNotice(env, userId, current.id, by.from === 'chat');
       return { event: { id, name, label: t('收起了一条留意', 'Closed a heads-up'), status: 'done', detail: current.title, color: 'mint' }, output: { ok: true, id: current.id } };
     }
 
@@ -123,13 +142,13 @@ export async function executeNoticeTool(
     }
     const action = await checkAction(env.DB, userId, args.action, by.taskId ?? null, lang);
 
-    const muted = topic !== '' && (await notices.mutedTopics(userId)).includes(topic);
-    if (muted && by.from === 'chat') await notices.unmuteTopic(userId, topic);
-    else if (muted) {
-      return {
-        event: { id, name, label: t('没放进留意', 'Left out of Heads-up'), status: 'done', detail: t(`你不想再看「${topic}」`, `You muted "${topic}"`), color: 'sky' },
-        output: { added: false, note: `The user muted "${topic}". Leave it out; don't retry under another topic.` },
-      };
+    const leftOut = (detail: string, note: string): ToolExecutionResult => ({
+      event: { id, name, label: t('没放进留意', 'Left out of Heads-up'), status: 'done', detail, color: 'sky' },
+      output: { added: false, note },
+    });
+    if (topic && by.from === 'chat') await notices.welcomeTopic(userId, topic);
+    else if (topic && levelOf(await notices.quietTopics(userId), topic) === 'muted') {
+      return leftOut(t(`你不想再看「${topic}」`, `You muted "${topic}"`), `The user muted "${topic}". Leave it out; don't retry under another topic.`);
     }
     if (by.from === 'scan' && by.taskId && (await notices.countByTask(userId, by.taskId)) >= MAX_PER_SCAN) {
       throw new Error(`Already ${MAX_PER_SCAN} new cards this time; that's the limit.`);
@@ -142,22 +161,31 @@ export async function executeNoticeTool(
     if (!givenKey && task?.routineId) {
       for (const old of await notices.openFromRoutine(userId, task.routineId, task.id)) await closeNotice(env, userId, old.id);
     }
-    const { notice, outcome } = await raiseNotice(store, userId, {
-      key,
-      title,
-      body,
-      weight: args.weight === 'urgent' ? 'urgent' : 'fyi',
-      topic,
-      source: text('source', 40),
-      action,
-      dueAt,
-      taskId: by.taskId ?? null,
-    });
+    const { notice, outcome } = await raiseNotice(
+      store,
+      userId,
+      {
+        key,
+        title,
+        body,
+        weight: args.weight === 'urgent' ? 'urgent' : 'fyi',
+        topic,
+        source: text('source', 40),
+        action,
+        dueAt,
+        taskId: by.taskId ?? null,
+        risk: (['payment', 'security', 'deadline'] as const).find((r) => r === args.risk),
+      },
+      { asked: by.from !== 'scan' },
+    );
+    if (outcome === 'held') {
+      return leftOut(t(`最近几次「${topic}」都没理，先不提`, `"${topic}" keeps getting ignored`), `The user keeps ignoring "${topic}", so it is held back. Leave it out; don't retry under another topic.`);
+    }
     if (outcome === 'handled') {
-      return {
-        event: { id, name, label: t('没放进留意', 'Left out of Heads-up'), status: 'done', detail: t(`处理过了：${notice.title}`, `Already handled: ${notice.title}`), color: 'sky' },
-        output: { added: false, note: 'The user already handled this one; it stays handled. Only something new about it deserves a card, under a new key.' },
-      };
+      return leftOut(
+        t(`处理过了：${notice.title}`, `Already handled: ${notice.title}`),
+        'The user already handled this one; it stays handled. Only something new about it deserves a card, under a new key.',
+      );
     }
     return {
       event: { id, name, label: outcome === 'created' ? t('放进了留意', 'Added to Heads-up') : t('更新了留意', 'Updated a heads-up'), status: 'done', detail: notice.title, color: 'butter' },

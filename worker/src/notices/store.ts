@@ -1,6 +1,6 @@
 import { tr, type Lang } from '../i18n';
 import { shortId } from '../auth';
-
+import { ATTENTION_MS, quietTopics, topicKey, type QuietTopic, type TopicCard } from './attention';
 
 export type NoticeStatus = 'open' | 'done' | 'dismissed' | 'muted';
 
@@ -50,6 +50,9 @@ export interface NoticeInput {
   action?: NoticeAction | null;
   dueAt?: string | null;
   taskId?: string | null;
+  /** What is lost if the user misses it; such a card is never quieted. */
+  risk?: 'payment' | 'security' | 'deadline' | 'none';
+  atStake?: boolean;
 }
 
 export interface NoticeWithKey extends Notice {
@@ -78,18 +81,43 @@ export class NoticeStore {
     return (res.results || []).map(mapNotice);
   }
 
-  /** Topics the user asked not to hear about (undoing the mute on the card brings one back). */
-  async mutedTopics(userId: string): Promise<string[]> {
+  /** What the user did with each topic's cards lately, newest first. */
+  async topicCards(userId: string, now = Date.now()): Promise<TopicCard[]> {
     const res = await this.db
-      .prepare("SELECT DISTINCT topic FROM notices WHERE user_id = ? AND status = 'muted' AND topic != ''")
-      .bind(userId)
-      .all<{ topic: string }>();
-    return (res.results || []).map((r) => r.topic);
+      .prepare(
+        `SELECT topic, status, created_at, seen_at, acted_at, at_stake FROM notices
+         WHERE user_id = ?1 AND topic != '' AND (created_at >= ?2 OR acted_at >= ?2 OR status = 'muted') ORDER BY created_at DESC`,
+      )
+      .bind(userId, new Date(now - ATTENTION_MS).toISOString())
+      .all<Record<string, string | null>>();
+    return (res.results || []).map((r) => ({ topic: r.topic!, status: r.status!, createdAt: r.created_at!, seenAt: r.seen_at, actedAt: r.acted_at, atStake: !!Number(r.at_stake) }));
   }
 
-  /** The user asked for this topic after all: its muted cards become plain dismissed ones. */
-  async unmuteTopic(userId: string, topic: string): Promise<void> {
-    await this.db.prepare("UPDATE notices SET status = 'dismissed' WHERE user_id = ? AND status = 'muted' AND topic = ?").bind(userId, topic).run();
+  async quietTopics(userId: string): Promise<QuietTopic[]> {
+    const now = Date.now();
+    return quietTopics(await this.topicCards(userId, now), now);
+  }
+
+  /** The user wants this topic after all: what they ignored before is forgotten, and its muted cards become plain dismissed ones. */
+  async welcomeTopic(userId: string, topic: string): Promise<void> {
+    const { results } = await this.db.prepare("SELECT DISTINCT topic FROM notices WHERE user_id = ? AND topic != ''").bind(userId).all<{ topic: string }>();
+    const same = (results || []).map((r) => r.topic).filter((t) => topicKey(t) === topicKey(topic));
+    await this.db
+      .prepare(
+        `UPDATE notices SET acted_at = ?, status = CASE status WHEN 'muted' THEN 'dismissed' ELSE status END
+         WHERE user_id = ? AND topic IN (SELECT value FROM json_each(?))`,
+      )
+      .bind(new Date().toISOString(), userId, JSON.stringify(same))
+      .run();
+  }
+
+  async markSeen(userId: string): Promise<void> {
+    await this.db.prepare("UPDATE notices SET seen_at = ? WHERE user_id = ? AND status = 'open' AND seen_at IS NULL").bind(new Date().toISOString(), userId).run();
+  }
+
+  /** The user pressed the card's button. The card stays. */
+  async markUsed(userId: string, id: string): Promise<void> {
+    await this.db.prepare('UPDATE notices SET acted_at = ? WHERE user_id = ? AND id = ?').bind(new Date().toISOString(), userId, id).run();
   }
 
   async get(userId: string, id: string): Promise<NoticeWithKey | null> {
@@ -102,8 +130,8 @@ export class NoticeStore {
     return Number(row?.n ?? 0);
   }
 
-  /** An open card with the same key (or the very same title) is refreshed; one the user already handled stays handled. */
-  async upsert(userId: string, input: NoticeInput): Promise<{ notice: NoticeWithKey; outcome: 'created' | 'updated' | 'handled' }> {
+  /** The card for the same thing: the same key, or the very same title. */
+  async find(userId: string, input: NoticeInput): Promise<NoticeWithKey | null> {
     const row = await this.db
       .prepare(
         `SELECT * FROM notices WHERE user_id = ?1 AND (dedupe_key = ?2 OR (title = ?3 AND created_at > ?4))
@@ -111,34 +139,42 @@ export class NoticeStore {
       )
       .bind(userId, input.key, input.title, new Date(Date.now() - 14 * 86_400_000).toISOString())
       .first<Record<string, unknown>>();
+    return row ? mapNotice(row) : null;
+  }
+
+  /** An open card for the same thing is refreshed; one the user already handled stays handled. */
+  async upsert(userId: string, input: NoticeInput): Promise<{ notice: NoticeWithKey; outcome: 'created' | 'updated' | 'handled' }> {
+    const existing = await this.find(userId, input);
     const now = new Date().toISOString();
     const action = input.action ? JSON.stringify(input.action) : null;
-    if (!row) {
+    if (!existing) {
       const id = shortId('ntc');
       const res = await this.db
         .prepare(
-          `INSERT INTO notices (id, user_id, dedupe_key, title, body, weight, topic, source, action, due_at, task_id, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?) ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
+          `INSERT INTO notices (id, user_id, dedupe_key, title, body, weight, topic, source, action, due_at, task_id, at_stake, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?) ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
         )
-        .bind(id, userId, input.key, input.title, input.body ?? '', input.weight ?? 'fyi', input.topic ?? '', input.source ?? '', action, input.dueAt ?? null, input.taskId ?? null, now)
+        .bind(id, userId, input.key, input.title, input.body ?? '', input.weight ?? 'fyi', input.topic ?? '', input.source ?? '', action, input.dueAt ?? null, input.taskId ?? null, input.atStake ? 1 : 0, now)
         .run();
       // Two calls at once for the same thing: the other one won, so this one refreshes it.
       if (!res.meta?.changes) return this.upsert(userId, input);
       return { notice: (await this.get(userId, id))!, outcome: 'created' };
     }
-    const existing = mapNotice(row);
     if (existing.status !== 'open') return { notice: existing, outcome: 'handled' };
     await this.db
-      .prepare("UPDATE notices SET title = ?, body = ?, weight = ?, topic = ?, source = ?, action = ?, due_at = ? WHERE id = ? AND status = 'open'")
-      .bind(input.title, input.body ?? '', input.weight ?? 'fyi', input.topic || existing.topic, input.source || existing.source, action, input.dueAt ?? null, existing.id)
+      .prepare("UPDATE notices SET title = ?, body = ?, weight = ?, topic = ?, source = ?, action = ?, due_at = ?, at_stake = ? WHERE id = ? AND status = 'open'")
+      .bind(input.title, input.body ?? '', input.weight ?? 'fyi', input.topic || existing.topic, input.source || existing.source, action, input.dueAt ?? null, input.atStake ? 1 : 0, existing.id)
       .run();
     return { notice: (await this.get(userId, existing.id)) ?? existing, outcome: 'updated' };
   }
 
-  async setStatus(userId: string, id: string, status: NoticeStatus): Promise<NoticeWithKey | null> {
+  /** byUser: 知道了 or putting a card back says they want this kind of thing; an automatic close says nothing. */
+  async setStatus(userId: string, id: string, status: NoticeStatus, byUser: boolean): Promise<NoticeWithKey | null> {
+    const now = new Date().toISOString();
+    const wanted = byUser && (status === 'done' || status === 'open');
     await this.db
-      .prepare('UPDATE notices SET status = ?, decided_at = ? WHERE user_id = ? AND id = ?')
-      .bind(status, status === 'open' ? null : new Date().toISOString(), userId, id)
+      .prepare('UPDATE notices SET status = ?, decided_at = ?, acted_at = COALESCE(?, acted_at) WHERE user_id = ? AND id = ?')
+      .bind(status, status === 'open' ? null : now, wanted ? now : null, userId, id)
       .run();
     return this.get(userId, id);
   }

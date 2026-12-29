@@ -2640,6 +2640,23 @@
         }
       }
     },
+    "你总不理的话题，奶蛙会自己少提；处理过一次就恢复。付款失败、账号安全和快到期的事，不会因为没理就少提。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Topics you keep ignoring show up less by themselves. Act on one once and it's back. Failed payments, account security and things about to be due never go quiet from being ignored."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你总不理的话题，奶蛙会自己少提；处理过一次就恢复。付款失败、账号安全和快到期的事，不会因为没理就少提。"
+          }
+        }
+      }
+    },
     "你明天去蒙特雷": {
       "extractionState": "manual",
       "localizations": {
@@ -2789,6 +2806,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "你订阅的周报，原文 3200 字，这里是要点：\n\n1. 一款笔记应用上线了「每日回顾」，和奶蛙的发现页思路很像\n2. 两个日历应用加入了自然语言排程\n3. 一家初创公司开放了个人数据导出接口\n\n原邮件在你的收件箱里，搜「产品周报」即可。"
+          }
+        }
+      }
+    },
+    "你说过少提这类": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You asked to see less of this"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你说过少提这类"
           }
         }
       }
@@ -6766,6 +6800,23 @@
         }
       }
     },
+    "少提的话题": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quieted topics"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "少提的话题"
+          }
+        }
+      }
+    },
     "少提这类": {
       "extractionState": "manual",
       "localizations": {
@@ -7663,6 +7714,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "总是允许"
+          }
+        }
+      }
+    },
+    "恢复": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bring back"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复"
           }
         }
       }
@@ -9673,6 +9741,40 @@
         }
       }
     },
+    "最近 %lld 次都没理，先不提了": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignored the last %lld times, so it's on hold"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近 %lld 次都没理，先不提了"
+          }
+        }
+      }
+    },
+    "最近 %lld 次都没理，先少提": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignored the last %lld times, so it shows up less"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近 %lld 次都没理，先少提"
+          }
+        }
+      }
+    },
     "最近完成": {
       "extractionState": "manual",
       "localizations": {
@@ -11137,6 +11239,23 @@
         }
       }
     },
+    "没恢复成：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't bring it back: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没恢复成：%@"
+          }
+        }
+      }
+    },
     "没成功": {
       "extractionState": "manual",
       "localizations": {
@@ -11320,6 +11439,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有始终允许的操作"
+          }
+        }
+      }
+    },
+    "没有少提的话题": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No quieted topics"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有少提的话题"
           }
         }
       }
@@ -14061,6 +14197,23 @@
         }
       }
     },
+    "订阅续费": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscription renewals"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅续费"
+          }
+        }
+      }
+    },
     "让 %@ 做个网页、行程单或表格，做好的都在这": {
       "extractionState": "manual",
       "localizations": {
@@ -15492,6 +15645,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接没有完成"
+          }
+        }
+      }
+    },
+    "连着几次都没理的话题，奶蛙会自己少提，并列在这里。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you ignore a topic several times in a row, Naiwa brings it up less and lists it here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连着几次都没理的话题，奶蛙会自己少提，并列在这里。"
           }
         }
       }

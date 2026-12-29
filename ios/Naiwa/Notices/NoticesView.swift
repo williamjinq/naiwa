@@ -18,7 +18,7 @@ struct NoticesView: View {
     /// Approvals that ran and failed while this page was open: the card stays to say so.
     @State private var failedApprovals: [String] = []
 
-    enum Page: Hashable { case handled }
+    enum Page: Hashable { case handled, quiet }
 
     private var palette: NaiwaPalette { NaiwaPalette(scheme) }
     private var approvals: [String] {
@@ -31,7 +31,7 @@ struct NoticesView: View {
         NavigationStack(path: $path) {
             List {
                 Group {
-                    if !notices.unsupported { PatrolRow(notices: notices, say: say) }
+                    if !notices.unsupported { PatrolRow(notices: notices, openQuiet: { path.append(Page.quiet) }, say: say) }
                     if let error = notices.loadError { offlineRow(error) }
                     if isEmpty {
                         if notices.loaded { empty } else if notices.loadError == nil {
@@ -90,7 +90,12 @@ struct NoticesView: View {
                         .accessibilityLabel("已处理")
                 }
             }
-            .navigationDestination(for: Page.self) { _ in HandledNoticesView(notices: notices) }
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .handled: HandledNoticesView(notices: notices)
+                case .quiet: QuietTopicsView(notices: notices)
+                }
+            }
         }
         .noticeToast($toast, bottom: 12)
         .onChange(of: store.pendingApprovals.map(\.id)) { old, new in
@@ -136,6 +141,7 @@ struct NoticesView: View {
     private func act(_ notice: Notice) {
         guard let action = notice.action else { return }
         Haptics.tap()
+        notices.used(notice)
         switch action.kind {
         case "chat": life.discuss(action.value)
         case "space": life.openSpace(action.value)
@@ -189,6 +195,7 @@ private extension Notice.Status {
 /// When Naiwa last looked around, 现在看一遍, and how often it does it by itself.
 private struct PatrolRow: View {
     let notices: NoticeStore
+    let openQuiet: () -> Void
     let say: (String) -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -226,6 +233,7 @@ private struct PatrolRow: View {
                             }
                         }
                     }
+                    Button(action: openQuiet) { Label("少提的话题", systemImage: "bell.slash") }
                 } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.subheadline.weight(.semibold))
@@ -459,6 +467,53 @@ struct HandledNoticesView: View {
         .noticeToast($toast, bottom: 12)
         .navigationTitle("已处理")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Quieted topics
+
+/// What comes up less and why, each with a way back.
+struct QuietTopicsView: View {
+    let notices: NoticeStore
+    @State private var toast: NoticeToast?
+
+    var body: some View {
+        List {
+            if !notices.quiet.isEmpty {
+                Section {
+                    ForEach(notices.quiet) { topic in
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(topic.topic).font(.body.weight(.medium))
+                                Text(topic.reason).font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Button("恢复") {
+                                Haptics.select()
+                                Task {
+                                    if let failure = await notices.welcome(topic) { Haptics.error(); toast = NoticeToast(text: String(localized: "没恢复成：\(failure)")) }
+                                }
+                            }
+                            .font(.subheadline)
+                            .buttonStyle(.borderless)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                } footer: {
+                    Text("你总不理的话题，奶蛙会自己少提；处理过一次就恢复。付款失败、账号安全和快到期的事，不会因为没理就少提。")
+                }
+            }
+        }
+        .animation(.snappy, value: notices.quiet)
+        .overlay {
+            if notices.quiet.isEmpty {
+                ContentUnavailableView("没有少提的话题", systemImage: "bell", description: Text("连着几次都没理的话题，奶蛙会自己少提，并列在这里。"))
+            }
+        }
+        .noticeToast($toast, bottom: 12)
+        .navigationTitle("少提的话题")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await notices.load() }
     }
 }
 

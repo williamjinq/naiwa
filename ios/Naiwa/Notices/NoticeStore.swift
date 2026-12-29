@@ -49,6 +49,23 @@ struct NoticeScan: Codable, Hashable {
     var error: String?
 }
 
+/// A topic that comes up less: the user kept ignoring it, or muted it.
+struct QuietTopic: Codable, Hashable, Identifiable {
+    /// quiet: fewer cards; held: none; muted: the user said so.
+    let level: String
+    let topic: String
+    let ignored: Int
+
+    var id: String { topic }
+    var reason: String {
+        switch level {
+        case "muted": return String(localized: "你说过少提这类")
+        case "held": return String(localized: "最近 \(ignored) 次都没理，先不提了")
+        default: return String(localized: "最近 \(ignored) 次都没理，先少提")
+        }
+    }
+}
+
 /// 留意's notices for the signed-in account: loaded from the Mac, kept live over the chat's WebSocket, and cached
 /// so they're there offline. Approvals and waiting tasks aren't here; they live in AgentStore.
 @MainActor @Observable
@@ -56,6 +73,7 @@ final class NoticeStore {
     static let shared = NoticeStore()
 
     private(set) var scan: NoticeScan?
+    private(set) var quiet: [QuietTopic] = []
     private(set) var isLoading = false
     /// Why the last load failed. The cached list stays up.
     private(set) var loadError: String?
@@ -132,13 +150,14 @@ final class NoticeStore {
         let (run, editsBefore) = (generation, edits)
         isLoading = true
         defer { if run == generation { isLoading = false } }
-        struct Payload: Decodable { let notices: [Notice]; let handled: [Notice]; let scan: NoticeScan }
+        struct Payload: Decodable { let notices: [Notice]; let handled: [Notice]; let scan: NoticeScan; let quiet: [QuietTopic]? }
         do {
-            let payload: Payload = try await agent.client.send(try agent.client.makeRequest(path: "/api/notices"))
+            let payload: Payload = try await agent.client.send(try agent.client.makeRequest(path: "/api/notices?seen=1"))
             guard run == generation else { return true }
             loadError = nil
             unsupported = false
             loaded = true
+            quiet = payload.quiet ?? []
             let fresh = Dictionary((payload.handled + payload.notices).map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             // Something changed while this was loading: what's here is newer than the list.
             all = edits == editsBefore ? fresh : fresh.merging(all) { _, mine in mine }
@@ -214,6 +233,33 @@ final class NoticeStore {
         return failure
     }
 
+    /// Pressing a card's button keeps its topic from going quiet. Best effort: the card still opens without it.
+    func used(_ notice: Notice) {
+        guard let agent, !agent.isDemo else { return }
+        struct Reply: Decodable {}
+        Task {
+            let _: Reply? = try? await agent.client.send(try agent.client.makeRequest(path: "/api/notices/\(notice.id)/used", method: "POST"))
+        }
+    }
+
+    /// Brings a quieted topic back.
+    func welcome(_ topic: QuietTopic) async -> String? {
+        guard let agent else { return FriendlyError.unreachable }
+        if !agent.isDemo {
+            let run = generation
+            struct Reply: Decodable { let quiet: [QuietTopic] }
+            do {
+                let _: Reply = try await agent.client.send(try agent.client.makeRequest(
+                    path: "/api/notices/topics", method: "POST", body: try JSONEncoder().encode(["topic": topic.topic])))
+            } catch {
+                return FriendlyError.message(for: error)
+            }
+            guard run == generation else { return nil }
+        }
+        quiet.removeAll { $0 == topic }
+        return nil
+    }
+
     /// Asks for a patrol now; it runs on the Mac and its cards arrive live.
     func scanNow() async -> String? {
         guard let agent, !isScanning else { return nil }
@@ -266,6 +312,7 @@ final class NoticeStore {
         overlay = [:]
         sends = [:]
         scan = nil
+        quiet = []
         loaded = false
         isLoading = false
         loadError = nil
@@ -300,6 +347,7 @@ final class NoticeStore {
         func at(_ hours: Double) -> String { ISO8601DateFormatter().string(from: Date().addingTimeInterval(hours * 3600)) }
         scan = NoticeScan(every: .daily, running: false, lastAt: at(-1.2), error: nil)
         guard UserDefaults.standard.string(forKey: "naiwaDemo") != "empty" else { return }
+        quiet = [QuietTopic(level: "quiet", topic: String(localized: "订阅续费"), ignored: 3)]
         let list = [
             Notice(id: "n1", title: String(localized: "护照下个月到期，早于你的东京行程"),
                    body: String(localized: "日本要求入境时护照有效。加急换发大约 7 个工作日，这周约上还来得及。"),

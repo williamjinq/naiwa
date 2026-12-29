@@ -301,6 +301,9 @@ CREATE TABLE IF NOT EXISTS notices (
   status TEXT NOT NULL DEFAULT 'open', -- open | done | dismissed | muted
   created_at TEXT NOT NULL,
   decided_at TEXT,
+  seen_at TEXT,                       -- an app first loaded it while open
+  acted_at TEXT,                      -- the user last showed they want it; never set by an automatic close
+  at_stake INTEGER NOT NULL DEFAULT 0, -- real loss if missed: never quieted, and ignoring it says nothing about its topic
   UNIQUE (user_id, dedupe_key),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
