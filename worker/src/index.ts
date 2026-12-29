@@ -10,6 +10,7 @@ import { normalizeReaction, resolveEffectiveBrain, type ResolvedBrain } from './
 import { BYO_PROVIDERS, defaultBaseUrl, isProvider, listModels, normalizeBaseUrl, testBrain, type ByoProvider } from './brainSettings';
 import { generateRandomBase64Url, sha256Base64Url, verifyAppleIdentityToken } from './oauth';
 import { pushToUser } from './push';
+import { MAX_SAVED_BYTES, parseSaved, SavedStore } from './saved';
 import { cleanFields, isPersonalInfoType, PersonalInfoStore } from './personalInfo';
 import type { ChatTurnInput } from './agent/router';
 import { cancelTask, messageTask, routerStub, startTask } from './agent/tasks';
@@ -790,6 +791,19 @@ app.patch('/api/memories/:id', async (c) => {
 app.delete('/api/memories/:id', async (c) => {
   const ok = await c.get('store').deleteMemory(c.get('user').id, c.req.param('id'));
   return c.json({ ok }, ok ? 200 : 404);
+});
+
+// 收藏: the phone sends its whole set after a change and when it connects; this copy becomes that set.
+app.put('/api/saved', async (c) => {
+  const raw = Number(c.req.header('Content-Length')) > MAX_SAVED_BYTES ? null : await c.req.arrayBuffer();
+  if (!raw || raw.byteLength > MAX_SAVED_BYTES) return c.json({ error: 'too much at once' }, 413);
+  let items = null;
+  try {
+    items = await parseSaved(JSON.parse(new TextDecoder().decode(raw)));
+  } catch {}
+  if (!items) return c.json({ error: 'items must be a list of up to 500 { id, title, savedAt, note?, url?, place? }' }, 400);
+  await new SavedStore(c.env.DB).replace(c.get('user').id, items);
+  return c.json({ ok: true, count: items.length });
 });
 
 // 证件夹 (personal info): the app owner sees and edits full values; agents read through get_personal_info.

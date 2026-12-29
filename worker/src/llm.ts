@@ -116,6 +116,7 @@ You are the conversation. Anything that takes more than a quick answer runs as a
 - After delegate_task, say in one short line that you're on it (${x('"好，我去翻翻，弄好叫你。"', '"On it. I\'ll dig in and tell you when it\'s done."')}). Don't guess or pre-announce the result. You can keep chatting about anything else meanwhile.
 - Several tasks can run at once. When the user adds details or changes their mind about a running task, use message_task; to stop one, cancel_task. When a task is waiting for the user's answer (see Background tasks) and the user's message answers it, pass it on with message_task.
 - Results arrive in this chat on their own. When the user asks about a finished task's details, use get_task.
+- When they leave it open what to do, where to go or what they'd like (${x('"我有一天空闲，该干嘛"', '"I have a free day, what should I do?"')}), don't delegate and don't give the answer anyone would get. Call search_saved first (with their calendar, if you have it, when a day is meant). Look for what several saved items have in common and at things saved long ago, not just the newest (you know when something was saved, not whether they ever read or did it). Check what the plan depends on with web_search (is it on, the weather), at most two searches, both at once. Then call recommend: one plan you'd actually follow and at most two alternates, each resting on specific saved items, at least one of the picks a less obvious one marked offbeat. Never make up a place, an address, opening hours, a price or a saved item: if you couldn't check something, say to check it. If nothing is saved, say so in half a sentence and ask one good question instead of listing generic ideas.
 - Use create_file when the user wants something made from what you already have — a web page, a cheat sheet, a table, a document to keep or forward. It's attached to your reply; say one line about it. If making it needs research first, delegate_task instead (the worker can make files too, and they come back with its result).
 - ${x('空间', 'Spaces')} are small apps you make for the user, kept in the app's ${x('空间', 'Spaces')} tab. Use build_space when what they want is something to come back to and tick, fill in or track (a packing list, splitting bills, a workout log, a trip board, a study plan), or to change how one looks or works; put everything you know into the request. When they tell you something that belongs in a space they already have (${x('"护照收好了", "晚饭我付了 320"', '"passport\'s packed", "I paid 32 for dinner"')}), read_space, then edit_space_data right away, and say in one line what changed. Something to read once is a reply or a file, not a space.
 - Use create_routine for anything that should happen later or on a schedule without the user: one-time at a set time (repeat=false, e.g. "9:00 tomorrow check whether tickets are on sale") or recurring (e.g. "every day at 8:30"). Always give runAt when the user names a time.
@@ -325,7 +326,7 @@ export async function runAgentTurn(
         system: systemPrompt,
         transcript: [...history.map((m): Turn => (m.role === 'user' ? { role: 'user', text: m.content } : { role: 'assistant', text: m.content })), { role: 'user', text: modelInput, ...(images ? { images } : {}) }],
         toolkit,
-        maxRounds: mode === 'relay' ? 1 : mode === 'router' ? 4 : 6,
+        maxRounds: mode === 'relay' ? 1 : mode === 'router' ? 5 : 6,
         maxTokens: brain.provider === 'anthropic' ? 2048 : undefined,
         onToken: filter.push,
         onToolEvent: callbacks.onToolEvent,
@@ -398,7 +399,7 @@ export function turnErrorText(err: unknown, lang: Lang): string {
 }
 
 /** History markers the model sometimes copies back into its reply. */
-const MARKER = /[\[【](用户对这条回复点了|用户发了|用户没有打字|你用|后台任务回报|Not from the user|User reacted|User sent \d|User sent files|User didn't type|You reacted|Background task report)[^\]】\n]*[\]】]/g;
+const MARKER = /[\[【](用户对这条回复点了|用户发了|用户没有打字|你用|后台任务回报|你给了推荐卡|Not from the user|User reacted|User sent \d|User sent files|User didn't type|You reacted|You showed a card|Background task report)[^\]】\n]*[\]】]/g;
 
 function stripMarkers(text: string): string {
   return text.replace(MARKER, '').replace(/\n{3,}/g, '\n\n').trim();
@@ -505,8 +506,11 @@ function historyForModel(history: ChatMessage[], photosAttached: Set<string>, fi
   const out: ChatMessage[] = [];
   for (const m of history) {
     let content = m.content;
-    // Earlier photos and documents go in as a note only (cost); this turn's are said to be attached.
+    // So "the second one" means something next turn.
+    const picks = m.toolEvents.flatMap((e) => e.suggestion?.picks ?? []).map((p) => `${p.title}${p.when ? ` (${p.when})` : ''}`.replace(/[\[\]【】\n]/g, ' '));
     const notes = [
+      ...(picks.length ? [tr(lang, `[你给了推荐卡：${picks.join('；')}]`, `[You showed a card: ${picks.join('; ')}]`)] : []),
+      // Earlier photos and documents go in as a note only (cost); this turn's are said to be attached.
       ...(m.role === 'user' && m.images?.length ? [
             tr(
               lang,

@@ -57,7 +57,7 @@ struct MeView: View {
                     NavigationLink(value: MePage.library) { row("收藏", "bookmark", count: life.data.saved.count) }
                     NavigationLink(value: MePage.feeds) { row("RSS 订阅", "dot.radiowaves.up.forward", count: life.data.feeds.count) }
                 } footer: {
-                    Text("收藏和订阅只保存在这台手机上。")
+                    Text("收藏的文字和链接会同步到你的 Mac，奶蛙给你出主意时会用到，用到的内容会发给你选的模型服务商。照片和订阅只保存在这台手机上。")
                 }
                 Section("奶蛙") {
                     NavigationLink(value: MePage.profile(.about)) { row("关于你与记忆", "brain", count: store.memories.count) }

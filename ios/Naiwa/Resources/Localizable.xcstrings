@@ -1501,6 +1501,23 @@
         }
       }
     },
+    "「两小时做一张蓝晒」和「孔版印刷的颜色为什么好看」都是手工印东西，「旧书市集怎么逛」正好给这张图找个去处。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Make a cyanotype in two hours\" and \"Why risograph colors look so good\" are both about printing by hand, and \"How to shop a used-book market\" gives the print somewhere to live."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「两小时做一张蓝晒」和「孔版印刷的颜色为什么好看」都是手工印东西，「旧书市集怎么逛」正好给这张图找个去处。"
+          }
+        }
+      }
+    },
     "「产品评审」和「和 Lisa 1:1」都在 14:30。Lisa 那场是你发起的，挪起来容易些。": {
       "extractionState": "manual",
       "localizations": {
@@ -1514,6 +1531,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "「产品评审」和「和 Lisa 1:1」都在 14:30。Lisa 那场是你发起的，挪起来容易些。"
+          }
+        }
+      }
+    },
+    "「城市里还剩几座老水塔」是你四个月前收的。这条路线不用订票，也很少有人专门去走。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You saved \"The old water towers still standing in the city\" four months ago. There's nothing to book, and few people walk it on purpose."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「城市里还剩几座老水塔」是你四个月前收的。这条路线不用订票，也很少有人专门去走。"
           }
         }
       }
@@ -1671,6 +1705,23 @@
         }
       }
     },
+    "一次只印一个颜色，叠出来的误差反而好看。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It prints one color at a time, and the misalignment is what looks good."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一次只印一个颜色，叠出来的误差反而好看。"
+          }
+        }
+      }
+    },
     "一篇讲清楚：个人养老金值不值得开": {
       "extractionState": "manual",
       "localizations": {
@@ -1684,6 +1735,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "一篇讲清楚：个人养老金值不值得开"
+          }
+        }
+      }
+    },
+    "上午十点到下午三点": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10 am to 3 pm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上午十点到下午三点"
           }
         }
       }
@@ -1790,6 +1858,23 @@
         }
       }
     },
+    "下雨就选这个": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If it rains"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下雨就选这个"
+          }
+        }
+      }
+    },
     "不再显示": {
       "extractionState": "manual",
       "localizations": {
@@ -1803,6 +1888,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "不再显示"
+          }
+        }
+      }
+    },
+    "不用暗房，有太阳和水就行。晒好要晾一会儿。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No darkroom, just sun and water. It needs a while to dry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不用暗房，有太阳和水就行。晒好要晾一会儿。"
           }
         }
       }
@@ -1922,6 +2024,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "两个人还是四个人？要不要靠窗？"
+          }
+        }
+      }
+    },
+    "两小时做一张蓝晒": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make a cyanotype in two hours"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两小时做一张蓝晒"
           }
         }
       }
@@ -2313,6 +2432,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "从工作区删除"
+          }
+        }
+      }
+    },
+    "从最近的一座开始，走到天黑，每座拍一张。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start at the nearest one, walk until dark, and take one photo of each."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从最近的一座开始，走到天黑，每座拍一张。"
           }
         }
       }
@@ -2793,6 +2929,23 @@
         }
       }
     },
+    "你记过「想学会冲一杯不苦的咖啡」，缺的正好是一段不被打断的时间。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You wrote down \"Learn to brew coffee that isn't bitter\". What it needs is a stretch of time with no interruptions."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你记过「想学会冲一杯不苦的咖啡」，缺的正好是一段不被打断的时间。"
+          }
+        }
+      }
+    },
     "你还在用云端账号": {
       "extractionState": "manual",
       "localizations": {
@@ -3201,6 +3354,23 @@
         }
       }
     },
+    "傍晚，两小时": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Early evening, two hours"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傍晚，两小时"
+          }
+        }
+      }
+    },
     "先不连，需要时在设置 → 连接器里连": {
       "extractionState": "manual",
       "localizations": {
@@ -3214,6 +3384,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "先不连，需要时在设置 → 连接器里连"
+          }
+        }
+      }
+    },
+    "先从水温和研磨粗细试起。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start with water temperature and grind size."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先从水温和研磨粗细试起。"
           }
         }
       }
@@ -3469,6 +3656,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "写作"
+          }
+        }
+      }
+    },
+    "冷门": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offbeat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冷门"
           }
         }
       }
@@ -4170,6 +4374,23 @@
         }
       }
     },
+    "去晒一张蓝晒，晾干的时候逛旧书市集。\n\n你收的东西里有三条都跟纸和手工有关，前后隔了两个月，自己可能没发现。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make a cyanotype, and go to the used-book market while it dries.\n\nThree things you saved are about paper and making things by hand. They're two months apart, so you may not have noticed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去晒一张蓝晒，晾干的时候逛旧书市集。\n\n你收的东西里有三条都跟纸和手工有关，前后隔了两个月，自己可能没发现。"
+          }
+        }
+      }
+    },
     "去系统设置里打开麦克风": {
       "extractionState": "manual",
       "localizations": {
@@ -4569,6 +4790,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "同一个应用可以连多个账号（比如工作和个人邮箱）：点 ⋯ →「添加另一个账号」。Naiwa 会一起查，发信、建日程时用合适的那个。读取内容不需要你确认；发邮件、建日程、写 Notion 前会先弹出确认卡片。这些账号都通过 Composio 授权；Notion 只能看到你授权时勾选的页面。"
+          }
+        }
+      }
+    },
+    "同一包豆子冲四杯，每杯只改一个变量。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brew four cups from one bag of beans and change one thing each time."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同一包豆子冲四杯，每杯只改一个变量。"
           }
         }
       }
@@ -5559,6 +5797,23 @@
         }
       }
     },
+    "在家练到一杯不苦的咖啡": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Practice until the coffee isn't bitter"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在家练到一杯不苦的咖啡"
+          }
+        }
+      }
+    },
     "在对话中查看": {
       "extractionState": "manual",
       "localizations": {
@@ -5589,6 +5844,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在想…"
+          }
+        }
+      }
+    },
+    "在挑…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picking…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在挑…"
           }
         }
       }
@@ -5691,6 +5963,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在线 · %@"
+          }
+        }
+      }
+    },
+    "在翻收藏…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking through saved items…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在翻收藏…"
           }
         }
       }
@@ -5878,6 +6167,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "城市"
+          }
+        }
+      }
+    },
+    "城市里还剩几座老水塔": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The old water towers still standing in the city"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "城市里还剩几座老水塔"
           }
         }
       }
@@ -6524,6 +6830,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "子任务「%@」要你确认：%@"
+          }
+        }
+      }
+    },
+    "孔版印刷的颜色为什么好看": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Why risograph colors look so good"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "孔版印刷的颜色为什么好看"
           }
         }
       }
@@ -7701,6 +8024,23 @@
         }
       }
     },
+    "想学会冲一杯不苦的咖啡": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Learn to brew coffee that isn't bitter"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "想学会冲一杯不苦的咖啡"
+          }
+        }
+      }
+    },
     "想怎么改「%@」": {
       "extractionState": "manual",
       "localizations": {
@@ -7765,6 +8105,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "我"
+          }
+        }
+      }
+    },
+    "我有一天空闲，告诉我该干嘛？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I have a free day. What should I do?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我有一天空闲，告诉我该干嘛？"
           }
         }
       }
@@ -7990,6 +8347,23 @@
         }
       }
     },
+    "打开原文": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the original"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开原文"
+          }
+        }
+      }
+    },
     "打开文件 %@": {
       "extractionState": "manual",
       "localizations": {
@@ -8156,6 +8530,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "把周四和 Lisa 的 1:1 挪到 15:30。"
+          }
+        }
+      }
+    },
+    "把还在的几座连起来，刚好是一条散步路线。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join up the ones still standing and you get a good walk."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把还在的几座连起来，刚好是一条散步路线。"
           }
         }
       }
@@ -8806,19 +9197,19 @@
         }
       }
     },
-    "收藏和订阅只保存在这台手机上。": {
+    "收藏的文字和链接会同步到你的 Mac，奶蛙给你出主意时会用到，用到的内容会发给你选的模型服务商。照片和订阅只保存在这台手机上。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saved items and feeds are kept only on this phone."
+            "value": "The text and links you save are copied to your Mac. Naiwa uses them to suggest things, and what it uses goes to the model provider you chose. Photos and feeds stay on this phone."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收藏和订阅只保存在这台手机上。"
+            "value": "收藏的文字和链接会同步到你的 Mac，奶蛙给你出主意时会用到，用到的内容会发给你选的模型服务商。照片和订阅只保存在这台手机上。"
           }
         }
       }
@@ -9350,6 +9741,40 @@
         }
       }
     },
+    "旧书市集怎么逛": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How to shop a used-book market"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧书市集怎么逛"
+          }
+        }
+      }
+    },
+    "早点去，先翻版权页，再看书脊。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go early. Check the copyright page first, then the spine."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "早点去，先翻版权页，再看书脊。"
+          }
+        }
+      }
+    },
     "早间简报": {
       "extractionState": "manual",
       "localizations": {
@@ -9550,6 +9975,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示号码"
+          }
+        }
+      }
+    },
+    "晒一张蓝晒，再给它淘本旧书": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make a cyanotype, then find it an old book"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "晒一张蓝晒，再给它淘本旧书"
           }
         }
       }
@@ -11579,6 +12021,23 @@
         }
       }
     },
+    "沿着老水塔走一圈": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walk the old water towers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沿着老水塔走一圈"
+          }
+        }
+      }
+    },
     "浅色": {
       "extractionState": "manual",
       "localizations": {
@@ -12561,6 +13020,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "看不到你的空间"
+          }
+        }
+      }
+    },
+    "看看为什么适合你": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows why it fits you"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看看为什么适合你"
           }
         }
       }
@@ -14562,6 +15038,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "资料"
+          }
+        }
+      }
+    },
+    "趁上午太阳好先晒图，晾着的时候去旧书市集，挑一本配得上它的书夹进去。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Print while the morning sun is good. While it dries, go to the used-book market and pick a book worth keeping it in."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "趁上午太阳好先晒图，晾着的时候去旧书市集，挑一本配得上它的书夹进去。"
           }
         }
       }

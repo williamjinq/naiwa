@@ -3,6 +3,7 @@ import { D1AgentStore, MEMORY_PROFILE_KEY } from '../../worker/src/d1Store';
 import { runAgentTurn } from '../../worker/src/llm';
 import { TaskStore, type TaskStatus } from '../../worker/src/agent/taskStore';
 import { NoticeStore } from '../../worker/src/notices/store';
+import { parseSaved, SavedStore } from '../../worker/src/saved';
 import { DEVICE_SNAPSHOT_KEY } from '../../worker/src/connectors/store';
 import type { DeviceSnapshot } from '../../worker/src/connectors/toolkit';
 import type { ToolExecutionResult } from '../../worker/src/tools';
@@ -31,6 +32,8 @@ export interface EvalCase {
   }>;
   /** Open cards in 留意. */
   notices?: Array<{ key: string; title: string; body?: string; topic?: string }>;
+  /** 收藏, as the phone sends it; savedDaysAgo instead of a date. */
+  saved?: Array<{ title: string; note?: string; url?: string; savedDaysAgo?: number }>;
   /** Phone data the app syncs (calendar / reminders / health); turns on the router's quick connector tools. Dates may use @today / @tomorrow. */
   device?: Omit<DeviceSnapshot, 'capturedAt'>;
   /** Connected apps, e.g. [{ kind: gmail, label: me@gmail.com }]: listed in the prompt as connected. Their tools only run in task workers (not evaluated here). */
@@ -155,6 +158,11 @@ async function seed(store: D1AgentStore, db: D1Database, c: EvalCase): Promise<s
 
   for (const n of c.notices ?? []) await new NoticeStore(db).upsert(USER_ID, n);
 
+  if (c.saved) {
+    const items = c.saved.map((s, i) => ({ ...s, id: `s${i}`, savedAt: new Date(Date.now() - (s.savedDaysAgo ?? i) * 86_400_000).toISOString() }));
+    await new SavedStore(db).replace(USER_ID, (await parseSaved({ items }))!);
+  }
+
   // History a minute apart, ending a minute ago.
   const history = c.history ?? [];
   let lastAssistant: { id: string; content: string } | undefined;
@@ -246,8 +254,8 @@ export async function runCase(raw: EvalCase, brain: BrainConfig = {}, label?: Tr
         async execute(name, args): Promise<ToolExecutionResult> {
           const mocked = Boolean(c.mocks && name in c.mocks) || NETWORK_TOOLS.has(name);
           let res: ToolExecutionResult;
-          if (name === 'web_search' && calls.some((x) => x.name === 'web_search')) {
-            // The router allows one quick search per reply (buildRouterToolkit); stubbed searches keep that rule.
+          if (name === 'web_search' && calls.filter((x) => x.name === 'web_search').length >= (calls.some((x) => x.name === 'search_saved') ? 2 : 1)) {
+            // The router allows one quick search per reply, two for a suggestion (buildRouterToolkit); stubbed searches keep that rule.
             res = { event: { id: `ev_${calls.length}`, name, label: 'Search skipped', status: 'error', detail: '', color: 'blush' }, output: { error: 'You get one quick search per reply. For anything that needs more, use delegate_task.' } };
           } else if (mocked) {
             const output = c.mocks?.[name] ?? { note: `(eval sandbox: ${name} has no fixture in this case, so nothing came back)` };

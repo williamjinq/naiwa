@@ -271,7 +271,7 @@ final class LiveEventsSocket {
 // MARK: - Demo data
 
 /// The demo offered on the welcome screen (scenario `tour`), with no network.
-/// `-naiwaDemo idle|running|waiting|approvals|history|empty` (launch argument) fills the app with canned data and no network.
+/// `-naiwaDemo idle|running|waiting|approvals|history|suggest|empty` (launch argument) fills the app with canned data and no network.
 extension AgentStore {
     /// Two Gmail accounts, one Google Calendar, one Notion workspace that needs reconnecting.
     func loadDemoConnectors() {
@@ -332,7 +332,15 @@ extension AgentStore {
                 Self.message("b4", "assistant", String(localized: "去 Union Square，树、滑冰场和百货橱窗都在一块。\n\n路线：\n- 16:30 到，停 **Union Square Garage，333 Post St**\n- 先拍树，再上坡看 Fairmont 大堂的姜饼屋\n- 17:30 后顺 Market St 看 Let's Glow 投影\n\n4 点 50 天黑亮灯，中午出发刚好。"), -110),
             ]
         }
+        if scenario == "suggest" || scenario == "tour" {
+            var card = Self.message("s2", "assistant", SuggestionDemo.reply, -7190)
+            card.toolEvents = [SuggestionDemo.event]
+            let chat = [Self.message("s1", "user", SuggestionDemo.question, -7200), card]
+            messages = scenario == "suggest" ? chat : chat + messages
+        }
         #if DEBUG
+        // `-naiwaDemo suggest -naiwaDemoPick 0–2` opens that pick on the card.
+        if let pick = UserDefaults.standard.string(forKey: "naiwaDemoPick") { openSuggestion = "\(SuggestionDemo.event.id)#\(pick)" }
         if let shot = UserDefaults.standard.string(forKey: "naiwaDemoShot") { Self.captureScreen(named: shot) }
         #endif
         guard scenario != "empty" else { return }

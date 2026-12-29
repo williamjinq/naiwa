@@ -127,6 +127,8 @@ final class AgentStore {
     var connectors: [ConnectorInfo] = []
     var connectorAvailability = ConnectorAvailability.none
     var connectorCatalog: [ConnectorCatalogEntry] = []
+    /// The pick opened on a suggestion card, "<event id>#<index>"; one at a time.
+    var openSuggestion: String?
     /// Suggestion cards the user answered this session (connected or "not now"), by event id.
     var answeredSuggestions: [String: SuggestionAnswer] = [:]
     var connectorSecretsReady = true

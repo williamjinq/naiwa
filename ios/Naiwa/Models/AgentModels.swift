@@ -107,6 +107,32 @@ struct ToolEvent: Identifiable, Codable, Hashable {
     var connector: String? = nil
     /// A space this event made or changed; shown as a card that opens it.
     var space: SpaceRef? = nil
+    /// recommend: what to do and why; shown as a card that opens up.
+    var suggestion: Suggestion? = nil
+}
+
+/// A suggestion card: the main pick first, then up to two others.
+struct Suggestion: Codable, Hashable {
+    let picks: [Option]
+
+    struct Option: Codable, Hashable {
+        let title: String
+        let when: String
+        let line: String
+        let why: String
+        /// The less obvious one.
+        var offbeat: Bool? = nil
+        /// The saved items it comes from.
+        let saved: [Source]
+        /// A web page found for it.
+        var source: Source? = nil
+    }
+
+    struct Source: Codable, Hashable {
+        let title: String
+        var url: String? = nil
+        var link: URL? { URL(web: url) }
+    }
 }
 
 /// A space, as attached to a message.

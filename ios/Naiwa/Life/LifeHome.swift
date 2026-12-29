@@ -13,6 +13,7 @@ struct LifeHome: View {
     init(store: AgentStore, account: String) {
         self.store = store
         let life = LifeStore(account: account)
+        if store.isDemo, life.data.saved.isEmpty, UserDefaults.standard.string(forKey: "naiwaDemo") != "empty" { life.data.saved = SuggestionDemo.saved }
         #if DEBUG
         let defaults = UserDefaults.standard
         // `-naiwaDemoHome 0–3` opens a tab directly, for screenshots.
@@ -70,11 +71,18 @@ struct LifeHome: View {
             guard phase == .active else { return }
             await notices.attach(store)
         }
+        // After every change, and whenever the Mac is back.
+        .task(id: SavedSync(saved: life.data.saved, session: store.sessionToken, active: phase == .active, connected: store.isConnected)) {
+            guard phase == .active else { return }
+            await life.syncSaved(store)
+        }
         .onChange(of: store.jumpToMessageID) { _, id in if id != nil { life.tab = Tab.chat } }
         .alert("奶蛙", isPresented: Binding(get: { life.notice != nil }, set: { if !$0 { life.notice = nil } })) {
             Button("好") {}
         } message: { Text(life.notice ?? "") }
     }
+
+    private struct SavedSync: Equatable { let saved: [Pick]; let session: String; let active, connected: Bool }
 
     private func popToRoot(_ tab: Int) {
         if tab == Tab.spaces { NotificationCenter.default.post(name: .spacesPopToRoot, object: nil) }

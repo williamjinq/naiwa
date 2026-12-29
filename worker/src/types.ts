@@ -127,6 +127,22 @@ export interface ToolEvent {
   connector?: string;
   /** The space this event made or changed; the app shows it as a card that opens it. */
   space?: SpaceRef;
+  /** recommend: what to do, why, and the saved items behind it; the app shows it as a card that opens up. */
+  suggestion?: { picks: SuggestionPick[] };
+}
+
+/** One thing to do. The first pick of a card is the main one. */
+export interface SuggestionPick {
+  title: string;
+  when: string;
+  line: string;
+  why: string;
+  /** The less obvious choice. */
+  offbeat?: boolean;
+  /** The saved items it comes from, as saved. */
+  saved: Array<{ title: string; url?: string }>;
+  /** A web page found for it. */
+  source?: { title: string; url: string };
 }
 
 /** A space, as attached to a message. */
