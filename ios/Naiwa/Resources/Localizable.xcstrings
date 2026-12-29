@@ -1824,6 +1824,40 @@
         }
       }
     },
+    "上滑收起 · 后面还有 %lld 件": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe up to put away · %lld more"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上滑收起 · 后面还有 %lld 件"
+          }
+        }
+      }
+    },
+    "上滑收起 · 最后一件了": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe up to put away · Last one"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上滑收起 · 最后一件了"
+          }
+        }
+      }
+    },
     "下周三下午有空吗": {
       "extractionState": "manual",
       "localizations": {
@@ -2691,6 +2725,23 @@
         }
       }
     },
+    "你先放着的，没有替你批准、拒绝或回答。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You set these aside. Nothing was approved, denied or answered for you."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你先放着的，没有替你批准、拒绝或回答。"
+          }
+        }
+      }
+    },
     "你关注的「效率工具」圈子里热度最高": {
       "extractionState": "manual",
       "localizations": {
@@ -3435,6 +3486,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "先从水温和研磨粗细试起。"
+          }
+        }
+      }
+    },
+    "先收起来": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put away"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先收起来"
+          }
+        }
+      }
+    },
+    "先放着": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set aside"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先放着"
+          }
+        }
+      }
+    },
+    "先放着 %lld 件，拿回来": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld set aside. Bring back"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先放着 %lld 件，拿回来"
+          }
+        }
+      }
+    },
+    "先放着，还等你决定": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set aside. Still waiting for you."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先放着，还等你决定"
           }
         }
       }
@@ -6613,23 +6732,6 @@
         }
       }
     },
-    "奶蛙留意到": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Naiwa noticed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "奶蛙留意到"
-          }
-        }
-      }
-    },
     "奶蛙还没看过，到点会自己看": {
       "extractionState": "manual",
       "localizations": {
@@ -7136,23 +7238,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "少提的话题"
-          }
-        }
-      }
-    },
-    "少提这类": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show fewer like this"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "少提这类"
           }
         }
       }
@@ -8738,6 +8823,23 @@
         }
       }
     },
+    "拿回来": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bring back"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拿回来"
+          }
+        }
+      }
+    },
     "按住说话": {
       "extractionState": "manual",
       "localizations": {
@@ -9295,6 +9397,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "收起"
+          }
+        }
+      }
+    },
+    "收起来了": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put away."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起来了"
           }
         }
       }
@@ -13211,6 +13330,23 @@
         }
       }
     },
+    "看这个任务": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the task"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看这个任务"
+          }
+        }
+      }
+    },
     "知道了": {
       "extractionState": "manual",
       "localizations": {
@@ -15339,6 +15475,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "还有 %lld 个旧空间在这台手机上，连上 Mac 后会自动搬过来。"
+          }
+        }
+      }
+    },
+    "还有 %lld 件等你决定": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld still waiting for you"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还有 %lld 件等你决定"
           }
         }
       }

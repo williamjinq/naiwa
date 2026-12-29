@@ -1,107 +1,76 @@
 import SwiftUI
 
-/// 留意: everything that needs you, most pressing first. Approvals and tasks that stopped to ask, then what the
-/// patrol, routines and tasks noticed.
+/// 留意: everything that needs you as a stack of cards, most pressing first. Approvals and tasks that stopped to ask,
+/// then what the patrol, routines and tasks noticed. Swiping a card up only puts it away; what still needs an answer
+/// waits under the stack and keeps counting on the tab.
 struct NoticesView: View {
     @Bindable var store: AgentStore
     @Binding var path: NavigationPath
     @Environment(LifeStore.self) private var life
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
     @State private var notices = NoticeStore.shared
     @State private var toast: NoticeToast?
     @State private var openTask: TaskSheetTarget?
     @State private var takeover: TaskSheetTarget?
     @State private var leaving: URL?
-    /// Questions answered here, until the task picks the answer up ("<task id>|<question>").
+    /// Questions answered here, until the task picks the answer up (by card id).
     @State private var answered: Set<String> = []
+    /// Replies typed but not sent yet, by card id.
+    @State private var drafts: [String: String] = [:]
     /// Approvals that ran and failed while this page was open: the card stays to say so.
     @State private var failedApprovals: [String] = []
+    /// Approvals and questions put away for now, by card id. Only this phone, only until the app restarts.
+    @State private var deferred: Set<String> = []
+    /// The card being looked at stays in front while others arrive, so a button never changes under the finger.
+    @State private var front: String?
+    @State private var returning: String?
+    @State private var refreshing = false
 
     enum Page: Hashable { case handled, quiet }
 
     private var palette: NaiwaPalette { NaiwaPalette(scheme) }
-    private var approvals: [String] {
-        failedApprovals.filter { store.actions[$0]?.status == "failed" } + store.pendingApprovals.map(\.id)
+
+    /// Approvals and questions, put away or not.
+    private var decisions: [NoticeDeckItem] {
+        store.pendingApprovals.map { .approval(id: $0.id, failed: false) } + NoticeStore.waitingTasks(store).map { .task($0) }
     }
-    private var waiting: [AgentTask] { NoticeStore.waitingTasks(store) }
-    private var isEmpty: Bool { approvals.isEmpty && waiting.isEmpty && notices.open.isEmpty }
+    private var items: [NoticeDeckItem] {
+        let failed: [NoticeDeckItem] = failedApprovals.filter { store.actions[$0]?.status == "failed" }.map { .approval(id: $0, failed: true) }
+        var all = failed + decisions.filter { !deferred.contains($0.id) } + notices.open.map { .notice($0) }
+        if let i = all.firstIndex(where: { $0.id == front }), i > 0 { all.insert(all.remove(at: i), at: 0) }
+        return all
+    }
+    /// Put away and still waiting for an answer.
+    private var deferredCount: Int { decisions.filter { deferred.contains($0.id) && !answered.contains($0.id) }.count }
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                Group {
-                    if !notices.unsupported { PatrolRow(notices: notices, openQuiet: { path.append(Page.quiet) }, say: say) }
-                    if let error = notices.loadError { offlineRow(error) }
-                    if isEmpty {
-                        if notices.loaded { empty } else if notices.loadError == nil {
-                            ProgressView().frame(maxWidth: .infinity).padding(.top, 120)
-                        }
-                    }
-                    if !approvals.isEmpty || !waiting.isEmpty { heading("等你处理") }
-                    ForEach(approvals, id: \.self) { id in
-                        ApprovalCard(store: store, actionID: id, showsSource: true) { openTask = TaskSheetTarget(id: $0) }
-                            .background(palette.card, in: .rect(cornerRadius: 16, style: .continuous))
-                    }
-                    ForEach(waiting) { task in
-                        let key = "\(task.id)|\(task.question ?? "")"
-                        WaitingTaskCard(store: store, task: task, answered: answered.contains(key)) {
-                            answered.insert(key)
-                        } open: {
-                            openTask = TaskSheetTarget(id: task.id)
-                        } takeOver: {
-                            takeover = TaskSheetTarget(id: task.id)
-                        }
-                    }
-                    if !notices.open.isEmpty { heading("奶蛙留意到") }
-                    ForEach(notices.open) { notice in
-                        NoticeCard(notice: notice, act: { act(notice) }, decide: { decide(notice, $0) })
-                            .swipeActions(edge: .trailing) {
-                                Button { decide(notice, .dismissed) } label: { Label("不用管", systemImage: "xmark") }.tint(.gray)
-                                if !notice.topic.isEmpty {
-                                    Button { decide(notice, .muted) } label: { Label("少提这类", systemImage: "bell.slash") }.tint(.orange)
-                                }
-                            }
-                            .swipeActions(edge: .leading) {
-                                Button { decide(notice, .done) } label: { Label("知道了", systemImage: "checkmark") }.tint(.green)
-                            }
+            page
+                .background(palette.canvas.ignoresSafeArea())
+                .navigationTitle("留意")
+                // The bar would draw its title over a card on its way up; `titleRow` sits behind the cards instead.
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: Page.self) { page in
+                    switch page {
+                    case .handled: HandledNoticesView(notices: notices)
+                    case .quiet: QuietTopicsView(notices: notices)
                     }
                 }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 18))
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .background(palette.canvas.ignoresSafeArea())
-            .animation(.snappy, value: notices.open.map(\.id))
-            .animation(.snappy, value: approvals)
-            .animation(.snappy, value: waiting.map(\.id))
-            .refreshable {
-                await store.loadTasks()
-                await store.loadActions()
-                await notices.load()
-            }
-            .navigationTitle("留意")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: Page.handled) { Image(systemName: "clock.arrow.circlepath") }
-                        .accessibilityLabel("已处理")
-                }
-            }
-            .navigationDestination(for: Page.self) { page in
-                switch page {
-                case .handled: HandledNoticesView(notices: notices)
-                case .quiet: QuietTopicsView(notices: notices)
-                }
-            }
         }
         .noticeToast($toast, bottom: 12)
         .onChange(of: store.pendingApprovals.map(\.id)) { old, new in
             failedApprovals += old.filter { !new.contains($0) && !failedApprovals.contains($0) && store.actions[$0]?.status == "failed" }
         }
-        .onDisappear { failedApprovals = [] }
+        .onChange(of: items.map(\.id), initial: true) { _, ids in
+            if front.map(ids.contains) != true { front = ids.first }
+        }
+        .onChange(of: phase) { _, new in if new == .background { front = nil } }
+        .onDisappear {
+            failedApprovals = []
+            front = nil
+        }
         .sheet(item: $openTask) { TaskDetailSheet(store: store, taskID: $0.id) }
         .fullScreenCover(item: $takeover) { ComputerScreenView(store: store, taskID: $0.id) }
         .confirmationDialog("打开 \(leaving?.host() ?? "")？", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
@@ -110,12 +79,123 @@ struct NoticesView: View {
         } message: { Text($0.absoluteString.prefix(200)) }
     }
 
-    private func heading(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .font(.footnote.weight(.semibold))
+    // MARK: Page
+
+    private var titleRow: some View {
+        HStack {
+            Text("留意").font(.largeTitle.bold()).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            NavigationLink(value: Page.handled) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(palette.ink)
+                    .frame(width: 44, height: 44)
+                    .background(palette.card, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("已处理")
+        }
+    }
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            titleRow
+            if !notices.unsupported {
+                PatrolRow(notices: notices, refreshing: refreshing, refresh: refresh, openQuiet: { path.append(Page.quiet) }, say: say)
+            }
+            if let error = notices.loadError { offlineRow(error) }
+            if items.isEmpty { nothingLeft } else { deck }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var deck: some View {
+        VStack(spacing: 10) {
+            NoticeDeck(items: items, returning: returning, canLeave: canLeave, open: open, refresh: refresh, onLeave: left) { item, moves in
+                face(item, moves)
+            }
+            hint
+        }
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder private func face(_ item: NoticeDeckItem, _ moves: NoticeCardMoves) -> some View {
+        switch item {
+        case .approval(let id, let failed):
+            ApprovalNoticeCard(store: store, actionID: id, failed: failed, moves: moves) { openTask = TaskSheetTarget(id: $0) }
+        case .task(let task):
+            WaitingTaskCard(store: store, task: task, answered: answered.contains(item.id), draft: draft(item.id), moves: moves) {
+                answered.insert(item.id)
+            } open: {
+                openTask = TaskSheetTarget(id: task.id)
+            } takeOver: {
+                takeover = TaskSheetTarget(id: task.id)
+            }
+        case .notice(let notice):
+            NoticeCard(notice: notice, moves: moves) { act(notice) }
+        }
+    }
+
+    private func draft(_ id: String) -> Binding<String> {
+        Binding(get: { drafts[id] ?? "" }, set: { drafts[id] = $0 })
+    }
+
+    /// Under the stack: what a swipe does, how many are behind, and the way back to what was put off.
+    private var hint: some View {
+        VStack(spacing: 2) {
+            Group {
+                if items.count > 1 { Text("上滑收起 · 后面还有 \(items.count - 1) 件") } else { Text("上滑收起 · 最后一件了") }
+            }
+            .font(.footnote)
             .foregroundStyle(palette.softInk)
+            if deferredCount > 0 {
+                Button(action: bringBack) {
+                    Text("先放着 \(deferredCount) 件，拿回来")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(palette.ink)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("notice_bring_back")
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: Nothing in the stack
+
+    private var nothingLeft: some View {
+        ScrollView {
+            if deferredCount > 0 { putOff } else if notices.loaded { empty } else if notices.loadError == nil {
+                ProgressView().frame(maxWidth: .infinity).padding(.top, 120)
+            }
+        }
+        .refreshable { await reload() }
+    }
+
+    private var putOff: some View {
+        VStack(spacing: 10) {
+            Image("NaiwaIdlePhone").resizable().scaledToFit().frame(height: 140).accessibilityHidden(true)
+            Text("还有 \(deferredCount) 件等你决定").font(.title3.bold()).foregroundStyle(palette.ink)
+            Text("你先放着的，没有替你批准、拒绝或回答。")
+                .font(.subheadline).foregroundStyle(palette.softInk).multilineTextAlignment(.center)
+            Button(action: bringBack) {
+                Text("拿回来")
+                    .font(.body.weight(.semibold)).foregroundStyle(palette.onInk)
+                    .padding(.horizontal, 28).frame(minHeight: 48)
+                    .background(palette.ink, in: Capsule()).contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
             .padding(.top, 10)
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("notice_bring_back")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 56)
+        .frame(maxWidth: .infinity)
     }
 
     private func offlineRow(_ error: String) -> some View {
@@ -156,9 +236,81 @@ struct NoticesView: View {
 
     private func say(_ text: String) { toast = NoticeToast(text: text) }
 
-    private func decide(_ notice: Notice, _ outcome: Notice.Status) {
-        Haptics.select()
-        toast = NoticeToast(text: outcome.receipt(notice)) {
+    // MARK: The stack's moves
+
+    /// A decision on its way stays in view until it's in.
+    private func canLeave(_ item: NoticeDeckItem) -> Bool {
+        guard case .approval(let id, _) = item else { return true }
+        return store.decidingActions[id] == nil
+    }
+
+    /// Tapping a card opens what it's about.
+    private func open(_ item: NoticeDeckItem) {
+        switch item {
+        case .approval(let id, _): if let root = store.actions[id]?.rootTaskId { openTask = TaskSheetTarget(id: root) }
+        case .task(let task): openTask = TaskSheetTarget(id: task.id)
+        case .notice(let notice): act(notice)
+        }
+    }
+
+    /// The card is off the stack. Approvals and questions are only put off; nothing is decided here.
+    private func left(_ item: NoticeDeckItem, _ exit: NoticeExit) {
+        returning = nil
+        switch item {
+        case .approval(let id, true):
+            failedApprovals.removeAll { $0 == id }
+            putAway(String(localized: "收起来了")) { failedApprovals.append(id); comeBack(item.id) }
+        case .approval, .task:
+            deferred.insert(item.id)
+            putAway(answered.contains(item.id) ? String(localized: "收起来了") : String(localized: "先放着，还等你决定")) {
+                deferred.remove(item.id)
+                comeBack(item.id)
+            }
+        case .notice(let notice):
+            switch exit {
+            case .putAway: decide(notice, .dismissed, receipt: String(localized: "收起来了"))
+            case .done: decide(notice, .done)
+            case .muted: decide(notice, .muted)
+            }
+        }
+    }
+
+    private func putAway(_ receipt: String, undo: @escaping () -> Void) {
+        toast = NoticeToast(text: receipt, undo: undo)
+        AccessibilityNotification.Announcement(receipt).post()
+    }
+
+    /// An undone card returns to the front, from where it went.
+    private func comeBack(_ id: String) {
+        returning = id
+        front = id
+    }
+
+    private func bringBack() {
+        Haptic.undo.play()
+        front = decisions.first { deferred.contains($0.id) }?.id
+        returning = front
+        deferred = []
+    }
+
+    private func refresh() {
+        guard !refreshing else { return }
+        refreshing = true
+        Task {
+            await reload()
+            refreshing = false
+        }
+    }
+
+    private func reload() async {
+        await store.loadTasks()
+        await store.loadActions()
+        await notices.load()
+    }
+
+    private func decide(_ notice: Notice, _ outcome: Notice.Status, receipt: String? = nil) {
+        putAway(receipt ?? outcome.receipt(notice)) {
+            comeBack(NoticeDeckItem.notice(notice).id)
             Task { if let failure = await notices.decide(notice, .open) { Haptics.error(); say(String(localized: "没撤销成：\(failure)")) } }
         }
         Task {
@@ -195,6 +347,8 @@ private extension Notice.Status {
 /// When Naiwa last looked around, 现在看一遍, and how often it does it by itself.
 private struct PatrolRow: View {
     let notices: NoticeStore
+    let refreshing: Bool
+    let refresh: () -> Void
     let openQuiet: () -> Void
     let say: (String) -> Void
     @Environment(\.colorScheme) private var scheme
@@ -205,7 +359,7 @@ private struct PatrolRow: View {
         let palette = NaiwaPalette(scheme)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                if running { ProgressView().controlSize(.small) }
+                if running || refreshing { ProgressView().controlSize(.small) }
                 Text(status).font(.subheadline).foregroundStyle(palette.softInk)
                 Spacer(minLength: 0)
                 Button {
@@ -233,6 +387,7 @@ private struct PatrolRow: View {
                             }
                         }
                     }
+                    Button(action: refresh) { Label("刷新", systemImage: "arrow.clockwise") }
                     Button(action: openQuiet) { Label("少提的话题", systemImage: "bell.slash") }
                 } label: {
                     Image(systemName: "slider.horizontal.3")
@@ -257,177 +412,6 @@ private struct PatrolRow: View {
         guard let scan = notices.scan else { return String(localized: "日历、邮件和提醒，奶蛙会替你看") }
         if let checked = NoticeTime.checked(scan.lastAt) { return checked }
         return scan.every == .off ? String(localized: "自动巡查关着") : String(localized: "奶蛙还没看过，到点会自己看")
-    }
-}
-
-// MARK: - Cards
-
-private struct NoticeCard: View {
-    let notice: Notice
-    let act: () -> Void
-    let decide: (Notice.Status) -> Void
-    @Environment(\.colorScheme) private var scheme
-    @State private var expanded = false
-
-    var body: some View {
-        let palette = NaiwaPalette(scheme)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if notice.isUrgent {
-                    Text("要紧")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(palette.onUserBubble)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(StickerTheme.naiwaYellow, in: Capsule())
-                }
-                Text([notice.source, NoticeTime.ago(notice.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.footnote).foregroundStyle(palette.softInk)
-                Spacer(minLength: 0)
-                Menu {
-                    Button { decide(.dismissed) } label: { Label("不用管", systemImage: "xmark") }
-                    if !notice.topic.isEmpty {
-                        Button { decide(.muted) } label: { Label("少提「\(notice.topic)」", systemImage: "bell.slash") }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").font(.subheadline.weight(.semibold)).foregroundStyle(palette.softInk)
-                        .frame(width: 44, height: 32, alignment: .trailing).contentShape(Rectangle())
-                }
-                .accessibilityLabel("更多")
-            }
-            Text(notice.title)
-                .font(.headline).foregroundStyle(palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            if !notice.body.isEmpty {
-                Text(notice.body)
-                    .font(.subheadline).foregroundStyle(palette.ink.opacity(0.8))
-                    .lineLimit(expanded ? nil : 3)
-                    .contentShape(Rectangle())
-                    .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
-            }
-            if let due = NoticeTime.due(notice.dueAt) {
-                HStack(spacing: 6) { Image(systemName: "calendar"); Text(due.text) }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(due.late ? Color.red : palette.softInk)
-            }
-            CardButtons {
-                if let action = notice.action { NoticeButton(title: action.label, filled: true, action: act) }
-                NoticeButton(title: String(localized: "知道了"), filled: notice.action == nil) { decide(.done) }
-            }
-            .padding(.top, 2)
-        }
-        .noticeCard(palette)
-    }
-}
-
-/// A task that stopped to ask: answer it right here, or take over the browser.
-private struct WaitingTaskCard: View {
-    @Bindable var store: AgentStore
-    let task: AgentTask
-    let answered: Bool
-    let onAnswered: () -> Void
-    let open: () -> Void
-    let takeOver: () -> Void
-    @Environment(\.colorScheme) private var scheme
-    @State private var reply = ""
-    @State private var sending = false
-    @State private var failure: String?
-
-    private var needsHands: Bool { task.computer?.needsYou == true }
-
-    var body: some View {
-        let palette = NaiwaPalette(scheme)
-        VStack(alignment: .leading, spacing: 10) {
-            Button(action: open) {
-                HStack(spacing: 4) {
-                    Image(systemName: "list.bullet.clipboard")
-                    Text("任务「\(task.title)」").lineLimit(1)
-                    Image(systemName: "chevron.right").imageScale(.small)
-                    Spacer(minLength: 0)
-                }
-                .font(.footnote.weight(.medium)).foregroundStyle(palette.softInk)
-                .frame(minHeight: 32).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Text(needsHands ? (task.computer?.takeoverReason ?? String(localized: "需要你接手浏览器")) : (task.question ?? String(localized: "等你回复")))
-                .font(.headline).foregroundStyle(palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            if needsHands {
-                CardButtons { NoticeButton(title: String(localized: "去接手"), filled: true, action: takeOver) }
-            } else if answered {
-                HStack(spacing: 6) { Image(systemName: "checkmark"); Text("回复了，奶蛙接着做") }.font(.subheadline).foregroundStyle(palette.softInk)
-            } else {
-                HStack(alignment: .bottom, spacing: 8) {
-                    TextField("回复", text: $reply, axis: .vertical)
-                        .lineLimit(1 ... 5)
-                        .font(.body)
-                        .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(palette.subtleFill, in: .rect(cornerRadius: 20, style: .continuous))
-                    Button { Task { await send() } } label: {
-                        Group {
-                            if sending { ProgressView().tint(palette.onInk) } else { Image(systemName: "arrow.up").font(.body.weight(.bold)) }
-                        }
-                        .foregroundStyle(palette.onInk)
-                        .frame(width: 42, height: 42)
-                        .background(palette.ink.opacity(blank ? 0.3 : 1), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(blank || sending)
-                    .accessibilityLabel("发送回复")
-                }
-            }
-            if let failure { Text(failure).font(.footnote).foregroundStyle(.red) }
-        }
-        .noticeCard(palette)
-    }
-
-    private var blank: Bool { reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    private func send() async {
-        sending = true
-        defer { sending = false }
-        failure = await store.sendToTask(task.id, text: reply)
-        if failure == nil { Haptics.success(); onAnswered() } else { Haptics.error() }
-    }
-}
-
-/// Buttons side by side, stacked when large text doesn't fit.
-private struct CardButtons<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { content }
-            VStack(alignment: .leading, spacing: 8) { content }
-        }
-    }
-}
-
-private struct NoticeButton: View {
-    let title: String
-    let filled: Bool
-    let action: () -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let palette = NaiwaPalette(scheme)
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(filled ? palette.onInk : palette.ink)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 40)
-                .background(filled ? palette.ink : palette.subtleFill, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private extension View {
-    func noticeCard(_ palette: NaiwaPalette) -> some View {
-        padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.card, in: .rect(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(palette.stroke))
     }
 }
 
