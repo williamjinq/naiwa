@@ -33,6 +33,8 @@ enum AgentActivity {
         case "delegate_task", "message_task", "cancel_task": String(localized: "在安排任务…")
         case "list_tasks", "get_task", "task_result", "task_file": String(localized: "在看任务…")
         case "search_memory", "read_chat": String(localized: "在翻记忆…")
+        case "search_saved": String(localized: "在翻收藏…")
+        case "recommend": String(localized: "在挑…")
         case "save_memory", "update_memory": String(localized: "在记下来…")
         case "create_routine", "list_routines", "update_routine", "delete_routine": String(localized: "在排定时…")
         case "create_file": String(localized: "在写文件…")

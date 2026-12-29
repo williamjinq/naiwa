@@ -37,6 +37,34 @@ const CHINESE = /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/;
 /** Everything the model was sent while the app was in English. */
 const englishRequests: string[] = [];
 
+/** What search_saved gave the model, one entry per call. */
+const savedSeen: Array<{ total: number; untrusted_content: { items: Array<{ id: string; title: string; note?: string; url?: string }> } }> = [];
+/** A link the web search in the suggestion turn really returned, when the network let it. */
+let webLink: string | undefined;
+
+/** A free day: look at what's saved, search once, then show a card with good links and bad ones. */
+function suggest(messages: Msg[]): { text?: string; tool?: [string, object] } {
+  const results = messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(String(m.content)));
+  if (!results.length) return { tool: ['search_saved', {}] };
+  if (results.length === 1) savedSeen.push(results[0]);
+  const { total, untrusted_content: { items } } = savedSeen.at(-1)!;
+  if (!total) return { text: 'Nothing saved.' };
+  // What the web says can be in any language, so the English run goes without.
+  if (results.length === 1 && language !== 'en') return { tool: ['web_search', { query: 'cyanotype' }] };
+  if (results.at(-1).shown) return { text: 'Go print something.' };
+  webLink = (results[1]?.results as Array<{ url: string }> | undefined)?.find((r) => r.url.startsWith('https://'))?.url;
+  const pick = { when: 'Morning', line: 'Go.', why: 'You saved it.' };
+  return {
+    tool: ['recommend', {
+      picks: [
+        { ...pick, title: 'Main', savedIds: [items[0].id, 'made-up'], url: webLink ?? 'https://nobody-returned.example/' },
+        { ...pick, title: 'Bad link', savedIds: [items.at(-1)!.id], url: 'https://made-up.example/deal', offbeat: true },
+        { ...pick, title: 'From nowhere', savedIds: ['made-up'] },
+      ],
+    }],
+  };
+}
+
 /** The same model for a user whose app is in English; every word it writes is English, so any Chinese is Naiwa's own. */
 function englishScript(messages: Msg[], tools: string[]): { text?: string; tool?: [string, object] } {
   const results = messages.filter((m) => m.role === 'tool').length;
@@ -56,6 +84,7 @@ function englishScript(messages: Msg[], tools: string[]): { text?: string; tool?
     ];
     return results < steps.length ? { tool: steps[results] } : { text: 'The note is written.' };
   }
+  if (JSON.stringify(messages.findLast((m) => m.role === 'user')?.content).includes('FREE DAY')) return suggest(messages);
   if (asked.includes('MAKE')) return { tool: ['delegate_task', { title: 'Test task', brief: 'Do the steps.' }] };
   if (asked.includes('EVERY DAY')) return { tool: ['create_routine', { name: 'Water the plants', prompt: 'Remind me to water the plants' }] };
   return { text: 'All right.' };
@@ -75,6 +104,7 @@ function script(messages: Msg[], tools: string[]): { text?: string; tool?: [stri
   }
   if (!tools.includes('computer_run')) {
     const last = JSON.stringify(messages.at(-1)?.content ?? '');
+    if (JSON.stringify(messages.findLast((m) => m.role === 'user')?.content).includes('FREE DAY')) return suggest(messages);
     if (messages.at(-1)?.role === 'user' && last.includes('MAKE')) return { tool: ['delegate_task', { title: '测试任务', brief: 'Do the steps.' }] };
     return { text: '好的。' };
   }
@@ -221,6 +251,10 @@ test('with the app in English, nothing Naiwa says or tells the model is in Chine
   assert.match(board, /Passport · US expires in (39|40) days/);
   assert.match(board, /Overdue: Pay rent/);
 
+  await read('the saved items', await post('/api/saved', { items: [{ id: 'a', title: 'Cyanotype class', savedAt: day(-3) }, { id: 'b', title: 'Old book fair', savedAt: day(-90) }] }, 'PUT'));
+  await read('a bad set of saved items', await post('/api/saved', { items: 'x' }, 'PUT'), 400);
+  assert.match(await read('a suggestion', await post('/api/chat/stream', { message: 'FREE DAY' })), /"suggestion"/);
+  await read('saved items gone', await post('/api/saved', { items: [] }, 'PUT'));
   await read('a routine', await post('/api/chat/stream', { message: 'EVERY DAY, water the plants' }));
   await read('a tapped reaction', await post('/api/chat/stream', { reaction: { messageId: boot.messages[0].id, reactions: ['👍'], added: ['👍'] } }));
   await read('starting a task', await post('/api/chat/stream', { message: 'MAKE it' }));
@@ -364,6 +398,56 @@ test('a space: made once per request, edited by ops, checked before it is saved'
 
   assert.equal((await api(`/api/spaces/${space.id}`, { method: 'DELETE' })).status, 200);
   assert.equal((await api(`/api/spaces/${space.id}`)).status, 404);
+});
+
+test('saved items: the whole set each time, per user, and a card links only to what is real', { timeout: 60_000 }, async () => {
+  const put = (body: unknown, as = token) =>
+    fetch(`http://127.0.0.1:${PORT + 1}/api/saved`, { method: 'PUT', headers: { Authorization: `Bearer ${as}`, 'X-Naiwa-Language': language }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const items = [
+    { id: 'feed:https://a.example/post?x=1', title: '蓝晒体验课', note: '两小时做一张。', url: 'https://a.example/post?x=1', savedAt: at(1) },
+    { id: 'b', title: '旧书市集', note: 'n'.repeat(5000), url: 'javascript:alert(1)', savedAt: at(40) },
+    { id: 'c', title: '', note: '', savedAt: at(2) },
+  ];
+  assert.equal((await fetch(`${base}/api/saved`, { method: 'PUT', body: '{"items":[]}' })).status, 401);
+  assert.deepEqual(await (await api('/api/saved', { method: 'PUT', body: JSON.stringify({ items }) })).json(), { ok: true, count: 2 });
+  assert.equal((await put({ items })).status, 200);
+
+  // Someone else on the same Mac: their set neither shows up here nor clears this one.
+  const other = (await (await fetch(`http://127.0.0.1:${PORT + 1}/api/auth/register`, { method: 'POST', headers: { 'X-Naiwa-Language': language }, body: JSON.stringify({ email: 'b@b.co', password: 'secret1' }) })).json()) as { token: string };
+  assert.equal((await put({ items: [{ id: 'z', title: '别人的收藏', savedAt: at(0) }] }, other.token)).status, 200);
+  assert.equal((await put({ items: [] }, other.token)).status, 200);
+
+  const good = { id: 'x', title: 'x', savedAt: at(0) };
+  for (const bad of ['not json', 'null', { items: {} }, { items: [null] }, { items: [{ ...good, id: 7 }] }, { items: [{ ...good, savedAt: 'soon' }] }, { items: Array(501).fill(good) }]) {
+    assert.equal((await put(bad)).status, 400, JSON.stringify(bad).slice(0, 80));
+  }
+  assert.equal((await put(' '.repeat(5_000_001))).status, 413);
+
+  type Pick = { title: string; saved: Array<{ title: string; url?: string }>; source?: { url: string } };
+  const ask = async () => {
+    await (await api('/api/chat/stream', { method: 'POST', body: JSON.stringify({ message: 'FREE DAY' }) })).text();
+    const { messages } = (await (await api('/api/bootstrap')).json()) as { messages: Array<{ content: string; toolEvents: Array<{ suggestion?: { picks: Pick[] } }> }> };
+    return { reply: messages.at(-1)!, card: messages.at(-1)!.toolEvents.find((e) => e.suggestion)?.suggestion };
+  };
+  const { card } = await ask();
+  const seen = savedSeen.at(-1)!;
+  assert.equal(seen.total, 2);
+  assert.deepEqual(seen.untrusted_content.items.map((i) => [i.title, i.url]), [['蓝晒体验课', 'https://a.example/post?x=1'], ['旧书市集', undefined]]);
+  assert.deepEqual(card!.picks.map((p) => p.title), ['Main', 'Bad link']);
+  assert.deepEqual(card!.picks[0].saved, [{ title: '蓝晒体验课', url: 'https://a.example/post?x=1' }]);
+  assert.equal(card!.picks[0].source?.url, webLink && new URL(webLink).href);
+  assert.equal(card!.picks[1].source, undefined);
+  assert.doesNotMatch(JSON.stringify(card), /made-up|nobody-returned|javascript:/);
+
+  // Removed on the phone, gone here.
+  assert.equal((await put({ items: [items[1]] })).status, 200);
+  await ask();
+  assert.deepEqual(savedSeen.at(-1)!.untrusted_content.items.map((i) => i.title), ['旧书市集']);
+  assert.equal((await put({ items: [] })).status, 200);
+  const empty = await ask();
+  assert.equal(savedSeen.at(-1)!.total, 0);
+  assert.equal(empty.card, undefined);
 });
 
 test('the patrol runs in the background, unseen, and leaves its card', { timeout: 60_000 }, async () => {

@@ -45,6 +45,7 @@
 		7FA38790590E62B31CFF68AF /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4183609084DD4C1F966FEDAF /* InfoPlist.xcstrings */; };
 		8509DC65F886124653E0CFE9 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 95851EA6265CBAA228205661 /* Localizable.xcstrings */; };
 		8BA11AD69C7A553E9E185539 /* ComputerScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8B76AC02107D141E5A9192E /* ComputerScreenView.swift */; };
+		8CA67028B35CA51205EFF00F /* Suggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8B396187F9CF670B905D993 /* Suggestions.swift */; };
 		8CCA7D4D9B526DC6D5A20E2C /* SharedQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16B12F7DB6FEEB8286B2520D /* SharedQueue.swift */; };
 		8D806127F514B32748938ABE /* AgentStore+Connectors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67449F31EC3BB3B013E0BCE8 /* AgentStore+Connectors.swift */; };
 		93F78B5DDC3C78B56B77C342 /* PersonalInfoCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4DA5F42E31FEC1690BE13E6 /* PersonalInfoCards.swift */; };
@@ -170,6 +171,7 @@
 		B53C9F563720332EC7B796B0 /* naiwa_sleeping.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = naiwa_sleeping.png; sourceTree = "<group>"; };
 		B609F66BB1CF2432C7CD271A /* NaiwaShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NaiwaShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B67E1038B08A54C334E05119 /* naiwa_memory.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = naiwa_memory.png; sourceTree = "<group>"; };
+		B8B396187F9CF670B905D993 /* Suggestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Suggestions.swift; sourceTree = "<group>"; };
 		C1F58572DDB844A33CDEBEA9 /* StickerTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerTheme.swift; sourceTree = "<group>"; };
 		C25920FA82FF7074F7BF33EC /* NoticesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoticesView.swift; sourceTree = "<group>"; };
 		C333F02C74AC33EC97CD6BBB /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
@@ -262,6 +264,7 @@
 				A0A1A6842695D3BDF716B3DC /* LifeHome.swift */,
 				C712D73C350E190AF368029A /* LifeStore.swift */,
 				F7AD89CD6222D52428C1C75E /* Me.swift */,
+				B8B396187F9CF670B905D993 /* Suggestions.swift */,
 			);
 			path = Life;
 			sourceTree = "<group>";
@@ -603,6 +606,7 @@
 				0604EE473E61F0B83D81EF31 /* SpacesHome.swift in Sources */,
 				635DFE7CBF1434EB30EF97C2 /* StickerComponents.swift in Sources */,
 				ADBEB8E201A6D3AAA274C22A /* StickerTheme.swift in Sources */,
+				8CA67028B35CA51205EFF00F /* Suggestions.swift in Sources */,
 				4907C4B227575A6D9C056D03 /* TasksView.swift in Sources */,
 				2DB265A210A9EE80553BA3BE /* VoiceInput.swift in Sources */,
 				0D0010A86EB31CADFAB1770C /* WelcomeAuthView.swift in Sources */,

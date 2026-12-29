@@ -16,11 +16,7 @@ struct Pick: Identifiable, Codable, Hashable {
     var intent: String?
     var emoji: String?
 
-    var link: URL? {
-        if let source, let url = URL(string: source),
-           ["http", "https"].contains(url.scheme?.lowercased() ?? "") { return url }
-        return nil
-    }
+    var link: URL? { URL(web: source) }
 
     var isReport: Bool { id.hasPrefix("run:") }
     var shareText: String { [title, note, source].compactMap { $0 }.joined(separator: "\n") }
@@ -37,6 +33,14 @@ struct Pick: Identifiable, Codable, Hashable {
             }
             .prefix(4)
             .joined(separator: " ")
+    }
+}
+
+extension URL {
+    /// An http(s) address, or nil for anything else.
+    init?(web address: String?) {
+        guard let address, let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+        self = url
     }
 }
 
@@ -75,7 +79,7 @@ struct LifeData: Codable {
     var lastRead = Date.distantPast
 }
 
-/// Favorites, spaces and RSS for one account, kept on this device.
+/// Favorites, spaces and RSS for one account, kept on this device. The Mac gets a copy of the favorites (`syncSaved`).
 @MainActor @Observable final class LifeStore {
     var data: LifeData { didSet { persist() } }
     @ObservationIgnored private let cache = NSCache<NSString, UIImage>()
@@ -161,6 +165,20 @@ struct LifeData: Codable {
 
     func toggleSaved(_ p: Pick) {
         if saved(p) { data.saved.removeAll { $0.id == p.id } } else { save(p) }
+    }
+
+    /// Sends the favorites to the Mac, so Naiwa can suggest from them. This phone's copy is the real one: nothing comes
+    /// back. Keeps trying while the Mac is away; one that doesn't know about favorites (older) is left alone.
+    func syncSaved(_ store: AgentStore) async {
+        // An unreadable file looks like an empty list, which would wipe the Mac's copy.
+        guard writable, store.isAuthenticated, !store.isDemo, MacLink.shared.isPaired else { return }
+        try? await Task.sleep(for: .seconds(1)) // several quick changes go as one
+        while !Task.isCancelled {
+            do { return try await store.client.putSaved(data.saved) } catch CloudClientError.httpError(let code, _) where (400..<500).contains(code) {
+                return
+            } catch CloudClientError.unauthorized { return } catch {}
+            try? await Task.sleep(for: .seconds(60))
+        }
     }
 
     func hide(_ p: Pick) { data.hidden[p.id] = Date() }

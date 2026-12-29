@@ -9,6 +9,7 @@ import type { LoopToolkit } from './loop';
 import { releaseComputer } from '../computer/sessions';
 import { ADD_NOTICE, executeNoticeTool, noticesPromptBlock, NOTICE_TOOLS, RESOLVE_NOTICE } from '../notices/tools';
 import type { Notice, ScanState } from '../notices/store';
+import { RECOMMEND, recommend, SavedStore } from '../saved';
 import { SpaceStore, type Space } from '../spaces/store';
 import { buildBrief, executeSpaceTool, isSpaceTool, ROUTER_SPACE_TOOLS, spacesPromptBlock, spaceTaskTitle } from '../spaces/tools';
 
@@ -171,11 +172,21 @@ export async function buildRouterToolkit(
   emit: (event: RouterEvent) => void,
 ): Promise<LoopToolkit & { promptBlock: string }> {
   const tasks = new TaskStore(env.DB);
-  const [lang, full, noticesBlock, spacesBlock] = await Promise.all([userLang(env.DB, userId), buildToolkit(userId, store, env, { origin: 'chat' }), noticesPromptBlock(env, userId), spacesPromptBlock(env, userId)]);
+  const [lang, full, noticesBlock, spacesBlock, savedCount] = await Promise.all([
+    userLang(env.DB, userId),
+    buildToolkit(userId, store, env, { origin: 'chat' }),
+    noticesPromptBlock(env, userId),
+    spacesPromptBlock(env, userId),
+    new SavedStore(env.DB).count(userId).catch(() => 0),
+  ]);
   const direct = full.specs.filter((t) => ROUTER_CONNECTOR_TOOLS.has(t.name));
   const directNames = direct.map((t) => t.name).filter((n) => n !== SUGGEST_TOOL);
   const t = (zh: string, en: string) => tr(lang, zh, en);
   let searches = 0;
+  // A suggestion may check two things (is it on, what's the weather); its card may only link to what came back.
+  let suggesting = false;
+  let suggested = false;
+  const found: Array<{ title: string; url: string }> = [];
 
   const event = (name: string, label: string, detail: string, extra: Partial<ToolExecutionResult['event']> = {}): ToolExecutionResult['event'] => ({
     id: shortId('tool'),
@@ -188,7 +199,7 @@ export async function buildRouterToolkit(
   });
 
   return {
-    specs: [...AGENT_TOOLS.filter((t) => t.name !== 'fetch_webpage'), ...direct, ...ROUTER_TASK_TOOLS, ...ROUTER_SPACE_TOOLS, ...NOTICE_TOOLS],
+    specs: [...AGENT_TOOLS.filter((t) => t.name !== 'fetch_webpage'), ...direct, ...ROUTER_TASK_TOOLS, ...ROUTER_SPACE_TOOLS, ...NOTICE_TOOLS, RECOMMEND],
     promptBlock: `${full.promptBlock}
 
 Which of these you use yourself: ${
@@ -201,19 +212,36 @@ Which of these you use yourself: ${
 
 ${spacesBlock}
 
+## Saved items
+${savedCount ? `${savedCount} on the user's list (search_saved reads them).` : '(none yet: they save links and notes from any app with the share sheet)'}
+
 ${noticesBlock}`,
 
     async execute(name, args): Promise<ToolExecutionResult> {
       const str = (k: string) => String(args[k] ?? '').trim();
       switch (name) {
-        case 'web_search':
-          if (++searches > 1) {
+        case 'web_search': {
+          if (++searches > (suggesting ? 2 : 1)) {
             return {
               event: event(name, 'Search skipped', 'one quick search per reply', { status: 'error', color: 'blush' }),
-              output: { error: 'You get one quick search per reply. For anything that needs more, use delegate_task.' },
+              output: { error: suggesting ? 'That was the last search for this reply: suggest from what you have.' : 'You get one quick search per reply. For anything that needs more, use delegate_task.' },
             };
           }
+          const res = await executeTool(userId, name, args, store);
+          found.push(...((res.output as { results?: typeof found }).results ?? []));
+          return res;
+        }
+
+        case 'search_saved':
+          suggesting = true;
           return executeTool(userId, name, args, store);
+
+        case RECOMMEND.name: {
+          if (suggested) return { event: event(name, 'Card skipped', 'one card per reply', { status: 'error', color: 'blush' }), output: { error: 'The card is already shown. Write your reply.' } };
+          const res = await recommend(env, userId, args, found, lang);
+          suggested = res.event.status === 'done';
+          return res;
+        }
 
         case 'delegate_task': {
           const title = str('title') || t('后台任务', 'Background task');

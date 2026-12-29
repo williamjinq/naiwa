@@ -872,6 +872,7 @@ struct ChatView: View {
             isInputFocused = false
             openTask = TaskSheetTarget(id: id)
         }
+        SuggestionCards(store: store, events: msg.toolEvents)
         SpaceCards(events: msg.toolEvents)
         ConnectorSuggestionCards(store: store, events: msg.toolEvents)
         ApprovalCards(store: store, events: msg.toolEvents)

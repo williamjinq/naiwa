@@ -3,6 +3,7 @@ import { VERSION } from './version';
 import { keylessWebSearch } from './webSearch';
 import type { D1AgentStore } from './d1Store';
 import { tr, userLang, type Lang } from './i18n';
+import { SEARCH_SAVED, searchSaved } from './saved';
 import { normalizeWorkspacePath, writeWorkspaceText } from './computer/sessions';
 import type { MemoryKind, StickerColor, ToolEvent, WorkerEnv } from './types';
 import {
@@ -92,6 +93,7 @@ export const AGENT_TOOLS: ToolSpec[] = [
       required: ['query'],
     },
   },
+  SEARCH_SAVED,
   {
     name: 'read_chat',
     description:
@@ -319,6 +321,8 @@ export async function executeTool(
         };
       }
 
+      case 'search_saved':
+        return await searchSaved(store.env, userId, args, lang);
 
       case 'read_chat': {
         const q = String(args.query || '').trim();
