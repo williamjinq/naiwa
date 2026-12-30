@@ -18,6 +18,7 @@ import { TaskStore } from './agent/taskStore';
 import { CONNECTOR_PUBLIC_PATHS, connectorRoutes } from './connectors/routes';
 import { computerRoutes } from './computer/routes';
 import { patrolDueUsers } from './notices/scan';
+import { lastHit, watchBrief } from './notices/checks';
 import { noticeTaskEnded } from './notices/tools';
 import { noticeRoutes } from './notices/routes';
 import { imageRoutes } from './imageRoutes';
@@ -997,12 +998,12 @@ app.post('/api/settings/models', async (c) => {
   }
 });
 
-function englishRoutineBrief(routine: Routine): string {
+function englishRoutineBrief(routine: Routine, watching: string | null): string {
   const label = routine.scheduleLabel;
   return `${routine.prompt}${ROUTINE_NOTE.en}, "${routine.name}". It runs by itself ${routine.runOnce ? 'once, at its time' : `on this schedule: ${label}`}. The user may not be around and can't be asked: settle anything unclear with the most sensible assumption. Write the result as a short note to the user, in English unless the request is in another language: what matters first; if there is nothing worth saying, one sentence is enough. ${
     routine.runOnce
       ? 'The result goes straight to the chat, so it needs no Heads-up card.'
-      : 'The result does not go to the chat. So when it needs the user to look or decide, put a card in Heads-up with add_notice: the title is the most pressing point, action is { kind: "task", value: "", label: "View report" }, and leave out key. A briefing the user asked for counts as needing a look; a watch on a price or on tickets only counts once the condition is met: no change, no card.'
+      : watching ?? 'The result does not go to the chat. So when it needs the user to look or decide, put a card in Heads-up with add_notice: the title is the most pressing point, action is { kind: "task", value: "", label: "View report" }, and leave out key. A briefing the user asked for counts as needing a look; a watch on a price or on tickets only counts once the condition is met: no change, no card. For such a watch, record this run\'s result with report_check first (not for a briefing).'
   })`;
 }
 
@@ -1029,10 +1030,11 @@ async function executeRoutine(
     startedAt,
     finishedAt: null,
   });
-  const brief = lang === 'en' ? englishRoutineBrief(routine) : `${routine.prompt}${ROUTINE_NOTE.zh}「${routine.name}」，${routine.runOnce ? '到点自动运行一次' : `按「${routine.scheduleLabel}」自动运行`}。用户此刻不一定在线，不能提问：遇到不确定的按最合理的假设处理。结果写成给用户的简短通知：先说重点；如果没什么值得说的，一句话说明即可。${
+  const watching = routine.watch && !routine.runOnce ? watchBrief(lang, routine.watch, await lastHit(env.DB, routine.id)) : null;
+  const brief = lang === 'en' ? englishRoutineBrief(routine, watching) : `${routine.prompt}${ROUTINE_NOTE.zh}「${routine.name}」，${routine.runOnce ? '到点自动运行一次' : `按「${routine.scheduleLabel}」自动运行`}。用户此刻不一定在线，不能提问：遇到不确定的按最合理的假设处理。结果写成给用户的简短通知：先说重点；如果没什么值得说的，一句话说明即可。${
     routine.runOnce
       ? '结果会直接发到聊天里，不用再放「留意」。'
-      : '结果不会发到聊天里，所以：这次的结果需要用户看一眼或做决定时，用 add_notice 放一张卡片到「留意」，标题写最要紧的那一条，action 用 { kind: "task", value: "", label: "看报告" }，不填 key。用户专门要的简报算需要看；盯价格、盯余票这类，只有条件满足了才算，没变化就不要放。'
+      : watching ?? '结果不会发到聊天里，所以：这次的结果需要用户看一眼或做决定时，用 add_notice 放一张卡片到「留意」，标题写最要紧的那一条，action 用 { kind: "task", value: "", label: "看报告" }，不填 key。用户专门要的简报算需要看；盯价格、盯余票这类，只有条件满足了才算，没变化就不要放；这类先用 report_check 记下这次的结果（简报不用）。'
   }）`;
   const task = await startTask(env, userId, { title: routine.name, brief, origin: 'routine', routineId: routine.id, runId: run.id });
   if (task.status === 'failed') {

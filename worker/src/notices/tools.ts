@@ -6,8 +6,10 @@ import { routerStub } from '../agent/tasks';
 import { TaskStore, type AgentTask } from '../agent/taskStore';
 import { parseLocalTime, type ToolExecutionResult, type ToolSpec } from '../tools';
 import type { WorkerEnv } from '../types';
+import { saveImageFromUrl } from '../images';
+import { blockedStreak, checkOwes, checkRun, closeCheck, type CheckRun } from './checks';
 import { isAtStake, levelOf, verdict } from './attention';
-import { checkAction, NoticeStore, publicNotice, type Notice, type NoticeInput, type NoticeWithKey } from './store';
+import { checkAction, NoticeStore, publicNotice, type Notice, type NoticeImage, type NoticeInput, type NoticeWithKey } from './store';
 
 export const ADD_NOTICE = 'add_notice';
 export const RESOLVE_NOTICE = 'resolve_notice';
@@ -61,6 +63,21 @@ export const NOTICE_TOOLS: ToolSpec[] = [
   },
 ];
 
+/** For background tasks, which reach the web anyway. Not the patrol or the chat: there, fetching an address that came out of a mail could carry something out. */
+export const TASK_NOTICE_TOOL: ToolSpec = {
+  ...NOTICE_TOOLS[0],
+  parameters: {
+    ...NOTICE_TOOLS[0].parameters,
+    properties: {
+      ...(NOTICE_TOOLS[0].parameters.properties as object),
+      imageUrl: {
+        type: 'string',
+        description: 'A picture that shows what the card is about (the place, the product): the https address a page you opened gave as its image. Never a guessed address, a logo or decoration; leave it out when there is none.',
+      },
+    },
+  },
+};
+
 export const isNoticeTool = (name: string) => name === ADD_NOTICE || name === RESOLVE_NOTICE;
 
 export async function broadcastNotice(env: WorkerEnv, userId: string, notice: NoticeWithKey): Promise<void> {
@@ -71,8 +88,8 @@ export async function broadcastNotice(env: WorkerEnv, userId: string, notice: No
 
 type Raised = { notice: NoticeWithKey; outcome: 'created' | 'updated' | 'handled' } | { notice: null; outcome: 'held' };
 
-/** Saves a card, tells open apps, and pushes a new urgent one. A topic the user keeps ignoring goes in quietly, or not at all. */
-export async function raiseNotice(store: D1AgentStore, userId: string, input: NoticeInput, opts: { asked?: boolean } = {}): Promise<Raised> {
+/** Saves a card, tells open apps, and pushes a new one that is urgent (or with push, any). A topic the user keeps ignoring goes in quietly, or not at all. */
+export async function raiseNotice(store: D1AgentStore, userId: string, input: NoticeInput, opts: { asked?: boolean; push?: boolean } = {}): Promise<Raised> {
   const env = store.env;
   const notices = new NoticeStore(env.DB);
   const now = Date.now();
@@ -86,7 +103,8 @@ export async function raiseNotice(store: D1AgentStore, userId: string, input: No
   if (res.outcome === 'handled') return res;
   await broadcastNotice(env, userId, res.notice);
   // One that went in quietly and is now pressing gets the push it missed.
-  if ((res.outcome === 'created' || before?.weight === 'fyi') && res.notice.weight === 'urgent') {
+  const urgent = res.notice.weight === 'urgent' && (res.outcome === 'created' || before?.weight === 'fyi');
+  if (urgent || (opts.push && res.outcome === 'created')) {
     await pushToUser(store, env, userId, {
       title: res.notice.title,
       body: res.notice.body.slice(0, 140) || res.notice.source,
@@ -95,6 +113,19 @@ export async function raiseNotice(store: D1AgentStore, userId: string, input: No
     }).catch(() => {});
   }
   return res;
+}
+
+/** A picture never holds a card up for long, and never stops it. */
+async function cardImage(env: WorkerEnv, userId: string, url: string): Promise<NoticeImage | null> {
+  try {
+    if (!url.startsWith('https://')) throw new Error('not an https address');
+    const late = new Promise<never>((_, no) => setTimeout(() => no(new Error('took too long')), 20_000));
+    const { id, width, height } = await Promise.race([saveImageFromUrl(env, userId, url, { edge: 1200, scope: 'notice' }), late]);
+    return { id, width, height };
+  } catch (err) {
+    console.warn('card picture left out', err instanceof Error ? err.message : err);
+    return null;
+  }
 }
 
 /** byUser: they said it's dealt with. Otherwise it closed by itself, which says nothing about its topic. */
@@ -155,12 +186,19 @@ export async function executeNoticeTool(
     }
 
     const task = by.taskId ? await new TaskStore(env.DB).get(userId, by.taskId) : null;
-    const givenKey = text('key', 160);
+    // A routine that waits for something speaks up only when it's there, and all its hit says is one card.
+    const run = task?.runId ? await checkRun(env.DB, userId, task.id) : null;
+    if (run?.watch && !run.outcome) throw new Error('Call report_check with what you found first; a card only follows when it is there.');
+    if (run?.outcome && run.outcome !== 'hit') throw new Error(`This run recorded "${run.result}", so it raises no card. Finish with one short sentence.`);
+    const hit = run?.outcome === 'hit' ? run : null;
+    const givenKey = hit ? hit.key! : text('key', 160);
     const key = givenKey || (task ? `run:${task.id}` : `chat:${title}`);
     // Today's briefing replaces yesterday's unread one.
     if (!givenKey && task?.routineId) {
       for (const old of await notices.openFromRoutine(userId, task.routineId, task.id)) await closeNotice(env, userId, old.id);
     }
+    const imageUrl = by.from === 'task' ? String(args.imageUrl ?? '').trim() : '';
+    const image = imageUrl ? await cardImage(env, userId, imageUrl) : null;
     const { notice, outcome } = await raiseNotice(
       store,
       userId,
@@ -174,10 +212,13 @@ export async function executeNoticeTool(
         action,
         dueAt,
         taskId: by.taskId ?? null,
+        routineId: task?.routineId ?? null,
+        image,
         risk: (['payment', 'security', 'deadline'] as const).find((r) => r === args.risk),
       },
-      { asked: by.from !== 'scan' },
+      { asked: by.from !== 'scan', push: !!hit },
     );
+    if (hit && outcome === 'created') await replaceOlder(env, userId, hit.routineId, hit.key!);
     if (outcome === 'held') {
       return leftOut(t(`最近几次「${topic}」都没理，先不提`, `"${topic}" keeps getting ignored`), `The user keeps ignoring "${topic}", so it is held back. Leave it out; don't retry under another topic.`);
     }
@@ -189,12 +230,88 @@ export async function executeNoticeTool(
     }
     return {
       event: { id, name, label: outcome === 'created' ? t('放进了留意', 'Added to Heads-up') : t('更新了留意', 'Updated a heads-up'), status: 'done', detail: notice.title, color: 'butter' },
-      output: { added: outcome === 'created', updated: outcome === 'updated', id: notice.id },
+      output: {
+        added: outcome === 'created',
+        updated: outcome === 'updated',
+        id: notice.id,
+        ...(imageUrl && !image ? { picture: "That picture couldn't be loaded; the card is up without it. Leave it at that." } : {}),
+      },
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { event: { id, name, label: t('留意没放成', "Couldn't add it to Heads-up"), status: 'error', detail: message, color: 'blush' }, output: { error: message } };
   }
+}
+
+/** A new find takes the place of the routine's earlier card, like a new briefing does. */
+async function replaceOlder(env: WorkerEnv, userId: string, routineId: string, key: string): Promise<void> {
+  for (const old of await new NoticeStore(env.DB).openFromWatch(userId, routineId)) {
+    if (old.key !== key) await closeNotice(env, userId, old.id);
+  }
+}
+
+/**
+ * A run of a routine that waits for something ended: settles what it recorded, makes sure a find has its card, and
+ * refreshes the history on open cards. True when that left the user a card about this run, so it needs no other.
+ */
+export async function watchEnded(env: WorkerEnv, store: D1AgentStore, userId: string, task: AgentTask): Promise<boolean> {
+  const run = task.runId ? await checkRun(env.DB, userId, task.id) : null;
+  if (!run) return false;
+  await closeCheck(env.DB, userId, run, task.status === 'failed');
+  const hit = run.outcome === 'hit';
+  if (hit && (await checkOwes(env.DB, userId, task.id)) === 'card') {
+    const lang = await userLang(env.DB, userId);
+    const name = run.routineName.slice(0, lang === 'en' ? 30 : 14);
+    const res = await raiseNotice(
+      store,
+      userId,
+      {
+        key: run.key!,
+        title: tr(lang, `${name}：${run.result}`, `${name}: ${run.result}`).slice(0, 48),
+        body: (task.resultSummary ?? '').slice(0, 200),
+        source: tr(lang, '定时任务', 'Routine'),
+        action: { label: tr(lang, '看报告', 'View report'), kind: 'task', value: task.id },
+        taskId: task.id,
+        routineId: run.routineId,
+      },
+      { asked: true, push: true },
+    );
+    if (res.outcome === 'created') await replaceOlder(env, userId, run.routineId, run.key!);
+  }
+  const blocked = await tellBlocked(store, userId, task, run);
+  for (const card of await new NoticeStore(env.DB).openFromWatch(userId, run.routineId)) await broadcastNotice(env, userId, card);
+  return hit || blocked;
+}
+
+const BLOCKED_AFTER = 3;
+
+/** Silence must mean "not there yet", so runs that keep failing to look say so: one card for the whole streak, gone once a run can look again. */
+async function tellBlocked(store: D1AgentStore, userId: string, task: AgentTask, run: CheckRun): Promise<boolean> {
+  const { env } = store;
+  const { count, key } = await blockedStreak(env.DB, run);
+  if (!count) {
+    if (run.outcome) for (const old of await new NoticeStore(env.DB).openFromWatch(userId, run.routineId, 'blocked')) await closeNotice(env, userId, old.id);
+    return false;
+  }
+  if (count < BLOCKED_AFTER) return false;
+  const lang = await userLang(env.DB, userId);
+  const name = run.routineName.slice(0, lang === 'en' ? 24 : 14);
+  const why = task.status === 'failed' ? humanError(task.error, lang) : (task.resultSummary || run.result).slice(0, 140);
+  await raiseNotice(
+    store,
+    userId,
+    {
+      key,
+      title: tr(lang, `${name}：连着 ${count} 次没查成`, `${name}: ${count} failed checks in a row`),
+      body: tr(lang, `有没有还不知道，不是没有。${why}`, `It may be there; Naiwa couldn't look. ${why}`).trim(),
+      source: tr(lang, '定时任务', 'Routine'),
+      action: { label: tr(lang, '看看', 'View'), kind: 'task', value: task.id },
+      taskId: task.id,
+      routineId: run.routineId,
+    },
+    { asked: true, push: true },
+  );
+  return true;
 }
 
 /** What the chat agent knows about 留意, in its system prompt. */
@@ -224,13 +341,14 @@ function humanError(error: string | null, lang: Lang): string {
 /** A top-level task ended: a failure becomes a card; a routine that ran again clears its earlier failure. */
 export async function noticeTaskEnded(env: WorkerEnv, store: D1AgentStore, userId: string, task: AgentTask): Promise<void> {
   if (task.parentId || task.origin === 'scan') return;
+  const found = await watchEnded(env, store, userId, task);
   const notices = new NoticeStore(env.DB);
   if (task.routineId) {
     for (const old of await notices.openFromRoutine(userId, task.routineId, task.id)) {
       if (old.key.startsWith('task:')) await closeNotice(env, userId, old.id);
     }
   }
-  if (task.status !== 'failed') return;
+  if (task.status !== 'failed' || found) return;
   const lang = await userLang(env.DB, userId);
   await raiseNotice(store, userId, {
     key: `task:${task.id}`,
@@ -240,5 +358,6 @@ export async function noticeTaskEnded(env: WorkerEnv, store: D1AgentStore, userI
     source: task.origin === 'routine' ? tr(lang, '定时任务', 'Routine') : tr(lang, '后台任务', 'Background task'),
     action: { label: tr(lang, '看看', 'View'), kind: 'task', value: task.id },
     taskId: task.id,
+    routineId: task.routineId,
   });
 }

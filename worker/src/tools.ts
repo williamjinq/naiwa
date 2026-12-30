@@ -37,7 +37,7 @@ export const AGENT_TOOLS: ToolSpec[] = [
   },
   {
     name: 'fetch_webpage',
-    description: 'Fetch a public URL and extract its title and main readable text.',
+    description: 'Fetch a public URL and extract its title, main readable text and, when the page names one, its picture.',
     parameters: {
       type: 'object',
       properties: {
@@ -151,6 +151,11 @@ export const AGENT_TOOLS: ToolSpec[] = [
             "When it (first) runs, in the user's local time as 'YYYY-MM-DD HH:mm' (or ISO 8601 with offset). Required for one-time tasks; for recurring ones it pins the time of day.",
         },
         intervalMinutes: { type: 'number', description: 'Recurring only: minutes between runs (60, 720, 1440, 10080)' },
+        watch: {
+          type: 'string',
+          description:
+            "Recurring only, when the user is waiting for something to happen (tickets, a price, a restock, a new post): that condition in a few words, in their language, e.g. 任天堂博物馆有余票. Every run then records its result and stays quiet until it's there, when it raises one card in the app's 留意 tab. Leave it out for briefings and jobs that report every time.",
+        },
         scheduleLabel: { type: 'string', description: "Short label in the user's language, e.g. 每天 08:30 or 12月12日 09:00" },
         color: {
           type: 'string',
@@ -418,6 +423,7 @@ export async function executeTool(
           prompt: String(args.prompt || ''),
           intervalMinutes,
           runOnce: once,
+          watch: once ? null : String(args.watch ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
           nextRunAt,
           scheduleLabel: args.scheduleLabel ? String(args.scheduleLabel) : undefined,
           emoji: args.emoji ? String(args.emoji) : once ? '⏰' : '🐸',
@@ -476,7 +482,7 @@ export async function executeTool(
             detail: title,
             color: 'sky',
           },
-          output: { url, title, excerpt: text },
+          output: { url, title, excerpt: text, ...pageImage(html, res.url || url) },
         };
       }
 
@@ -588,6 +594,18 @@ async function runGoogleGroundedSearch(
   } catch (err) {
     console.warn(`grounded search failed after ${Date.now() - started}ms`, err);
     return null;
+  }
+}
+
+/** The picture a page names for itself (og:image), as a full https address. */
+function pageImage(html: string, base: string): { image?: string } {
+  const tag = html.match(/<meta\b[^>]*(?:property|name)\s*=\s*["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]*>/i)?.[0];
+  const raw = tag?.match(/\bcontent\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+  try {
+    const url = new URL(decodeEntities((raw?.[1] ?? raw?.[2])!.trim()), base);
+    return url.protocol === 'https:' ? { image: url.href.slice(0, 1000) } : {};
+  } catch {
+    return {};
   }
 }
 

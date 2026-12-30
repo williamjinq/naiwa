@@ -135,7 +135,7 @@ struct NoticesView: View {
                 takeover = TaskSheetTarget(id: task.id)
             }
         case .notice(let notice):
-            NoticeCard(notice: notice, moves: moves) { act(notice) }
+            NoticeCard(notice: notice, client: store.client, moves: moves) { act(notice) } ask: { ask(notice) }
         }
     }
 
@@ -234,6 +234,13 @@ struct NoticesView: View {
         }
     }
 
+    /// Only fills the composer; the user finishes the question and sends it.
+    private func ask(_ notice: Notice) {
+        Haptics.tap()
+        notices.used(notice)
+        life.discuss(notice.question)
+    }
+
     private func say(_ text: String) { toast = NoticeToast(text: text) }
 
     // MARK: The stack's moves
@@ -244,12 +251,12 @@ struct NoticesView: View {
         return store.decidingActions[id] == nil
     }
 
-    /// Tapping a card opens what it's about.
+    /// Tapping a card opens the task it's about. A notice only acts through its buttons: a stray tap must start nothing.
     private func open(_ item: NoticeDeckItem) {
         switch item {
         case .approval(let id, _): if let root = store.actions[id]?.rootTaskId { openTask = TaskSheetTarget(id: root) }
         case .task(let task): openTask = TaskSheetTarget(id: task.id)
-        case .notice(let notice): act(notice)
+        case .notice: break
         }
     }
 

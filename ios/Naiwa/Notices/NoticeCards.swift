@@ -2,21 +2,29 @@ import SwiftUI
 
 // The faces of 留意's cards: one headline, a short reason, the buttons.
 
-/// The layout they share. Text that doesn't fit scrolls inside the card, buttons last.
-private struct NoticeFace<Lead: View, Detail: View, Buttons: View, Options: View>: View {
+/// The layout they share: what it is and when, the reason, whatever belongs to it, buttons last. Text that doesn't fit
+/// scrolls inside the card, under its heading.
+private struct NoticeFace<Detail: View, Buttons: View, Options: View>: View {
     let moves: NoticeCardMoves
+    let symbol: String
     let title: String
+    let pill: LocalizedStringKey?
+    let source: String
     let text: String
     var monospaced = false
-    @ViewBuilder let lead: Lead
+    /// Its picture takes the room that is left; without one the words are larger.
+    var picture: CardPicture?
     @ViewBuilder let detail: Detail
     @ViewBuilder let buttons: Buttons
     @ViewBuilder let options: Options
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var room: CGFloat = 0
     @State private var needed: CGFloat = 0
 
     private var fits: Bool { needed <= room + 1 }
+    /// A heading this long scrolls with the rest, so it can't push everything else off the card.
+    private var longTitle: Bool { typeSize.isAccessibilitySize || title.count > 60 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,9 +42,14 @@ private struct NoticeFace<Lead: View, Detail: View, Buttons: View, Options: View
     }
 
     private var topLine: some View {
-        HStack(spacing: 8) {
-            lead
-            Spacer(minLength: 0)
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(NaiwaPalette(scheme).onUserBubble)
+                .frame(width: 30, height: 30)
+                .background(NaiwaPalette(scheme).userBubble, in: Circle())
+                .accessibilityHidden(true)
+            if longTitle { Spacer(minLength: 0) } else { heading.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2) }
             // VoiceOver finds a Menu even on a hidden card, so the ones behind only show the dots.
             if moves.isFront {
                 Menu { options } label: { dots }
@@ -46,92 +59,88 @@ private struct NoticeFace<Lead: View, Detail: View, Buttons: View, Options: View
                 dots
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .padding(.top, 18)
         .contentShape(Rectangle())
         .gesture(moves.handle, including: fits ? .subviews : .all)
     }
 
     private var dots: some View {
         Image(systemName: "ellipsis")
-            .font(.body.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(NaiwaPalette(scheme).softInk)
-            .frame(width: 44, height: 44, alignment: .trailing)
+            .frame(width: 44, height: 44, alignment: .center)
             .contentShape(Rectangle())
+            .padding(.top, -8)
+    }
+
+    private var heading: some View {
+        let palette = NaiwaPalette(scheme)
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(picture == nil ? .title2.weight(.semibold) : .title3.weight(.semibold))
+                .foregroundStyle(palette.ink)
+                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let pill {
+                    Text(pill)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.onUserBubble)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(palette.userBubble, in: Capsule())
+                        .fixedSize()
+                }
+                Text(source).font(.footnote).foregroundStyle(palette.softInk)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "先收起来") { moves.leave(.putAway) }
     }
 
     private var column: some View {
         VStack(alignment: .leading, spacing: 0) {
-            words
-            detail.padding(.top, 16)
-            Spacer(minLength: 28)
+            if longTitle { heading.padding(.top, 10) }
+            if !text.isEmpty { words.padding(.top, 14) }
+            detail.padding(.top, 14)
+            if let picture { picture.padding(.top, 14).padding(.bottom, 16) } else { Spacer(minLength: 24) }
             VStack(spacing: 10) { buttons }
         }
-        .padding(.bottom, 22)
+        .padding(.bottom, 18)
         .frame(maxWidth: .infinity, minHeight: room, alignment: .leading)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 18)
     }
 
     private var words: some View {
-        let palette = NaiwaPalette(scheme)
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(title)
-                .font(.title.weight(.bold))
-                .foregroundStyle(palette.ink)
-                .accessibilityAddTraits(.isHeader)
-            if !text.isEmpty {
-                Text(text)
-                    .font(monospaced ? .callout.monospaced() : .body)
-                    .lineSpacing(monospaced ? 2 : 5)
-                    .foregroundStyle(palette.ink.opacity(0.72))
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, 14)
-        .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "先收起来") { moves.leave(.putAway) }
-    }
-}
-
-/// Which kind of card this is, then where it came from. The pill is only for what can't wait.
-private struct CardLead: View {
-    let pill: LocalizedStringKey?
-    let source: String
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let palette = NaiwaPalette(scheme)
-        HStack(spacing: 8) {
-            if let pill {
-                Text(pill)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.onUserBubble)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(StickerTheme.naiwaYellow, in: Capsule())
-                    .fixedSize()
-            }
-            Text(source).font(.footnote).foregroundStyle(palette.softInk).lineLimit(1)
-        }
+        Text(text)
+            .font(monospaced ? .callout.monospaced() : picture == nil ? .body : .subheadline)
+            .lineSpacing(monospaced ? 2 : 5)
+            .foregroundStyle(NaiwaPalette(scheme).ink.opacity(0.8))
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 private struct CardButton: View {
+    enum Look { case filled, soft, outline }
     let title: String
-    var filled = false
+    var look = Look.soft
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = NaiwaPalette(scheme)
+        let shape = RoundedRectangle(cornerRadius: 25, style: .continuous)
         Button(action: action) {
             Text(title)
-                .font(.body.weight(.semibold))
+                .font(.callout.weight(.semibold))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(filled ? palette.onInk : palette.ink)
+                .foregroundStyle(look == .filled ? palette.onInk : palette.ink)
                 .padding(.horizontal, 16).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(filled ? palette.ink : palette.subtleFill, in: .rect(cornerRadius: 26, style: .continuous))
-                .contentShape(.rect(cornerRadius: 26, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(look == .filled ? palette.ink : look == .soft ? palette.subtleFill : .clear, in: shape)
+                .overlay { if look == .outline { shape.strokeBorder(palette.ink.opacity(0.14)) } }
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
     }
@@ -141,24 +150,151 @@ private struct CardButton: View {
 
 struct NoticeCard: View {
     let notice: Notice
+    let client: CloudAgentClient
     let moves: NoticeCardMoves
     let act: () -> Void
+    let ask: () -> Void
+    /// The picture that didn't come: the card is laid out as if it had none.
+    @State private var missing: String?
+
+    private var symbol: String {
+        if notice.routine != nil { return "clock.arrow.circlepath" }
+        if notice.dueAt != nil { return "calendar" }
+        return notice.action?.kind == "task" ? "list.bullet.clipboard" : "bell"
+    }
+
+    private var origin: String { notice.routine.map(NoticeTime.asked) ?? notice.source }
+
+    private var picture: CardPicture? {
+        guard let image = notice.image, image.id != missing else { return nil }
+        return CardPicture(picture: image, client: client) { missing = image.id }
+    }
 
     var body: some View {
-        NoticeFace(moves: moves, title: notice.title, text: notice.body) {
-            CardLead(pill: notice.isUrgent ? "要紧" : nil,
-                     source: [notice.source, NoticeTime.ago(notice.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
-        } detail: {
-            if let due = NoticeTime.due(notice.dueAt) { DueLine(text: due.text, late: due.late) }
+        NoticeFace(moves: moves, symbol: symbol, title: notice.title, pill: notice.isUrgent ? "要紧" : nil,
+                   source: [NoticeTime.moment(notice.createdAt), origin].filter { !$0.isEmpty }.joined(separator: " · "),
+                   text: notice.body, picture: picture) {
+            VStack(alignment: .leading, spacing: 14) {
+                if let due = NoticeTime.due(notice.dueAt) { DueLine(text: due.text, late: due.late) }
+                // One check is what the card says already.
+                if let checks = notice.checks, checks.count > 1 { CheckRow(checks: checks) }
+            }
         } buttons: {
-            if let action = notice.action { CardButton(title: action.label, filled: true, action: act) }
-            CardButton(title: String(localized: "知道了"), filled: notice.action == nil) { moves.leave(.done) }
+            ButtonPair {
+                if let action = notice.action {
+                    CardButton(title: action.label, look: .filled, action: act).accessibilityIdentifier("notice_act")
+                } else {
+                    CardButton(title: String(localized: "知道了"), look: .filled) { moves.leave(.done) }
+                }
+            } second: {
+                CardButton(title: String(localized: "问奶蛙"), look: .outline, action: ask).accessibilityIdentifier("notice_ask")
+            }
         } options: {
+            if notice.action != nil {
+                Button { moves.leave(.done) } label: { Label("知道了", systemImage: "checkmark") }
+            }
             Button { moves.leave(.putAway) } label: { Label("不用管", systemImage: "xmark") }
             if !notice.topic.isEmpty {
                 Button { moves.leave(.muted) } label: { Label("少提「\(notice.topic)」", systemImage: "bell.slash") }
             }
         }
+    }
+}
+
+/// The main button and a smaller one beside it; one above the other when the text is large.
+private struct ButtonPair<First: View, Second: View>: View {
+    @ViewBuilder let first: First
+    @ViewBuilder let second: Second
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 10) { first; second }
+        } else {
+            HStack(spacing: 8) {
+                first
+                second.fixedSize(horizontal: true, vertical: false)
+            }
+        }
+    }
+}
+
+/// The routine's last few runs, as the server recorded them.
+private struct CheckRow: View {
+    let checks: [Notice.Check]
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        layout {
+            ForEach(Array(zip(checks, NoticeTime.labels(checks)).enumerated()), id: \.offset) { cell($1.0, day: $1.1) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(6)
+        .background(NaiwaPalette(scheme).subtleFill, in: .rect(cornerRadius: 15, style: .continuous))
+        .accessibilityIdentifier("notice_checks")
+    }
+
+    private func cell(_ check: Notice.Check, day: String) -> some View {
+        let palette = NaiwaPalette(scheme)
+        let hit = check.outcome == "hit"
+        // Not having been able to look is never shown as having found nothing.
+        let failed = check.outcome != "hit" && check.outcome != "miss"
+        let result = failed ? String(localized: "没查成") : check.result
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Image(systemName: hit ? "checkmark" : failed ? "exclamationmark.circle" : "minus").font(.caption2.weight(.bold))
+                Text(day).font(.caption.weight(.medium))
+            }
+            .foregroundStyle(hit ? palette.onUserBubble : palette.softInk)
+            Text(result)
+                .font(.footnote.weight(hit ? .semibold : .regular))
+                .foregroundStyle(hit ? palette.onUserBubble : palette.ink.opacity(0.7))
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(hit ? palette.userBubble : palette.card, in: .rect(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([day, result, failed ? check.result : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
+
+/// The card's picture, filling the room it gets.
+private struct CardPicture: View {
+    let picture: Notice.Picture
+    let client: CloudAgentClient
+    let failed: () -> Void
+    @State private var image: UIImage?
+    @Environment(\.colorScheme) private var scheme
+
+    private var path: String { "/api/images/\(picture.id)" }
+
+    var body: some View {
+        NaiwaPalette(scheme).subtleFill
+            .frame(maxWidth: .infinity, minHeight: 150, idealHeight: 150, maxHeight: .infinity)
+            .overlay {
+                if let asset = picture.asset { Image(asset).resizable().scaledToFill() }
+                else if let image = image ?? ChatImageLoader.shared.cached(path) { Image(uiImage: image).resizable().scaledToFill() }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let credit = picture.credit {
+                    Text(credit)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(.black.opacity(0.35), in: Capsule())
+                        .padding(8)
+                        .accessibilityLabel("照片：\(credit)")
+                }
+            }
+            .clipShape(.rect(cornerRadius: 14, style: .continuous))
+            .accessibilityIdentifier("notice_picture")
+            .task(id: picture.id) {
+                guard picture.asset == nil, image == nil else { return }
+                image = await ChatImageLoader.shared.image(path, client: client)
+                if image == nil, !Task.isCancelled { failed() }
+            }
     }
 }
 
@@ -201,9 +337,8 @@ struct ApprovalNoticeCard: View {
     }
 
     var body: some View {
-        NoticeFace(moves: moves, title: action?.label ?? "", text: command?.text ?? action?.summary ?? "", monospaced: command != nil) {
-            CardLead(pill: failed ? "没成功" : "等你处理", source: source)
-        } detail: {
+        NoticeFace(moves: moves, symbol: command != nil ? "terminal" : "hand.raised", title: action?.label ?? "", pill: failed ? "没成功" : "等你处理",
+                   source: source, text: command?.text ?? action?.summary ?? "", monospaced: command != nil) {
             detail
         } buttons: {
             buttons
@@ -228,7 +363,7 @@ struct ApprovalNoticeCard: View {
 
     @ViewBuilder private var buttons: some View {
         if failed {
-            CardButton(title: String(localized: "知道了"), filled: true) { moves.leave(.putAway) }
+            CardButton(title: String(localized: "知道了"), look: .filled) { moves.leave(.putAway) }
         } else if let deciding {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -237,7 +372,7 @@ struct ApprovalNoticeCard: View {
             .foregroundStyle(.secondary)
             .frame(minHeight: 52)
         } else {
-            CardButton(title: String(localized: "批准"), filled: true) { decide(.approve) }
+            CardButton(title: String(localized: "批准"), look: .filled) { decide(.approve) }
             HStack(spacing: 10) {
                 if action?.allowAlways == true { CardButton(title: String(localized: "总是允许")) { decide(.always) } }
                 CardButton(title: String(localized: "拒绝")) { decide(.deny) }
@@ -278,13 +413,12 @@ struct WaitingTaskCard: View {
     }
 
     var body: some View {
-        NoticeFace(moves: moves, title: headline, text: "") {
-            CardLead(pill: answered ? nil : "等你处理", source: String(localized: "任务「\(task.title)」"))
-        } detail: {
+        NoticeFace(moves: moves, symbol: needsHands ? "hand.point.up.left" : "questionmark.bubble", title: headline, pill: answered ? nil : "等你处理",
+                   source: String(localized: "任务「\(task.title)」"), text: "") {
             if let failure { Text(failure).font(.footnote).foregroundStyle(.red) }
         } buttons: {
             if needsHands {
-                CardButton(title: String(localized: "去接手"), filled: true, action: takeOver)
+                CardButton(title: String(localized: "去接手"), look: .filled, action: takeOver)
             } else if answered {
                 HStack(spacing: 6) { Image(systemName: "checkmark"); Text("回复了，奶蛙接着做") }
                     .font(.subheadline).foregroundStyle(.secondary).frame(minHeight: 52)

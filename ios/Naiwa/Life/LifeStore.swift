@@ -211,6 +211,8 @@ struct LifeData: Codable {
         let reminders = Set(routines.filter(\.isOneTime).map(\.id))
         return runs.compactMap { run -> Pick? in
             let output = run.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            // A routine that waits for something has nothing to report until it's there.
+            if let check = run.check, check.outcome != "hit" { return nil }
             guard run.status == "completed", !reminders.contains(run.routineId), !output.isEmpty, !Self.quiet.contains(output),
                   let started = ISO8601Parser.parse(run.startedAt),
                   Date().timeIntervalSince(started) < 14 * 86400 else { return nil }

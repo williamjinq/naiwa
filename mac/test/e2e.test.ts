@@ -71,6 +71,11 @@ function englishScript(messages: Msg[], tools: string[]): { text?: string; tool?
   const last = messages.at(-1)!;
   const asked = last.role === 'user' ? JSON.stringify(last.content) : '';
   if (tools.includes('add_notice') && !tools.includes('computer_run') && !tools.includes('delegate_task')) return { text: 'Done looking.' };
+  if (tools.includes('report_check')) {
+    if (!results) return { tool: ['report_check', { outcome: 'found', result: 'Very dry' }] };
+    if (results === 1) return { tool: ['add_notice', { title: 'The plants need water', body: 'The soil is dry.', weight: 'fyi', topic: 'Plants', risk: 'none', source: 'Routine' }] };
+    return { text: 'They need water.' };
+  }
   if (tools.includes('computer_run')) {
     const steps: Array<[string, object]> = [
       ['computer_run', { command: 'echo hello > note.txt && cat note.txt' }],
@@ -86,9 +91,14 @@ function englishScript(messages: Msg[], tools: string[]): { text?: string; tool?
   }
   if (JSON.stringify(messages.findLast((m) => m.role === 'user')?.content).includes('FREE DAY')) return suggest(messages);
   if (asked.includes('MAKE')) return { tool: ['delegate_task', { title: 'Test task', brief: 'Do the steps.' }] };
-  if (asked.includes('EVERY DAY')) return { tool: ['create_routine', { name: 'Water the plants', prompt: 'Remind me to water the plants' }] };
+  if (asked.includes('EVERY DAY')) return { tool: ['create_routine', { name: 'Water the plants', prompt: 'Remind me to water the plants', watch: 'the plants are dry' }] };
   return { text: 'All right.' };
 }
+
+/** What the next run of a routine that waits for something does, one step per round; its last text is repeated. */
+let watchSteps: Array<[string, object] | string> = [];
+/** The same, with every call to the model failing. */
+let modelDown = false;
 
 /** What the next patrol tries to raise, in place of the usual rent card. */
 let patrolCards: object[] = [];
@@ -102,9 +112,15 @@ function script(messages: Msg[], tools: string[]): { text?: string; tool?: [stri
     if (patrolCards.length) return results.length < patrolCards.length ? { tool: ['add_notice', { body: '。', source: '邮件', ...patrolCards[results.length] }] } : { text: '看完了。' };
     return results.length ? { text: '看完了。' } : { tool: ['add_notice', { key: 'rent', title: '房租明天到期', body: '还没交。', weight: 'urgent', topic: '房租', source: '清单' }] };
   }
+  if (tools.includes('report_check') && watchSteps.length) {
+    const said = messages.filter((m) => m.role === 'assistant').length;
+    const next = watchSteps[Math.min(said, watchSteps.length - 1)];
+    return typeof next === 'string' ? { text: next } : { tool: next };
+  }
   if (!tools.includes('computer_run')) {
     const last = JSON.stringify(messages.at(-1)?.content ?? '');
     if (JSON.stringify(messages.findLast((m) => m.role === 'user')?.content).includes('FREE DAY')) return suggest(messages);
+    if (messages.at(-1)?.role === 'user' && last.includes('WATCH')) return { tool: ['create_routine', { name: '看余票', prompt: '看看有没有余票', intervalMinutes: 1440, scheduleLabel: '每天 10:00', watch: '博物馆有余票' }] };
     if (messages.at(-1)?.role === 'user' && last.includes('MAKE')) return { tool: ['delegate_task', { title: '测试任务', brief: 'Do the steps.' }] };
     return { text: '好的。' };
   }
@@ -126,6 +142,7 @@ const model = createServer(async (req, res) => {
   const body = JSON.parse(raw) as { messages: Msg[]; stream?: boolean; tools?: Array<{ function: { name: string } }> };
   const names = (body.tools ?? []).map((t) => t.function.name);
   if (language === 'en') englishRequests.push(raw);
+  if (modelDown) return void res.writeHead(500).end('down');
   const { text, tool } = (language === 'en' ? englishScript : script)(body.messages, names);
   const message = tool
     ? { role: 'assistant', content: null, tool_calls: [{ index: 0, id: `c${Date.now()}`, type: 'function', function: { name: tool[0], arguments: JSON.stringify(tool[1]) } }] }
@@ -269,7 +286,9 @@ test('with the app in English, nothing Naiwa says or tells the model is in Chine
     assert.ok(steps.some((s) => s.label === label), `no step "${label}" in ${steps.map((s) => s.label).join(' | ')}`);
   }
   await until('the relayed report', 15_000, async () => (await read('the chat', await api('/api/bootstrap'))).includes('"task_result"'));
-  await read('the routines', await api('/api/routines'));
+  const { routines } = JSON.parse(await read('the routines', await api('/api/routines'))) as { routines: Array<{ id: string; name: string }> };
+  await read('a run', await api(`/api/routines/${routines.find((r) => r.name === 'Water the plants')!.id}/run`, { method: 'POST' }));
+  await until('its card', 40_000, async () => (await read('the cards', await api('/api/notices'))).includes('The plants need water'));
 
   assert.ok(englishRequests.length > 8, `${englishRequests.length} requests`);
   for (const r of englishRequests) {
@@ -697,4 +716,104 @@ test('topics the user ignores go quiet by themselves, and one act brings them ba
   assert.ok(up('团购今晚结束'));
   // The other user's topics are still as they left them.
   assert.equal((db((d) => d.prepare("SELECT COUNT(*) AS n FROM notices WHERE user_id = 'other' AND acted_at IS NULL").get()) as { n: number }).n, 3);
+});
+
+test('a routine that waits for something stays quiet, keeps every result, and raises one card when it is there', { timeout: 700_000 }, async (t) => {
+  t.after(() => ((watchSteps = []), (modelDown = false)));
+  type Check = { at: string; outcome: string; result: string };
+  type Card = { id: string; title: string; body: string; topic: string; image: { id: string } | null; action: { kind: string; value: string } | null; routine: { name: string; intervalMinutes: number; watch: string } | null; checks: Check[] };
+  const cards = async () => ((await (await api('/api/notices')).json()) as { notices: Card[] }).notices.filter((n) => n.routine?.name === '看余票');
+  await (await api('/api/chat/stream', { method: 'POST', body: JSON.stringify({ message: 'WATCH the tickets' }) })).text();
+  const { routines } = (await (await api('/api/routines')).json()) as { routines: Array<{ id: string; name: string; watch: string | null }> };
+  const routine = routines.find((r) => r.name === '看余票')!;
+  assert.equal(routine.watch, '博物馆有余票');
+
+  type Run = { id: string; routineId: string; status: string; startedAt: string; check: Check | null };
+  const run = async (...steps: typeof watchSteps) => {
+    watchSteps = steps;
+    const started = (await (await api(`/api/routines/${routine.id}/run`, { method: 'POST' })).json()) as Run;
+    return until('the run', 150_000, async () => {
+      const { runs } = (await (await api('/api/runs')).json()) as { runs: Run[] };
+      return runs.find((r) => r.id === started.id && r.status !== 'running');
+    });
+  };
+  const report = (outcome: string, result: string): [string, object] => ['report_check', { outcome, result }];
+  const card = (title: string, more: object = {}): [string, object] => ['add_notice', { title, body: '16:00 场。', weight: 'fyi', topic: '余票', risk: 'none', source: '官网', ...more }];
+  const results = (c: Card) => c.checks.map((x) => [x.outcome, x.result]);
+
+  assert.deepEqual((await run(report('nothing', '没有余票'), '没有。')).check?.outcome, 'miss');
+  assert.equal((await cards()).length, 0);
+  // It may not raise a card before saying what it found, nor after finding nothing.
+  assert.equal((await run(card('抢先放的'), report('nothing', '还是没有'), card('没有也放'), '没有。')).check?.result, '还是没有');
+  assert.equal((await cards()).length, 0);
+  assert.deepEqual((await run(report('could_not_check', '官网打不开'), '没看成。')).check?.outcome, 'failed');
+  // Asked once more, still no result: unknown, so failed rather than nothing.
+  const silent = await run('看完了，没有。', '真的没有。');
+  assert.deepEqual([silent.status, silent.check?.outcome, silent.check?.result], ['completed', 'failed', '']);
+  assert.equal((await cards()).length, 0);
+
+  const made = { checks: [{ at: '2020-01-01', outcome: 'hit', result: '编的' }], history: ['编的'], key: 'mine', imageUrl: 'https://127.0.0.1/x.jpg', action: { label: '去买票', kind: 'url', value: 'https://example.com/tickets' } };
+  const hit = await run(report('found', '余 4 张'), card('周六有余票了', made), card('周六有余票了！', made), '有了。');
+  let up = await cards();
+  assert.deepEqual(up.map((c) => c.title), ['周六有余票了！']);
+  assert.deepEqual(results(up[0]), [['failed', '官网打不开'], ['failed', ''], ['hit', '余 4 张']]);
+  assert.equal(up[0].checks[2].at, hit.startedAt);
+  assert.deepEqual([up[0].image, up[0].action?.value, up[0].routine], [null, 'https://example.com/tickets', { name: '看余票', intervalMinutes: 1440, watch: '博物馆有余票' }]);
+
+  // Still there the next day: the card the user dealt with doesn't come back.
+  assert.equal((await api(`/api/notices/${up[0].id}`, { method: 'POST', body: '{"outcome":"done"}' })).status, 200);
+  assert.equal((await run(report('still_there', '余 2 张'), '还有。')).check?.outcome, 'hit');
+  await run(report('still_there', '余 1 张'), card('又说一遍'), '还有。');
+  assert.equal((await cards()).length, 0);
+  // Gone, then back: that is news, and a run that forgets its card still leaves exactly one.
+  await run(report('nothing', '没有余票'), '没有。');
+  await run(report('still_there', '余 6 张'), '周日有 6 张。');
+  up = await cards();
+  assert.deepEqual(up.map((c) => [c.title, c.body]), [['看余票：余 6 张', '周日有 6 张。']]);
+  assert.deepEqual(results(up[0]), [['hit', '余 1 张'], ['miss', '没有余票'], ['hit', '余 6 张']]);
+
+  // Handled, gone, and back under the very same words: still news, and it takes the place of nothing.
+  assert.equal((await api(`/api/notices/${up[0].id}`, { method: 'POST', body: '{"outcome":"dismissed"}' })).status, 200);
+  await run(report('nothing', '没有余票'), '没有。');
+  await run(report('found', '余 6 张'), card('周六有余票了！', { imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c0/Nintendo_Museum_Entrance.jpg/960px-Nintendo_Museum_Entrance.jpg' }), '有了。');
+  const back = await cards();
+  assert.deepEqual(back.map((c) => c.title), ['周六有余票了！']);
+  // Its picture comes from the web, so only when the network lets it.
+  if (back[0].image) {
+    const seen = await api(`/api/images/${back[0].image.id}`);
+    assert.deepEqual([seen.status, seen.headers.get('content-type')?.split('/')[0]], [200, 'image']);
+  } else t.diagnostic('the picture was left out: no network');
+
+  // The run breaks: failed, on the card too, never "nothing".
+  modelDown = true;
+  const broken = await run('');
+  modelDown = false;
+  assert.deepEqual([broken.status, broken.check?.outcome], ['failed', 'failed']);
+  up = await cards();
+  assert.deepEqual(results(up.find((c) => c.title === '周六有余票了！')!).at(-1), ['failed', '']);
+  // Third run in a row that couldn't look: one card says so, instead of one per broken run.
+  assert.equal((await cards()).filter((c) => c.title.includes('没查成')).length, 0);
+  await run(report('could_not_check', '官网打不开'), '官网一直打不开。');
+  assert.equal((await cards()).filter((c) => c.title.includes('没查成')).length, 0);
+  await run(report('could_not_check', '要登录'), '官网要登录才能看。');
+  let stuck = (await cards()).filter((c) => c.title.includes('没查成'));
+  assert.deepEqual(stuck.map((c) => [c.title, c.body, c.action?.kind]), [['看余票：连着 3 次没查成', '有没有还不知道，不是没有。官网要登录才能看。', 'task']]);
+  modelDown = true;
+  await run('');
+  modelDown = false;
+  up = await cards();
+  assert.deepEqual(up.filter((c) => c.title.includes('没查成') || c.title.includes('没做成')).map((c) => [c.id, c.title]), [[stuck[0].id, '看余票：连着 4 次没查成']]);
+  // Put away, it stays away for the rest of the streak; a run that can look ends the streak, and a new one is news.
+  await api(`/api/notices/${stuck[0].id}`, { method: 'POST', body: '{"outcome":"dismissed"}' });
+  await run(report('could_not_check', '要登录'), '还是要登录。');
+  assert.equal((await cards()).filter((c) => c.title.includes('没查成')).length, 0);
+  await run(report('nothing', '没有余票'), '没有。');
+  for (let i = 0; i < 3; i++) await run(report('could_not_check', '官网打不开'), '打不开。');
+  stuck = (await cards()).filter((c) => c.title.includes('没查成'));
+  assert.deepEqual(stuck.map((c) => c.title), ['看余票：连着 3 次没查成']);
+  await run(report('nothing', '没有余票'), '没有。');
+  assert.equal((await cards()).filter((c) => c.title.includes('没查成')).length, 0, 'it could look again');
+  // Every run is on record, as it was.
+  const { runs } = (await (await api('/api/runs')).json()) as { runs: Run[] };
+  assert.deepEqual(runs.filter((r) => r.routineId === routine.id).map((r) => r.check!.outcome).reverse(), ['miss', 'miss', 'failed', 'failed', 'hit', 'hit', 'hit', 'miss', 'hit', 'miss', 'hit', ...Array<string>(5).fill('failed'), 'miss', 'failed', 'failed', 'failed', 'miss']);
 });

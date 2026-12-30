@@ -150,3 +150,5 @@ open Naiwa.xcodeproj
 [MIT](LICENSE)
 
 App 演示里的照片来自 Wikimedia Commons，作者和许可见 [SpaceDemoCredits.json](ios/Naiwa/Resources/SpaceDemo/SpaceDemoCredits.json)，各自按原许可使用。衣服是为奶蛙画的。
+
+iPhone App 演示里的任天堂博物馆照片：[Nintendo Museum Entrance.jpg](https://commons.wikimedia.org/wiki/File:Nintendo_Museum_Entrance.jpg)，作者 Nagomijirap，[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)，缩小过，不适用本项目的 MIT 许可。

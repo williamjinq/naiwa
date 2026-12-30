@@ -48,6 +48,8 @@ const SPEC_TEXT: Array<[string, string]> = [
   ['2–6 characters, a verb: 起草回复, 看行程', '1–2 words, a verb: Draft reply, See trip'],
   ['"填国航订票乘机人"', '"passenger details for a flight booking"'],
   ['中国护照, 国航知音卡, 家里地址', 'US passport, United MileagePlus, Home address'],
+  ['任天堂博物馆有余票', 'Nintendo Museum has tickets'],
+  ["in 2–8 characters, in the user's language: 没有余票, 余 4 张, ¥2,980, 官网打不开", 'in 1–4 words: Sold out, 4 left, $299, Site down'],
   ['每天 08:30 or 12月12日 09:00', 'Daily · 08:30 or Dec 12, 09:00'],
   ['京都三日行程.html or 预算.csv', 'Kyoto 3-day trip.html or Budget.csv'],
   ['reports/周报.md', 'reports/Weekly.md'],

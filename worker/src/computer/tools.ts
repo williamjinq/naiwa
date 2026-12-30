@@ -280,6 +280,7 @@ function slimSnapshot(snap: Record<string, unknown>): Record<string, unknown> {
   return {
     url: snap.url,
     title: snap.title,
+    ...(snap.image ? { image: String(snap.image).slice(0, 1000) } : {}),
     tabs: snap.tabs,
     scroll: snap.scroll,
     elements: elements.join('\n'),
