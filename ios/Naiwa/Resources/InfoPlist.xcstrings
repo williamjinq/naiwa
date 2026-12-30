@@ -23,13 +23,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Naiwa uses the camera to scan your Mac's pairing code and to take photos you send in chat."
+            "value": "Naiwa uses the camera to scan your Mac's pairing code and to take photos you send in chat or add to a space."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用来扫 Mac 上的配对码，以及拍照发到聊天里。"
+            "value": "用来扫 Mac 上的配对码，以及拍照发到聊天里或放进空间。"
           }
         }
       }

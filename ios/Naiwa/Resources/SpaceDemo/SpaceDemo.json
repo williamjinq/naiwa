@@ -1,0 +1,844 @@
+{
+ "page": {
+  "zh": "<!--ui:demo-->\n<!doctype html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: naiwa-image:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>@@TITLE@@</title>\n<style>:root{--accent:@@LIGHT@@}@media(prefers-color-scheme:dark){:root{--accent:@@DARK@@}}\n:root{--bg:#f6f6f7;--card:#fff;--ink:#1c1b1f;--soft:#716b7a;--line:rgba(0,0,0,.08);--fill:rgba(0,0,0,.05);--on-accent:#fff;--good:#1f9d68;--bad:#d6453d}\n@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1b1b1e;--ink:#f4f4f6;--soft:#98989f;--line:rgba(255,255,255,.1);--fill:rgba(255,255,255,.09);--on-accent:#1c1b1f;--good:#5fd39c;--bad:#ff7b72}}\n*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}\nhtml{-webkit-text-size-adjust:100%}\nbody{margin:0;padding:12px 16px calc(32px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,\"PingFang SC\",sans-serif;overflow-wrap:anywhere;-webkit-user-select:none;user-select:none}\nh1,h2,h3,p,ul,ol{margin:0}ul,ol{padding:0;list-style:none}\nh1{font-size:28px;line-height:1.2;font-weight:700}h2{font-size:20px;font-weight:700;margin:20px 0 8px}h3{font-size:16px;font-weight:600}\na{color:var(--accent)}\nbutton,input,select,textarea{font:inherit;color:inherit;margin:0}\nbutton{min-height:44px;padding:10px 16px;border:0;border-radius:14px;background:var(--fill);font-weight:600;touch-action:manipulation}\nbutton:active{opacity:.6}button:disabled{opacity:.35}\nbutton.primary{background:var(--accent);color:var(--on-accent)}\nbutton.plain{background:none;color:var(--soft);padding:10px 8px}\nbutton.small{min-height:36px;padding:6px 14px;border-radius:18px;font-size:14px}\nbutton.icon{flex:none;width:44px;padding:0;background:none;color:var(--soft);font-size:18px}\n.seg{display:flex;gap:2px;padding:2px;border-radius:12px;background:var(--fill)}.seg>button{flex:1;min-height:36px;padding:6px 12px;border-radius:10px;background:none;font-size:14px}.seg>button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12)}\ninput,select,textarea{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);-webkit-user-select:text;user-select:text;outline:none;-webkit-appearance:none;appearance:none}\ninput:focus,select:focus,textarea:focus{border-color:var(--accent)}\ninput[type=checkbox]{flex:none;width:26px;height:26px;min-height:0;padding:0;border:2px solid var(--soft);border-radius:50%;background:none}\ninput[type=checkbox]:checked{border-color:var(--accent);background:var(--accent) url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E\") center/80% no-repeat}\ninput[type=range]{padding:0;border:0;background:none;-webkit-appearance:auto;appearance:auto;accent-color:var(--accent)}\n.card{background:var(--card);border-radius:20px;padding:16px;margin:0 0 12px}\n.row{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 0}\n.card>.row+.row,.list>*+*{border-top:1px solid var(--line)}\n.row>.grow,.grow{flex:1;min-width:0}\n.row>button{flex:none;white-space:nowrap}\n.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}\n.chips{display:flex;flex-wrap:wrap;gap:8px}\n.chip{display:inline-flex;align-items:center;min-height:36px;padding:6px 14px;border-radius:18px;background:var(--fill);font-size:15px;font-weight:500}\n.chip.on{background:var(--accent);color:var(--on-accent)}\n.muted{color:var(--soft)}.small{font-size:13px}.num{font-size:34px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums}\n.done{color:var(--soft);text-decoration:line-through}.good{color:var(--good)}.bad{color:var(--bad)}\n.bar{height:8px;border-radius:4px;background:var(--fill);overflow:hidden}.bar>i{display:block;height:100%;border-radius:4px;background:var(--accent);transition:width .25s}\n.empty{padding:40px 16px;text-align:center;color:var(--soft)}\n[hidden]{display:none!important}\n\n:root{--nw-well:#efeff1;--nw-land:#e8eee2;--nw-road:#fff;--nw-water:#b8d8e6;--nw-pin:#fff}\n@media(prefers-color-scheme:dark){:root{--nw-well:#3b3b40;--nw-land:#202823;--nw-road:#313b35;--nw-water:#24485a;--nw-pin:#e9e9ec}}\n.nw-pic{position:relative;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;background:var(--nw-well);color:var(--soft);font-weight:600}\n.nw-pic>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}\n.nw-pic:has(>img){color:transparent}\n.nw-pic.nw-fit>img{object-fit:contain;padding:5%}\n.nw-cover{position:relative;display:flex;flex-direction:column;justify-content:flex-end;height:calc(env(safe-area-inset-top) + 150px);min-height:210px;margin:-12px -16px 16px;padding:0 20px 14px;border-radius:0 0 26px 26px;overflow:hidden;background:var(--accent);color:#fff}\n.nw-cover>.nw-pic{position:absolute;inset:0;background:none}\n.nw-cover:after{content:\"\";position:absolute;inset:0;background:linear-gradient(rgba(10,16,30,.38),rgba(10,16,30,0) 38%,rgba(10,16,30,.08) 55%,rgba(10,16,30,.62))}\n.nw-cover>h1,.nw-cover>p{position:relative;z-index:1;text-shadow:0 1px 12px rgba(0,0,0,.25)}\n.nw-cover>h1{font-size:30px;letter-spacing:.5px}.nw-cover>p{margin-top:6px;font-size:14px;opacity:.9}\n.nw-title{display:flex;align-items:flex-end;gap:12px;padding:calc(env(safe-area-inset-top) + 8px) 4px 0;margin:0 0 20px}\n.nw-title>div{flex:1;min-width:0}.nw-title p{margin-top:6px;font-size:14.5px;color:var(--soft)}\n.nw-title>button{flex:none}\n.nw-x{display:flex;gap:8px;overflow-x:auto;margin:0 -16px;padding:0 16px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.nw-x::-webkit-scrollbar{display:none}\n.nw-days>button{flex:1 0 60px;display:flex;flex-direction:column;align-items:center;justify-content:center;height:62px;padding:0;border-radius:16px;background:var(--card);font-size:19px;line-height:1.25;font-variant-numeric:tabular-nums}\n.nw-days small{margin-bottom:2px;font-size:13px;font-weight:400;color:var(--soft)}\n.nw-days>.on,.nw-chips>.on{background:var(--ink);color:var(--bg)}.nw-days>.on small,.nw-chips>.on small{color:inherit;opacity:.65}\n.nw-map{position:relative;margin:0 0 14px;border-radius:20px;overflow:hidden;background:var(--nw-land)}\n.nw-map>svg{position:absolute;inset:0;width:100%;height:100%}\n.nw-pin{position:absolute;width:46px;height:46px;min-height:0;margin:-23px 0 0 -23px;padding:3px;border-radius:50%;background:var(--nw-pin);box-shadow:0 3px 10px rgba(0,0,0,.18)}\n.nw-pin>.nw-pic{width:40px;height:40px;border-radius:50%}\n.nw-pin>b{position:absolute;left:-5px;top:-5px;min-width:20px;height:20px;border:2px solid var(--nw-pin);border-radius:10px;background:#1c1b1f;color:#fff;font-size:11px;line-height:16px;text-align:center}\n.nw-stop{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 8px;padding:10px;border-radius:20px;background:var(--card);font-weight:400;text-align:left}\n.nw-stop>.nw-pic{flex:none;width:56px;height:56px;border-radius:13px;font-size:20px}\n.nw-stop>span:not(.nw-pic){flex:1;min-width:0}.nw-stop strong{display:block;font-size:16.5px;font-weight:600}.nw-stop span>small{display:block;margin-top:2px;font-size:13.5px;color:var(--soft)}\n.nw-stop>time{flex:none;padding-right:4px;color:var(--soft);font-variant-numeric:tabular-nums}\n.nw-outfits{gap:10px;margin-bottom:20px;scroll-snap-type:x proximity;scroll-padding:16px}\n.nw-outfits>button{flex:0 0 196px;scroll-snap-align:start;padding:10px;border-radius:20px;background:var(--card);text-align:left;font-weight:400}\n.nw-outfits strong{display:block;margin:10px 0 0;font-size:16px;font-weight:600}.nw-outfits small{display:block;min-height:20px;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.nw-four{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:6px;aspect-ratio:1}\n.nw-four>.nw-pic{min-width:0;min-height:0;border-radius:12px;font-size:13px}.nw-four.nw-3>:first-child,.nw-four.nw-2>*{grid-row:span 2}.nw-four.nw-1>*{grid-area:1/1/3/3}\n.nw-chips{margin-bottom:14px}\n.nw-chips>button{flex:none;display:inline-flex;align-items:baseline;gap:5px;min-height:38px;padding:8px 15px;border-radius:19px;background:var(--card);font-size:15.5px;line-height:22px}\n.nw-chips small{font-size:12.5px;font-weight:500;color:var(--soft);font-variant-numeric:tabular-nums}\n.nw-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 12px}.nw-tiles.nw-two{grid-template-columns:repeat(2,minmax(0,1fr))}\n.nw-tiles>button{display:block;padding:6px 6px 10px;border-radius:18px;background:var(--card);text-align:left}\n.nw-tiles .nw-pic{aspect-ratio:1;border-radius:13px;font-size:22px}\n.nw-tiles span:not(.nw-pic){display:block;margin:8px 4px 0;font-size:14px;line-height:1.35;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nw-tiles small{display:block;margin:1px 4px 0;font-size:12px;font-weight:400;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.nw-add{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 15px;border-radius:19px;background:var(--card);font-size:15px}\n.nw-sheet{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(0,0,0,.4);animation:nw-fade .18s}\n.nw-sheet>div{position:relative;max-height:82%;overflow-y:auto;padding:16px 16px calc(20px + env(safe-area-inset-bottom));border-radius:26px 26px 0 0;background:var(--bg);animation:nw-up .24s cubic-bezier(.2,.8,.2,1)}\n.nw-sheet.nw-still,.nw-sheet.nw-still>div{animation:none}\n.nw-sheet .nw-wide{aspect-ratio:16/10;margin:0 0 14px;border-radius:18px;font-size:34px}.nw-sheet .nw-big{aspect-ratio:1;width:56%;margin:0 auto 14px;border-radius:20px;font-size:34px}\n.nw-sheet h2{margin:0 0 4px;font-size:22px}.nw-sheet p{margin:0 0 10px;color:var(--soft);white-space:pre-line}.nw-sheet p.nw-ink{color:var(--ink)}\n.nw-sheet label{display:block;margin:12px 0 6px;font-size:13px;color:var(--soft)}\n.nw-go{display:flex;gap:10px;margin-top:16px}.nw-go>button{flex:1}.nw-go>.primary{background:var(--ink);color:var(--bg)}\n.nw-shut{position:sticky;float:right;top:0;z-index:2;width:34px;height:34px;min-height:0;margin:0 0 -34px;padding:0;border-radius:50%;background:var(--card);display:flex;align-items:center;justify-content:center;transform:translate(-8px,8px)}\n.nw-credits{margin:24px 4px 0;font-size:12px;color:var(--soft)}.nw-credits summary{display:inline-block;padding:8px 0;list-style:none;text-decoration:underline;text-underline-offset:3px}.nw-credits summary::-webkit-details-marker{display:none}.nw-credits a{color:inherit}.nw-credits li{margin:0 0 6px}\n@keyframes nw-fade{from{background:transparent}}@keyframes nw-up{from{transform:translateY(60%)}}\n@media(prefers-reduced-motion:reduce){.nw-sheet,.nw-sheet>div{animation:none}}\n</style>\n<script type=\"application/json\" id=\"naiwa-data\">@@DATA@@</script>\n<script>(() => {\n  const T = {\"week\":[\"周日\",\"周一\",\"周二\",\"周三\",\"周四\",\"周五\",\"周六\"],\"cats\":[\"外套\",\"上衣\",\"下装\",\"裙子\",\"鞋\",\"包\",\"配饰\"],\"all\":\"全部\",\"add\":\"加衣服\",\"naming\":\"认一下…\",\"unnamed\":\"没起名\",\"directions\":\"怎么去\",\"onMap\":\"在地图里看\",\"trip\":\"看这天的行程\",\"name\":\"叫什么\",\"category\":\"归到哪类\",\"colour\":\"颜色\",\"remove\":\"删掉\",\"sure\":\"删掉这一件？\",\"close\":\"关闭\",\"credits\":\"照片来源\"};\n  const clone = (v) => JSON.parse(JSON.stringify(v));\n  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);\n  const post = (m) => { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.naiwa; if (h) h.postMessage(m); };\n  const data = JSON.parse(document.getElementById('naiwa-data').textContent);\n  let synced = clone(data), draws = [], timer = 0, waiting = null, said = '', drawing = false, failed = 0;\n  const acts = {};\n  const keyed = (a) => a.every((x) => isObj(x) && x.id !== undefined) && new Set(a.map((x) => String(x.id))).size === a.length;\n\n  function diff(a, b, path, out) {\n    if (JSON.stringify(a) === JSON.stringify(b)) return;\n    if (isObj(a) && isObj(b)) {\n      for (const k of Object.keys(a)) if (!(k in b)) out.push({ op: 'remove', path: [...path, k] });\n      for (const k of Object.keys(b)) k in a ? diff(a[k], b[k], [...path, k], out) : out.push({ op: 'set', path: [...path, k], value: b[k] });\n      return;\n    }\n    if (path.length && Array.isArray(a) && Array.isArray(b) && keyed(a) && keyed(b)) {\n      const now = new Map(b.map((x) => [String(x.id), x])), was = new Map(a.map((x) => [String(x.id), x]));\n      const kept = a.map((x) => String(x.id)).filter((id) => now.has(id));\n      // Same relative order: item by item. Reordered: the whole list.\n      if (kept.join('\\n') === b.map((x) => String(x.id)).filter((id) => was.has(id)).join('\\n')) {\n        for (const id of was.keys()) if (!now.has(id)) out.push({ op: 'remove', path: [...path, { id }] });\n        b.forEach((x, index) => { const id = String(x.id); was.has(id) ? diff(was.get(id), x, [...path, { id }], out) : out.push({ op: 'insert', path, value: x, index }); });\n        return;\n      }\n    }\n    if (path.length) out.push({ op: 'set', path, value: b });\n  }\n\n  // Our own ops, onto data that arrived while the user was typing.\n  function apply(root, ops) {\n    const step = (at, k) => at == null ? undefined : isObj(k) ? (Array.isArray(at) ? at.find((x) => x && String(x.id) === k.id) : undefined) : at[k];\n    for (const { op, path, value, index } of ops) {\n      const last = path[path.length - 1], at = path.slice(0, -1).reduce(step, root);\n      if (at === null || typeof at !== 'object') continue;\n      if (op === 'insert') { const list = step(at, last); if (Array.isArray(list)) list.splice(index, 0, value); continue; }\n      const key = isObj(last) ? (Array.isArray(at) ? at.findIndex((x) => x && String(x.id) === last.id) : -1) : last;\n      if (key === -1) continue;\n      if (op === 'set') at[key] = value; else if (Array.isArray(at)) at.splice(key, 1); else delete at[key];\n    }\n  }\n  function flush() {\n    clearTimeout(timer); timer = 0;\n    const next = clone(data), ops = [];\n    diff(synced, next, [], ops);\n    synced = next;\n    if (!ops.length) return;\n    if (waiting) apply(waiting, clone(ops));\n    post({ type: 'ops', ops });\n  }\n  // Tapping a button right after typing fires the field's change first. A redraw then would replace the button under\n  // the finger and the tap would be lost, so it waits until the tap has landed.\n  let pressing = 0, owed = false;\n  const landed = () => { clearTimeout(pressing); pressing = 0; if (owed) setTimeout(() => { if (owed) draw(); }, 0); };\n  document.addEventListener('pointerdown', () => { clearTimeout(pressing); pressing = setTimeout(landed, 1500); }, true);\n  document.addEventListener('pointerup', () => { clearTimeout(pressing); pressing = setTimeout(landed, 300); }, true);\n  document.addEventListener('pointercancel', landed, true);\n  document.addEventListener('click', landed, true);\n\n  function draw() {\n    if (drawing) return;\n    owed = !!pressing;\n    if (owed) return;\n    drawing = true;\n    const el = document.activeElement, id = el && el.id, sel = el && 'selectionStart' in el ? [el.selectionStart, el.selectionEnd] : null, value = el && el.value, y = scrollY, back = keepParts();\n    try { for (const fn of draws) fn(data); } catch (e) { report(e); } finally { drawing = false; }\n    settle(); back();\n    // A redraw replaces elements: put the cursor back where it was.\n    const again = id && document.getElementById(id);\n    if (again && again !== document.activeElement) {\n      again.focus({ preventScroll: true });\n      if (value !== undefined && again.type !== 'checkbox' && again.type !== 'radio') again.value = value;\n      try { if (sel) again.setSelectionRange(sel[0], sel[1]); } catch (e) {}\n    }\n    if (scrollY !== y) scrollTo(0, y);\n  }\n  function report(e) { if (failed++ < 3) post({ type: 'error', message: String((e && (e.stack || e.message)) || e).slice(0, 600) }); }\n  function take(fresh) {\n    for (const k of Object.keys(data)) delete data[k];\n    Object.assign(data, clone(fresh));\n    synced = clone(fresh);\n    draw();\n  }\n  const typing = () => { const el = document.activeElement; return el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|radio|range|button)$/.test(el.type); };\n\n  window.naiwa = {\n    data,\n    render(fn) { if (typeof fn === 'function') draws.push(fn); if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', draw, { once: true }); else draw(); },\n    on(name, fn) { acts[name] = fn; },\n    save() { clearTimeout(timer); timer = setTimeout(flush, 120); draw(); },\n    summary(text) { text = String(text).slice(0, 40); if (text !== said) post({ type: 'summary', text: (said = text) }); },\n    ask(text) { post({ type: 'ask', text: String(text).slice(0, 2000) }); },\n    open(url) { post({ type: 'open', url: String(url) }); },\n    haptic(style) { post({ type: 'haptic', style: style === 'success' ? 'success' : 'light' }); },\n    id() { return Math.random().toString(36).slice(2, 10); },\n    esc(s) { return String(s == null ? '' : s).replace(/[&<>\"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); },\n  };\n\n  const esc = (s) => window.naiwa.esc(s), list = (v) => (Array.isArray(v) ? v.filter(isObj) : []), view = {};\n  const at = (path) => String(path).split('.').reduce((o, k) => (o == null ? undefined : o[k]), data);\n  const same = (id) => (x) => String(x.id) === String(id);\n  const img = (id) => (/^img_[a-z0-9]{10}$/.test(id) ? (window.__naiwaPhotos || {})[id] || 'naiwa-image://i/' + id : '');\n  // The first letter shows until the photo does, or when there is none.\n  const pic = (id, name, cls) => '<span class=\"nw-pic ' + (cls || '') + '\">' + esc([...String(name || '').trim()][0] || '') + (img(id) ? '<img alt=\"\" src=\"' + img(id) + '\">' : '') + '</span>';\n  const act = (name, more) => ' type=\"button\" data-act=\"' + name + '\"' + Object.entries(more || {}).map(([k, v]) => (v == null ? '' : ' data-' + k + '=\"' + esc(v) + '\"')).join('');\n  const day = (s) => { const m = /^(\\d{4})-(\\d\\d?)-(\\d\\d?)/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; };\n  const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');\n  const minutes = (s) => { const m = /^(\\d\\d?):(\\d\\d)/.exec(s || ''); return m ? m[1] * 60 + +m[2] : NaN; };\n  /** By time, once every stop has one. */\n  const ordered = (stops) => { stops = list(stops); return stops.every((s) => minutes(s.time) >= 0) ? [...stops].sort((a, b) => minutes(a.time) - minutes(b.time)) : stops; };\n  const num = (v) => (v === '' || v == null || !Number.isFinite(+v) ? null : +v);\n  const placed = (s) => num(s.lat) !== null && num(s.lng) !== null && Math.abs(s.lat) <= 85 && Math.abs(s.lng) <= 180;\n  const mapsUrl = (s, go) => {\n    const where = placed(s) ? +s.lat + ',' + +s.lng : [s.title || s.name, s.address].filter(Boolean).join(' ');\n    return 'https://maps.apple.com/?' + (go ? 'daddr=' : placed(s) ? 'll=' : 'address=') + encodeURIComponent(where) + '&q=' + encodeURIComponent(s.title || s.name || where);\n  };\n\n  /** Coordinates onto the card: north up, one scale both ways, sideways stretched a little when the day runs north to south. */\n  function mapHtml(stops, opts) {\n    const all = ordered(stops), here = all.filter(placed);\n    if (!here.length) return '';\n    const W = 370, k = Math.cos((here[0].lat * Math.PI) / 180), xy = (lat, lng) => [lng * k, -lat];\n    const pts = here.map((s) => xy(+s.lat, +s.lng)), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);\n    const mid = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];\n    const w = Math.max(Math.max(...xs) - Math.min(...xs), 0.004), h = Math.max(Math.max(...ys) - Math.min(...ys), 0.002);\n    const H = Math.round(Math.min(212, Math.max(178, (W - 110) * (h / w) * 0.6 + 80)));\n    const sy = Math.min((H - 80) / h, (W - 110) / w), sx = Math.min((W - 110) / w, sy * 2.2);\n    const put = ([x, y]) => [W / 2 + (x - mid[0]) * sx, H / 2 + 4 + (y - mid[1]) * sy];\n    const pins = pts.map(put);\n    // Neighbours a few streets apart: nudged until both can be seen and tapped.\n    for (let n = 0; n < 60; n++) for (let i = 0; i < pins.length; i++) for (let j = i + 1; j < pins.length; j++) {\n      let dx = pins[j][0] - pins[i][0], dy = pins[j][1] - pins[i][1]; const d = Math.hypot(dx, dy);\n      if (d >= 54) continue;\n      if (d < 0.5) { dx = 1; dy = 0.3; }\n      const push = (54 - d) / 2 / Math.hypot(dx, dy);\n      pins[i][0] -= dx * push; pins[i][1] -= dy * push; pins[j][0] += dx * push; pins[j][1] += dy * push;\n      for (const p of [pins[i], pins[j]]) { p[0] = Math.max(32, Math.min(W - 28, p[0])); p[1] = Math.max(32, Math.min(H - 28, p[1])); }\n    }\n    const f = (v) => v.toFixed(1);\n    // The streets are only a pattern; it slides with the place so two days don't look alike.\n    const slide = (v) => ((v * 97) % 1 + 1) % 1, ox = slide(mid[0]) * 74, oy = slide(mid[1]) * 58;\n    let roads = '';\n    for (let x = ox - 74; x < W + 74; x += 74) roads += 'M' + f(x) + ' -4L' + f(x + H * 0.07) + ' ' + (H + 4);\n    for (let y = oy - 58; y < H + 58; y += 58) roads += 'M-4 ' + f(y + 7) + 'L' + (W + 4) + ' ' + f(y - 7);\n    const water = (Array.isArray(opts.water) ? opts.water : []).map((line) => (Array.isArray(line) ? line : []).filter((p) => Array.isArray(p) && num(p[0]) !== null && num(p[1]) !== null).map((p) => put(xy(+p[0], +p[1])))).filter((l) => l.length > 1)\n      .map((l) => 'M' + l.map((p, i) => { if (!i) return f(p[0]) + ' ' + f(p[1]); const q = l[i + 1] || p; return 'Q' + f(p[0]) + ' ' + f(p[1]) + ' ' + f((p[0] + q[0]) / 2) + ' ' + f((p[1] + q[1]) / 2); }).join('')).join('');\n    const route = pins.slice(1).map((b, i) => { const a = pins[i], bow = (i % 2 ? 1 : -1) * 0.12; return 'M' + f(a[0]) + ' ' + f(a[1]) + 'Q' + f((a[0] + b[0]) / 2 - (b[1] - a[1]) * bow) + ' ' + f((a[1] + b[1]) / 2 + (b[0] - a[0]) * bow) + ' ' + f(b[0]) + ' ' + f(b[1]); }).join('');\n    const line = (d, colour, width, more) => '<path d=\"' + d + '\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"stroke:var(' + colour + ')\" stroke-width=\"' + width + '\"' + (more || '') + '/>';\n    return '<div class=\"nw-map\" style=\"aspect-ratio:' + W + '/' + H + '\"><svg viewBox=\"0 0 ' + W + ' ' + H + '\" aria-hidden=\"true\">' + (water ? line(water, '--nw-water', 21) : '') + line(roads, '--nw-road', 5.5) + line(route, '--ink', 3.4, ' stroke-dasharray=\"0 8.5\"') + '</svg>'\n      + here.map((s, i) => '<button class=\"nw-pin\" style=\"left:' + f((pins[i][0] / W) * 100) + '%;top:' + f((pins[i][1] / H) * 100) + '%\" aria-label=\"' + esc(s.title || s.name) + '\"' + act('nw-map', { url: mapsUrl(s) }) + '>' + pic(s.photo, s.title || s.name) + '<b>' + (all.indexOf(s) + 1) + '</b></button>').join('') + '</div>';\n  }\n\n  // One sheet at a time, drawn again with everything else, so an edit from chat shows in it too.\n  let sheet = null;\n  function paintSheet(fresh) {\n    let box = document.querySelector('.nw-sheet');\n    let html = '';\n    if (sheet) try { html = sheet() || ''; } catch (e) { report(e); }\n    if (!html) { sheet = null; if (box) box.remove(); document.documentElement.style.overflow = ''; return; }\n    if (!box) { box = document.createElement('div'); box.className = 'nw-sheet'; box.dataset.act = 'nw-shut'; document.body.append(box); }\n    const top = fresh || !box.firstChild ? 0 : box.firstChild.scrollTop;\n    box.classList.toggle('nw-still', !fresh);\n    box.innerHTML = '<div role=\"dialog\" aria-modal=\"true\"><button class=\"nw-shut\" aria-label=\"' + esc(T.close) + '\"' + act('nw-shut') + '><svg width=\"13\" height=\"13\" viewBox=\"0 0 13 13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M1.5 1.5l10 10M11.5 1.5l-10 10\"/></svg></button>' + html + '</div>';\n    box.firstChild.scrollTop = top;\n    document.documentElement.style.overflow = 'hidden';\n  }\n  const open = (fn) => { sheet = fn; paintSheet(true); };\n\n  const stopsShown = new Map(), outfitsShown = new Map();\n  const naming = new Set();\n  const nameOf = (x) => x.name || x.title || (naming.has(String(x.id)) ? T.naming : T.unnamed);\n  const wearing = (o, items) => (Array.isArray(o.items) ? o.items : []).map((id) => list(items).find(same(id))).filter(Boolean);\n  const groups = (items, by) => { const has = [...new Set(items.map((x) => x[by]).filter(Boolean).map(String))]; return [...T.cats.filter((c) => has.includes(c)), ...has.filter((c) => !T.cats.includes(c))]; };\n  const weekday = (s) => { const d = day(s); return d ? T.week[d.getDay()] : ''; };\n\n  acts['nw-shut'] = (el, e) => { if (!el.classList.contains('nw-sheet') || e.target === el) open(null); };\n  acts['nw-pick'] = (el) => { view[el.dataset.key] = el.dataset.id; window.naiwa.haptic('light'); draw(); };\n  acts['nw-map'] = (el) => window.naiwa.open(el.dataset.url);\n  acts['nw-ask'] = (el) => window.naiwa.ask(el.dataset.text);\n  acts['nw-trip'] = (el) => window.naiwa.openSpace(el.dataset.id);\n  acts['nw-stop'] = (el) => {\n    const id = el.dataset.id;\n    open(() => { const s = stopsShown.get(id); return s && pic(s.photo, s.title, 'nw-wide') + '<h2>' + esc(s.title) + '</h2><p>' + esc([s.time, s.note].filter(Boolean).join(' · ')) + '</p>' + (s.detail ? '<p class=\"nw-ink\">' + esc(s.detail) + '</p>' : '') + (s.address ? '<p>' + esc(s.address) + '</p>' : '')\n      + '<div class=\"nw-go\"><button' + act('nw-map', { url: mapsUrl(s) }) + '>' + esc(T.onMap) + '</button><button class=\"primary\"' + act('nw-map', { url: mapsUrl(s, true) }) + '>' + esc(T.directions) + '</button></div>'; });\n  };\n  acts['nw-outfit'] = (el) => {\n    const { id, trip } = el.dataset;\n    open(() => { const [o, items] = outfitsShown.get(id) || []; return o && '<h2>' + esc(o.title || weekday(o.date)) + '</h2><p>' + esc(o.note) + '</p><div class=\"nw-tiles\">' + wearing(o, items).map((x) => '<button type=\"button\" disabled style=\"opacity:1\">' + pic(x.photo, x.name, 'nw-fit') + '<span>' + esc(nameOf(x)) + '</span></button>').join('') + '</div>'\n      + (trip ? '<div class=\"nw-go\"><button' + act('nw-trip', { id: trip }) + '>' + esc(T.trip) + '</button></div>' : ''); });\n  };\n  acts['nw-item'] = (el) => {\n    const { from, id } = el.dataset;\n    open(() => {\n      const items = list(at(from)), x = items.find(same(id)); if (!x) return '';\n      const cats = [...new Set([...groups(items, 'category'), ...T.cats])];\n      return pic(x.photo, x.name, 'nw-big nw-fit') + '<label for=\"nw-name\">' + esc(T.name) + '</label><input id=\"nw-name\" autocomplete=\"off\"' + act('nw-set', { from, id, field: 'name' }).replace(' type=\"button\"', '') + ' value=\"' + esc(x.name) + '\">'\n        + '<label>' + esc(T.category) + '</label><div class=\"chips\">' + cats.map((c) => '<button class=\"chip' + (c === x.category ? ' on' : '') + '\"' + act('nw-set', { from, id, field: 'category', value: c }) + '>' + esc(c) + '</button>').join('') + '</div>'\n        + '<label for=\"nw-color\">' + esc(T.colour) + '</label><input id=\"nw-color\" autocomplete=\"off\"' + act('nw-set', { from, id, field: 'color' }).replace(' type=\"button\"', '') + ' value=\"' + esc(x.color) + '\">'\n        + '<div class=\"nw-go\"><button class=\"bad\"' + act('nw-delete', { from, id }) + '>' + esc(T.remove) + '</button></div>';\n    });\n  };\n  acts['nw-set'] = (el) => { const { from, id, field, value } = el.dataset, x = list(at(from)).find(same(id)); if (!x) return; x[field] = value === undefined ? el.value.trim() : value; window.naiwa.save(); };\n  acts['nw-delete'] = (el) => {\n    const { from, id } = el.dataset, items = at(from), i = Array.isArray(items) ? items.findIndex(same(id)) : -1;\n    if (i < 0 || !confirm(T.sure)) return;\n    items.splice(i, 1);\n    // It leaves the outfits it was in as well.\n    for (const v of Object.values(data)) for (const o of list(v)) if (Array.isArray(o.items) && v !== items) o.items = o.items.filter((x) => String(x) !== id);\n    open(null); window.naiwa.save();\n  };\n  acts['nw-add'] = (el) => {\n    const { to, plain, cats } = el.dataset, items = at(to); if (!Array.isArray(items)) return;\n    window.naiwa.photos({ cutout: !plain, name: !plain, categories: cats ? cats.split('|') : [...new Set([...groups(list(items), 'category'), ...T.cats])] }, (got) => {\n      const now = at(to), x = list(now).find(same(got.key));\n      if (got.photo && !x) { if (!plain) naming.add(got.key); now.push({ id: got.key, name: '', photo: got.photo, category: '', color: '' }); }\n      else if (x) { naming.delete(got.key); for (const f of ['name', 'category', 'color']) if (got[f] && !x[f]) x[f] = String(got[f]); }\n      window.naiwa.save();\n    });\n  };\n\n  const jobs = {};\n  Object.assign(window.naiwa, {\n    view, img, sheet: open,\n    pick(key, items) { items = list(items); return items.find(same(view[key])) || items.find(same(data[key])) || items.find((x) => x.date === iso(new Date())) || items[0] || {}; },\n    only(key, items, by) { items = list(items); const some = view[key] ? items.filter((x) => String(x[by]) === view[key]) : items; return some.length ? some : items; },\n    photos(opts, on) { opts = opts || {}; const token = 'p' + Math.random().toString(36).slice(2, 10); jobs[token] = on; post({ type: 'photos', token, max: Math.min(20, opts.max || 9), cutout: !!opts.cutout, name: !!opts.name, categories: (opts.categories || []).map(String).slice(0, 20) }); },\n    openSpace(id) { post({ type: 'space', id: String(id) }); },\n    ui: {\n      cover: (o) => '<header class=\"nw-cover\">' + pic(o.photo, '') + '<h1>' + esc(o.title) + '</h1>' + (o.note ? '<p>' + esc(o.note) + '</p>' : '') + '</header>',\n      title: (o) => '<header class=\"nw-title\"><div><h1>' + esc(o.title) + '</h1>' + (o.note ? '<p>' + esc(o.note) + '</p>' : '') + '</div>' + (o.action || '') + '</header>',\n      days(key, days) { const on = naiwa.pick(key, days); return '<nav class=\"nw-x nw-days\">' + list(days).map((x, i) => { const d = day(x.date); return '<button class=\"' + (x === on ? 'on' : '') + '\"' + (x === on ? ' aria-current=\"date\"' : '') + act('nw-pick', { key, id: x.id }) + '><small>' + esc(x.label || (d ? T.week[d.getDay()] : '')) + '</small>' + (d ? d.getDate() : i + 1) + '</button>'; }).join('') + '</nav>'; },\n      map: (stops, o) => mapHtml(stops, o || {}),\n      stops: (stops) => ordered(stops).map((s) => { stopsShown.set(String(s.id), s); return '<button class=\"nw-stop\"' + act('nw-stop', { id: s.id }) + '>' + pic(s.photo, s.title) + '<span><strong>' + esc(s.title) + '</strong>' + (s.note ? '<small>' + esc(s.note) + '</small>' : '') + '</span>' + (s.time ? '<time>' + esc(s.time) + '</time>' : '') + '</button>'; }).join(''),\n      outfits: (outfits, items, o) => '<div class=\"nw-x nw-outfits\">' + list(outfits).map((x) => { const on = wearing(x, items).slice(0, 4); outfitsShown.set(String(x.id), [x, items]); return '<button' + act('nw-outfit', { id: x.id, trip: o && o.trip }) + '><span class=\"nw-four nw-' + on.length + '\">' + on.map((i) => pic(i.photo, i.name, 'nw-fit')).join('') + '</span><strong>' + esc(x.title || weekday(x.date)) + '</strong><small>' + esc(x.note) + '</small></button>'; }).join('') + '</div>',\n      chips(key, items, by) {\n        items = list(items);\n        const all = by ? [{ id: '', label: T.all, count: items.length }, ...groups(items, by).map((c) => ({ id: c, label: c, count: items.filter((x) => String(x[by]) === c).length }))] : items;\n        const now = all.some(same(view[key])) ? String(view[key]) : String((all[0] || {}).id);\n        return '<nav class=\"nw-x nw-chips\">' + all.map((c) => '<button class=\"' + (String(c.id) === now ? 'on' : '') + '\"' + act('nw-pick', { key, id: c.id }) + '>' + esc(c.label) + (c.count == null ? '' : ' <small>' + esc(c.count) + '</small>') + '</button>').join('') + '</nav>';\n      },\n      tiles: (items, o) => { o = o || {}; return '<div class=\"nw-tiles' + (o.columns === 2 ? ' nw-two' : '') + '\">' + list(items).map((x) => '<button' + (o.act ? act(o.act, { id: x.id }) : o.edit ? act('nw-item', { from: o.edit, id: x.id }) : ' type=\"button\"') + '>' + pic(x.photo, x.name || x.title, o.edit || o.fit === 'contain' ? 'nw-fit' : '') + '<span>' + esc(nameOf(x)) + '</span>' + (x.note ? '<small>' + esc(x.note) + '</small>' : '') + '</button>').join('') + '</div>'; },\n      add: (to, o) => { o = o || {}; return '<button class=\"nw-add\"' + act('nw-add', { to, plain: o.clothes === false ? 1 : null, cats: o.categories && o.categories.join('|') }) + '>' + esc(o.label || T.add) + '</button>'; },\n      ask: (label, text) => '<button class=\"nw-add\"' + act('nw-ask', { text }) + '>' + esc(label) + '</button>',\n    },\n  });\n\n  /** After every draw: the sheet, and whether the page has a header of its own (the app then hides its title bar). */\n  let headed = '';\n  function settle() {\n    paintSheet(false);\n    const kind = document.querySelector('.nw-cover') ? 'cover' : document.querySelector('.nw-title') ? 'title' : 'none';\n    if (kind !== headed) post({ type: 'header', kind });\n    headed = kind;\n  }\n  /** Drawing replaces elements: photos already on screen are put back rather than loaded again, and rows stay scrolled. */\n  function keepParts() {\n    const had = new Map(), across = [...document.querySelectorAll('.nw-x')].map((x) => x.scrollLeft);\n    for (const i of document.querySelectorAll('.nw-pic>img')) if (i.complete && i.naturalWidth) had.set(i.src, [...(had.get(i.src) || []), i]);\n    return () => {\n      for (const i of document.querySelectorAll('.nw-pic>img')) { const old = had.get(i.src); if (old && old.length && !old.includes(i)) i.replaceWith(old.shift()); }\n      document.querySelectorAll('.nw-x').forEach((x, n) => { if (across[n]) x.scrollLeft = across[n]; });\n    };\n  }\n  // A photo that can't be loaded leaves its letter.\n  document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.nw-pic')) e.target.remove(); }, true);\n  function credits(all) {\n    let box = document.querySelector('.nw-credits');\n    if (!all.length) { if (box) box.remove(); return; }\n    if (!box) { box = document.createElement('details'); box.className = 'nw-credits'; }\n    const link = (url, text) => (url ? '<a href=\"' + esc(url) + '\">' + esc(text) + '</a>' : esc(text));\n    box.innerHTML = '<summary>' + esc(T.credits) + '</summary><ul>' + all.map((c) => '<li>' + [link(c.page, c.title || ''), esc(c.author || ''), link(c.licenceUrl, c.licence || '')].filter(Boolean).join(' · ') + '</li>').join('') + '</ul>';\n    document.body.append(box);\n  }\n\n  window.__naiwa = {\n    credits,\n    /** From the app: { key, photo } once a picked photo is kept, then { key, name, category, color } once it's named. */\n    photo(token, got) { if (jobs[token] && got && got.key) try { jobs[token](got); } catch (e) { report(e); } },\n    receive(fresh) { flush(); if (typing()) waiting = clone(fresh); else take(fresh); },\n    flush,\n  };\n\n  const run = (el, e) => { const fn = acts[el.dataset.act]; if (fn) try { const r = fn(el, e); if (r && r.catch) r.catch(report); } catch (err) { report(err); } };\n  const field = (el) => /^(INPUT|SELECT|TEXTAREA|FORM)$/.test(el.tagName) && !/^(button|submit)$/.test(el.type);\n  document.addEventListener('click', (e) => {\n    const link = e.target.closest('a[href]');\n    if (link) { e.preventDefault(); if (/^https?:/i.test(link.getAttribute('href'))) naiwa.open(link.href); }\n    const el = e.target.closest('[data-act]');\n    if (el && !field(el)) run(el, e);\n  });\n  document.addEventListener('change', (e) => { const el = e.target.closest('[data-act]'); if (el && field(el) && el.tagName !== 'FORM') run(el, e); });\n  document.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.dataset.act) run(e.target, e); });\n  document.addEventListener('focusout', () => setTimeout(() => { if (waiting && !typing()) { flush(); const w = waiting; waiting = null; take(w); } }, 50));\n  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });\n  window.addEventListener('pagehide', flush);\n  window.addEventListener('error', (e) => report(e.error || e.message));\n  window.addEventListener('unhandledrejection', (e) => report(e.reason));\n})();</script></head><body>\n@@BODY@@\n</body></html>",
+  "en": "<!--ui:demo-->\n<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: naiwa-image:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>@@TITLE@@</title>\n<style>:root{--accent:@@LIGHT@@}@media(prefers-color-scheme:dark){:root{--accent:@@DARK@@}}\n:root{--bg:#f6f6f7;--card:#fff;--ink:#1c1b1f;--soft:#716b7a;--line:rgba(0,0,0,.08);--fill:rgba(0,0,0,.05);--on-accent:#fff;--good:#1f9d68;--bad:#d6453d}\n@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1b1b1e;--ink:#f4f4f6;--soft:#98989f;--line:rgba(255,255,255,.1);--fill:rgba(255,255,255,.09);--on-accent:#1c1b1f;--good:#5fd39c;--bad:#ff7b72}}\n*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}\nhtml{-webkit-text-size-adjust:100%}\nbody{margin:0;padding:12px 16px calc(32px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,\"PingFang SC\",sans-serif;overflow-wrap:anywhere;-webkit-user-select:none;user-select:none}\nh1,h2,h3,p,ul,ol{margin:0}ul,ol{padding:0;list-style:none}\nh1{font-size:28px;line-height:1.2;font-weight:700}h2{font-size:20px;font-weight:700;margin:20px 0 8px}h3{font-size:16px;font-weight:600}\na{color:var(--accent)}\nbutton,input,select,textarea{font:inherit;color:inherit;margin:0}\nbutton{min-height:44px;padding:10px 16px;border:0;border-radius:14px;background:var(--fill);font-weight:600;touch-action:manipulation}\nbutton:active{opacity:.6}button:disabled{opacity:.35}\nbutton.primary{background:var(--accent);color:var(--on-accent)}\nbutton.plain{background:none;color:var(--soft);padding:10px 8px}\nbutton.small{min-height:36px;padding:6px 14px;border-radius:18px;font-size:14px}\nbutton.icon{flex:none;width:44px;padding:0;background:none;color:var(--soft);font-size:18px}\n.seg{display:flex;gap:2px;padding:2px;border-radius:12px;background:var(--fill)}.seg>button{flex:1;min-height:36px;padding:6px 12px;border-radius:10px;background:none;font-size:14px}.seg>button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12)}\ninput,select,textarea{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);-webkit-user-select:text;user-select:text;outline:none;-webkit-appearance:none;appearance:none}\ninput:focus,select:focus,textarea:focus{border-color:var(--accent)}\ninput[type=checkbox]{flex:none;width:26px;height:26px;min-height:0;padding:0;border:2px solid var(--soft);border-radius:50%;background:none}\ninput[type=checkbox]:checked{border-color:var(--accent);background:var(--accent) url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E\") center/80% no-repeat}\ninput[type=range]{padding:0;border:0;background:none;-webkit-appearance:auto;appearance:auto;accent-color:var(--accent)}\n.card{background:var(--card);border-radius:20px;padding:16px;margin:0 0 12px}\n.row{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 0}\n.card>.row+.row,.list>*+*{border-top:1px solid var(--line)}\n.row>.grow,.grow{flex:1;min-width:0}\n.row>button{flex:none;white-space:nowrap}\n.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}\n.chips{display:flex;flex-wrap:wrap;gap:8px}\n.chip{display:inline-flex;align-items:center;min-height:36px;padding:6px 14px;border-radius:18px;background:var(--fill);font-size:15px;font-weight:500}\n.chip.on{background:var(--accent);color:var(--on-accent)}\n.muted{color:var(--soft)}.small{font-size:13px}.num{font-size:34px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums}\n.done{color:var(--soft);text-decoration:line-through}.good{color:var(--good)}.bad{color:var(--bad)}\n.bar{height:8px;border-radius:4px;background:var(--fill);overflow:hidden}.bar>i{display:block;height:100%;border-radius:4px;background:var(--accent);transition:width .25s}\n.empty{padding:40px 16px;text-align:center;color:var(--soft)}\n[hidden]{display:none!important}\n\n:root{--nw-well:#efeff1;--nw-land:#e8eee2;--nw-road:#fff;--nw-water:#b8d8e6;--nw-pin:#fff}\n@media(prefers-color-scheme:dark){:root{--nw-well:#3b3b40;--nw-land:#202823;--nw-road:#313b35;--nw-water:#24485a;--nw-pin:#e9e9ec}}\n.nw-pic{position:relative;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;background:var(--nw-well);color:var(--soft);font-weight:600}\n.nw-pic>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}\n.nw-pic:has(>img){color:transparent}\n.nw-pic.nw-fit>img{object-fit:contain;padding:5%}\n.nw-cover{position:relative;display:flex;flex-direction:column;justify-content:flex-end;height:calc(env(safe-area-inset-top) + 150px);min-height:210px;margin:-12px -16px 16px;padding:0 20px 14px;border-radius:0 0 26px 26px;overflow:hidden;background:var(--accent);color:#fff}\n.nw-cover>.nw-pic{position:absolute;inset:0;background:none}\n.nw-cover:after{content:\"\";position:absolute;inset:0;background:linear-gradient(rgba(10,16,30,.38),rgba(10,16,30,0) 38%,rgba(10,16,30,.08) 55%,rgba(10,16,30,.62))}\n.nw-cover>h1,.nw-cover>p{position:relative;z-index:1;text-shadow:0 1px 12px rgba(0,0,0,.25)}\n.nw-cover>h1{font-size:30px;letter-spacing:.5px}.nw-cover>p{margin-top:6px;font-size:14px;opacity:.9}\n.nw-title{display:flex;align-items:flex-end;gap:12px;padding:calc(env(safe-area-inset-top) + 8px) 4px 0;margin:0 0 20px}\n.nw-title>div{flex:1;min-width:0}.nw-title p{margin-top:6px;font-size:14.5px;color:var(--soft)}\n.nw-title>button{flex:none}\n.nw-x{display:flex;gap:8px;overflow-x:auto;margin:0 -16px;padding:0 16px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.nw-x::-webkit-scrollbar{display:none}\n.nw-days>button{flex:1 0 60px;display:flex;flex-direction:column;align-items:center;justify-content:center;height:62px;padding:0;border-radius:16px;background:var(--card);font-size:19px;line-height:1.25;font-variant-numeric:tabular-nums}\n.nw-days small{margin-bottom:2px;font-size:13px;font-weight:400;color:var(--soft)}\n.nw-days>.on,.nw-chips>.on{background:var(--ink);color:var(--bg)}.nw-days>.on small,.nw-chips>.on small{color:inherit;opacity:.65}\n.nw-map{position:relative;margin:0 0 14px;border-radius:20px;overflow:hidden;background:var(--nw-land)}\n.nw-map>svg{position:absolute;inset:0;width:100%;height:100%}\n.nw-pin{position:absolute;width:46px;height:46px;min-height:0;margin:-23px 0 0 -23px;padding:3px;border-radius:50%;background:var(--nw-pin);box-shadow:0 3px 10px rgba(0,0,0,.18)}\n.nw-pin>.nw-pic{width:40px;height:40px;border-radius:50%}\n.nw-pin>b{position:absolute;left:-5px;top:-5px;min-width:20px;height:20px;border:2px solid var(--nw-pin);border-radius:10px;background:#1c1b1f;color:#fff;font-size:11px;line-height:16px;text-align:center}\n.nw-stop{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 8px;padding:10px;border-radius:20px;background:var(--card);font-weight:400;text-align:left}\n.nw-stop>.nw-pic{flex:none;width:56px;height:56px;border-radius:13px;font-size:20px}\n.nw-stop>span:not(.nw-pic){flex:1;min-width:0}.nw-stop strong{display:block;font-size:16.5px;font-weight:600}.nw-stop span>small{display:block;margin-top:2px;font-size:13.5px;color:var(--soft)}\n.nw-stop>time{flex:none;padding-right:4px;color:var(--soft);font-variant-numeric:tabular-nums}\n.nw-outfits{gap:10px;margin-bottom:20px;scroll-snap-type:x proximity;scroll-padding:16px}\n.nw-outfits>button{flex:0 0 196px;scroll-snap-align:start;padding:10px;border-radius:20px;background:var(--card);text-align:left;font-weight:400}\n.nw-outfits strong{display:block;margin:10px 0 0;font-size:16px;font-weight:600}.nw-outfits small{display:block;min-height:20px;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.nw-four{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:6px;aspect-ratio:1}\n.nw-four>.nw-pic{min-width:0;min-height:0;border-radius:12px;font-size:13px}.nw-four.nw-3>:first-child,.nw-four.nw-2>*{grid-row:span 2}.nw-four.nw-1>*{grid-area:1/1/3/3}\n.nw-chips{margin-bottom:14px}\n.nw-chips>button{flex:none;display:inline-flex;align-items:baseline;gap:5px;min-height:38px;padding:8px 15px;border-radius:19px;background:var(--card);font-size:15.5px;line-height:22px}\n.nw-chips small{font-size:12.5px;font-weight:500;color:var(--soft);font-variant-numeric:tabular-nums}\n.nw-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 12px}.nw-tiles.nw-two{grid-template-columns:repeat(2,minmax(0,1fr))}\n.nw-tiles>button{display:block;padding:6px 6px 10px;border-radius:18px;background:var(--card);text-align:left}\n.nw-tiles .nw-pic{aspect-ratio:1;border-radius:13px;font-size:22px}\n.nw-tiles span:not(.nw-pic){display:block;margin:8px 4px 0;font-size:14px;line-height:1.35;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nw-tiles small{display:block;margin:1px 4px 0;font-size:12px;font-weight:400;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.nw-add{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 15px;border-radius:19px;background:var(--card);font-size:15px}\n.nw-sheet{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(0,0,0,.4);animation:nw-fade .18s}\n.nw-sheet>div{position:relative;max-height:82%;overflow-y:auto;padding:16px 16px calc(20px + env(safe-area-inset-bottom));border-radius:26px 26px 0 0;background:var(--bg);animation:nw-up .24s cubic-bezier(.2,.8,.2,1)}\n.nw-sheet.nw-still,.nw-sheet.nw-still>div{animation:none}\n.nw-sheet .nw-wide{aspect-ratio:16/10;margin:0 0 14px;border-radius:18px;font-size:34px}.nw-sheet .nw-big{aspect-ratio:1;width:56%;margin:0 auto 14px;border-radius:20px;font-size:34px}\n.nw-sheet h2{margin:0 0 4px;font-size:22px}.nw-sheet p{margin:0 0 10px;color:var(--soft);white-space:pre-line}.nw-sheet p.nw-ink{color:var(--ink)}\n.nw-sheet label{display:block;margin:12px 0 6px;font-size:13px;color:var(--soft)}\n.nw-go{display:flex;gap:10px;margin-top:16px}.nw-go>button{flex:1}.nw-go>.primary{background:var(--ink);color:var(--bg)}\n.nw-shut{position:sticky;float:right;top:0;z-index:2;width:34px;height:34px;min-height:0;margin:0 0 -34px;padding:0;border-radius:50%;background:var(--card);display:flex;align-items:center;justify-content:center;transform:translate(-8px,8px)}\n.nw-credits{margin:24px 4px 0;font-size:12px;color:var(--soft)}.nw-credits summary{display:inline-block;padding:8px 0;list-style:none;text-decoration:underline;text-underline-offset:3px}.nw-credits summary::-webkit-details-marker{display:none}.nw-credits a{color:inherit}.nw-credits li{margin:0 0 6px}\n@keyframes nw-fade{from{background:transparent}}@keyframes nw-up{from{transform:translateY(60%)}}\n@media(prefers-reduced-motion:reduce){.nw-sheet,.nw-sheet>div{animation:none}}\n</style>\n<script type=\"application/json\" id=\"naiwa-data\">@@DATA@@</script>\n<script>(() => {\n  const T = {\"week\":[\"Sun\",\"Mon\",\"Tue\",\"Wed\",\"Thu\",\"Fri\",\"Sat\"],\"cats\":[\"Outerwear\",\"Tops\",\"Bottoms\",\"Dresses\",\"Shoes\",\"Bags\",\"Accessories\"],\"all\":\"All\",\"add\":\"Add clothes\",\"naming\":\"Naming it…\",\"unnamed\":\"No name yet\",\"directions\":\"Directions\",\"onMap\":\"See on the map\",\"trip\":\"See the trip\",\"name\":\"Name\",\"category\":\"Category\",\"colour\":\"Colour\",\"remove\":\"Delete\",\"sure\":\"Delete this one?\",\"close\":\"Close\",\"credits\":\"Photo credits\"};\n  const clone = (v) => JSON.parse(JSON.stringify(v));\n  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);\n  const post = (m) => { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.naiwa; if (h) h.postMessage(m); };\n  const data = JSON.parse(document.getElementById('naiwa-data').textContent);\n  let synced = clone(data), draws = [], timer = 0, waiting = null, said = '', drawing = false, failed = 0;\n  const acts = {};\n  const keyed = (a) => a.every((x) => isObj(x) && x.id !== undefined) && new Set(a.map((x) => String(x.id))).size === a.length;\n\n  function diff(a, b, path, out) {\n    if (JSON.stringify(a) === JSON.stringify(b)) return;\n    if (isObj(a) && isObj(b)) {\n      for (const k of Object.keys(a)) if (!(k in b)) out.push({ op: 'remove', path: [...path, k] });\n      for (const k of Object.keys(b)) k in a ? diff(a[k], b[k], [...path, k], out) : out.push({ op: 'set', path: [...path, k], value: b[k] });\n      return;\n    }\n    if (path.length && Array.isArray(a) && Array.isArray(b) && keyed(a) && keyed(b)) {\n      const now = new Map(b.map((x) => [String(x.id), x])), was = new Map(a.map((x) => [String(x.id), x]));\n      const kept = a.map((x) => String(x.id)).filter((id) => now.has(id));\n      // Same relative order: item by item. Reordered: the whole list.\n      if (kept.join('\\n') === b.map((x) => String(x.id)).filter((id) => was.has(id)).join('\\n')) {\n        for (const id of was.keys()) if (!now.has(id)) out.push({ op: 'remove', path: [...path, { id }] });\n        b.forEach((x, index) => { const id = String(x.id); was.has(id) ? diff(was.get(id), x, [...path, { id }], out) : out.push({ op: 'insert', path, value: x, index }); });\n        return;\n      }\n    }\n    if (path.length) out.push({ op: 'set', path, value: b });\n  }\n\n  // Our own ops, onto data that arrived while the user was typing.\n  function apply(root, ops) {\n    const step = (at, k) => at == null ? undefined : isObj(k) ? (Array.isArray(at) ? at.find((x) => x && String(x.id) === k.id) : undefined) : at[k];\n    for (const { op, path, value, index } of ops) {\n      const last = path[path.length - 1], at = path.slice(0, -1).reduce(step, root);\n      if (at === null || typeof at !== 'object') continue;\n      if (op === 'insert') { const list = step(at, last); if (Array.isArray(list)) list.splice(index, 0, value); continue; }\n      const key = isObj(last) ? (Array.isArray(at) ? at.findIndex((x) => x && String(x.id) === last.id) : -1) : last;\n      if (key === -1) continue;\n      if (op === 'set') at[key] = value; else if (Array.isArray(at)) at.splice(key, 1); else delete at[key];\n    }\n  }\n  function flush() {\n    clearTimeout(timer); timer = 0;\n    const next = clone(data), ops = [];\n    diff(synced, next, [], ops);\n    synced = next;\n    if (!ops.length) return;\n    if (waiting) apply(waiting, clone(ops));\n    post({ type: 'ops', ops });\n  }\n  // Tapping a button right after typing fires the field's change first. A redraw then would replace the button under\n  // the finger and the tap would be lost, so it waits until the tap has landed.\n  let pressing = 0, owed = false;\n  const landed = () => { clearTimeout(pressing); pressing = 0; if (owed) setTimeout(() => { if (owed) draw(); }, 0); };\n  document.addEventListener('pointerdown', () => { clearTimeout(pressing); pressing = setTimeout(landed, 1500); }, true);\n  document.addEventListener('pointerup', () => { clearTimeout(pressing); pressing = setTimeout(landed, 300); }, true);\n  document.addEventListener('pointercancel', landed, true);\n  document.addEventListener('click', landed, true);\n\n  function draw() {\n    if (drawing) return;\n    owed = !!pressing;\n    if (owed) return;\n    drawing = true;\n    const el = document.activeElement, id = el && el.id, sel = el && 'selectionStart' in el ? [el.selectionStart, el.selectionEnd] : null, value = el && el.value, y = scrollY, back = keepParts();\n    try { for (const fn of draws) fn(data); } catch (e) { report(e); } finally { drawing = false; }\n    settle(); back();\n    // A redraw replaces elements: put the cursor back where it was.\n    const again = id && document.getElementById(id);\n    if (again && again !== document.activeElement) {\n      again.focus({ preventScroll: true });\n      if (value !== undefined && again.type !== 'checkbox' && again.type !== 'radio') again.value = value;\n      try { if (sel) again.setSelectionRange(sel[0], sel[1]); } catch (e) {}\n    }\n    if (scrollY !== y) scrollTo(0, y);\n  }\n  function report(e) { if (failed++ < 3) post({ type: 'error', message: String((e && (e.stack || e.message)) || e).slice(0, 600) }); }\n  function take(fresh) {\n    for (const k of Object.keys(data)) delete data[k];\n    Object.assign(data, clone(fresh));\n    synced = clone(fresh);\n    draw();\n  }\n  const typing = () => { const el = document.activeElement; return el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|radio|range|button)$/.test(el.type); };\n\n  window.naiwa = {\n    data,\n    render(fn) { if (typeof fn === 'function') draws.push(fn); if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', draw, { once: true }); else draw(); },\n    on(name, fn) { acts[name] = fn; },\n    save() { clearTimeout(timer); timer = setTimeout(flush, 120); draw(); },\n    summary(text) { text = String(text).slice(0, 40); if (text !== said) post({ type: 'summary', text: (said = text) }); },\n    ask(text) { post({ type: 'ask', text: String(text).slice(0, 2000) }); },\n    open(url) { post({ type: 'open', url: String(url) }); },\n    haptic(style) { post({ type: 'haptic', style: style === 'success' ? 'success' : 'light' }); },\n    id() { return Math.random().toString(36).slice(2, 10); },\n    esc(s) { return String(s == null ? '' : s).replace(/[&<>\"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); },\n  };\n\n  const esc = (s) => window.naiwa.esc(s), list = (v) => (Array.isArray(v) ? v.filter(isObj) : []), view = {};\n  const at = (path) => String(path).split('.').reduce((o, k) => (o == null ? undefined : o[k]), data);\n  const same = (id) => (x) => String(x.id) === String(id);\n  const img = (id) => (/^img_[a-z0-9]{10}$/.test(id) ? (window.__naiwaPhotos || {})[id] || 'naiwa-image://i/' + id : '');\n  // The first letter shows until the photo does, or when there is none.\n  const pic = (id, name, cls) => '<span class=\"nw-pic ' + (cls || '') + '\">' + esc([...String(name || '').trim()][0] || '') + (img(id) ? '<img alt=\"\" src=\"' + img(id) + '\">' : '') + '</span>';\n  const act = (name, more) => ' type=\"button\" data-act=\"' + name + '\"' + Object.entries(more || {}).map(([k, v]) => (v == null ? '' : ' data-' + k + '=\"' + esc(v) + '\"')).join('');\n  const day = (s) => { const m = /^(\\d{4})-(\\d\\d?)-(\\d\\d?)/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; };\n  const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');\n  const minutes = (s) => { const m = /^(\\d\\d?):(\\d\\d)/.exec(s || ''); return m ? m[1] * 60 + +m[2] : NaN; };\n  /** By time, once every stop has one. */\n  const ordered = (stops) => { stops = list(stops); return stops.every((s) => minutes(s.time) >= 0) ? [...stops].sort((a, b) => minutes(a.time) - minutes(b.time)) : stops; };\n  const num = (v) => (v === '' || v == null || !Number.isFinite(+v) ? null : +v);\n  const placed = (s) => num(s.lat) !== null && num(s.lng) !== null && Math.abs(s.lat) <= 85 && Math.abs(s.lng) <= 180;\n  const mapsUrl = (s, go) => {\n    const where = placed(s) ? +s.lat + ',' + +s.lng : [s.title || s.name, s.address].filter(Boolean).join(' ');\n    return 'https://maps.apple.com/?' + (go ? 'daddr=' : placed(s) ? 'll=' : 'address=') + encodeURIComponent(where) + '&q=' + encodeURIComponent(s.title || s.name || where);\n  };\n\n  /** Coordinates onto the card: north up, one scale both ways, sideways stretched a little when the day runs north to south. */\n  function mapHtml(stops, opts) {\n    const all = ordered(stops), here = all.filter(placed);\n    if (!here.length) return '';\n    const W = 370, k = Math.cos((here[0].lat * Math.PI) / 180), xy = (lat, lng) => [lng * k, -lat];\n    const pts = here.map((s) => xy(+s.lat, +s.lng)), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);\n    const mid = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];\n    const w = Math.max(Math.max(...xs) - Math.min(...xs), 0.004), h = Math.max(Math.max(...ys) - Math.min(...ys), 0.002);\n    const H = Math.round(Math.min(212, Math.max(178, (W - 110) * (h / w) * 0.6 + 80)));\n    const sy = Math.min((H - 80) / h, (W - 110) / w), sx = Math.min((W - 110) / w, sy * 2.2);\n    const put = ([x, y]) => [W / 2 + (x - mid[0]) * sx, H / 2 + 4 + (y - mid[1]) * sy];\n    const pins = pts.map(put);\n    // Neighbours a few streets apart: nudged until both can be seen and tapped.\n    for (let n = 0; n < 60; n++) for (let i = 0; i < pins.length; i++) for (let j = i + 1; j < pins.length; j++) {\n      let dx = pins[j][0] - pins[i][0], dy = pins[j][1] - pins[i][1]; const d = Math.hypot(dx, dy);\n      if (d >= 54) continue;\n      if (d < 0.5) { dx = 1; dy = 0.3; }\n      const push = (54 - d) / 2 / Math.hypot(dx, dy);\n      pins[i][0] -= dx * push; pins[i][1] -= dy * push; pins[j][0] += dx * push; pins[j][1] += dy * push;\n      for (const p of [pins[i], pins[j]]) { p[0] = Math.max(32, Math.min(W - 28, p[0])); p[1] = Math.max(32, Math.min(H - 28, p[1])); }\n    }\n    const f = (v) => v.toFixed(1);\n    // The streets are only a pattern; it slides with the place so two days don't look alike.\n    const slide = (v) => ((v * 97) % 1 + 1) % 1, ox = slide(mid[0]) * 74, oy = slide(mid[1]) * 58;\n    let roads = '';\n    for (let x = ox - 74; x < W + 74; x += 74) roads += 'M' + f(x) + ' -4L' + f(x + H * 0.07) + ' ' + (H + 4);\n    for (let y = oy - 58; y < H + 58; y += 58) roads += 'M-4 ' + f(y + 7) + 'L' + (W + 4) + ' ' + f(y - 7);\n    const water = (Array.isArray(opts.water) ? opts.water : []).map((line) => (Array.isArray(line) ? line : []).filter((p) => Array.isArray(p) && num(p[0]) !== null && num(p[1]) !== null).map((p) => put(xy(+p[0], +p[1])))).filter((l) => l.length > 1)\n      .map((l) => 'M' + l.map((p, i) => { if (!i) return f(p[0]) + ' ' + f(p[1]); const q = l[i + 1] || p; return 'Q' + f(p[0]) + ' ' + f(p[1]) + ' ' + f((p[0] + q[0]) / 2) + ' ' + f((p[1] + q[1]) / 2); }).join('')).join('');\n    const route = pins.slice(1).map((b, i) => { const a = pins[i], bow = (i % 2 ? 1 : -1) * 0.12; return 'M' + f(a[0]) + ' ' + f(a[1]) + 'Q' + f((a[0] + b[0]) / 2 - (b[1] - a[1]) * bow) + ' ' + f((a[1] + b[1]) / 2 + (b[0] - a[0]) * bow) + ' ' + f(b[0]) + ' ' + f(b[1]); }).join('');\n    const line = (d, colour, width, more) => '<path d=\"' + d + '\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"stroke:var(' + colour + ')\" stroke-width=\"' + width + '\"' + (more || '') + '/>';\n    return '<div class=\"nw-map\" style=\"aspect-ratio:' + W + '/' + H + '\"><svg viewBox=\"0 0 ' + W + ' ' + H + '\" aria-hidden=\"true\">' + (water ? line(water, '--nw-water', 21) : '') + line(roads, '--nw-road', 5.5) + line(route, '--ink', 3.4, ' stroke-dasharray=\"0 8.5\"') + '</svg>'\n      + here.map((s, i) => '<button class=\"nw-pin\" style=\"left:' + f((pins[i][0] / W) * 100) + '%;top:' + f((pins[i][1] / H) * 100) + '%\" aria-label=\"' + esc(s.title || s.name) + '\"' + act('nw-map', { url: mapsUrl(s) }) + '>' + pic(s.photo, s.title || s.name) + '<b>' + (all.indexOf(s) + 1) + '</b></button>').join('') + '</div>';\n  }\n\n  // One sheet at a time, drawn again with everything else, so an edit from chat shows in it too.\n  let sheet = null;\n  function paintSheet(fresh) {\n    let box = document.querySelector('.nw-sheet');\n    let html = '';\n    if (sheet) try { html = sheet() || ''; } catch (e) { report(e); }\n    if (!html) { sheet = null; if (box) box.remove(); document.documentElement.style.overflow = ''; return; }\n    if (!box) { box = document.createElement('div'); box.className = 'nw-sheet'; box.dataset.act = 'nw-shut'; document.body.append(box); }\n    const top = fresh || !box.firstChild ? 0 : box.firstChild.scrollTop;\n    box.classList.toggle('nw-still', !fresh);\n    box.innerHTML = '<div role=\"dialog\" aria-modal=\"true\"><button class=\"nw-shut\" aria-label=\"' + esc(T.close) + '\"' + act('nw-shut') + '><svg width=\"13\" height=\"13\" viewBox=\"0 0 13 13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M1.5 1.5l10 10M11.5 1.5l-10 10\"/></svg></button>' + html + '</div>';\n    box.firstChild.scrollTop = top;\n    document.documentElement.style.overflow = 'hidden';\n  }\n  const open = (fn) => { sheet = fn; paintSheet(true); };\n\n  const stopsShown = new Map(), outfitsShown = new Map();\n  const naming = new Set();\n  const nameOf = (x) => x.name || x.title || (naming.has(String(x.id)) ? T.naming : T.unnamed);\n  const wearing = (o, items) => (Array.isArray(o.items) ? o.items : []).map((id) => list(items).find(same(id))).filter(Boolean);\n  const groups = (items, by) => { const has = [...new Set(items.map((x) => x[by]).filter(Boolean).map(String))]; return [...T.cats.filter((c) => has.includes(c)), ...has.filter((c) => !T.cats.includes(c))]; };\n  const weekday = (s) => { const d = day(s); return d ? T.week[d.getDay()] : ''; };\n\n  acts['nw-shut'] = (el, e) => { if (!el.classList.contains('nw-sheet') || e.target === el) open(null); };\n  acts['nw-pick'] = (el) => { view[el.dataset.key] = el.dataset.id; window.naiwa.haptic('light'); draw(); };\n  acts['nw-map'] = (el) => window.naiwa.open(el.dataset.url);\n  acts['nw-ask'] = (el) => window.naiwa.ask(el.dataset.text);\n  acts['nw-trip'] = (el) => window.naiwa.openSpace(el.dataset.id);\n  acts['nw-stop'] = (el) => {\n    const id = el.dataset.id;\n    open(() => { const s = stopsShown.get(id); return s && pic(s.photo, s.title, 'nw-wide') + '<h2>' + esc(s.title) + '</h2><p>' + esc([s.time, s.note].filter(Boolean).join(' · ')) + '</p>' + (s.detail ? '<p class=\"nw-ink\">' + esc(s.detail) + '</p>' : '') + (s.address ? '<p>' + esc(s.address) + '</p>' : '')\n      + '<div class=\"nw-go\"><button' + act('nw-map', { url: mapsUrl(s) }) + '>' + esc(T.onMap) + '</button><button class=\"primary\"' + act('nw-map', { url: mapsUrl(s, true) }) + '>' + esc(T.directions) + '</button></div>'; });\n  };\n  acts['nw-outfit'] = (el) => {\n    const { id, trip } = el.dataset;\n    open(() => { const [o, items] = outfitsShown.get(id) || []; return o && '<h2>' + esc(o.title || weekday(o.date)) + '</h2><p>' + esc(o.note) + '</p><div class=\"nw-tiles\">' + wearing(o, items).map((x) => '<button type=\"button\" disabled style=\"opacity:1\">' + pic(x.photo, x.name, 'nw-fit') + '<span>' + esc(nameOf(x)) + '</span></button>').join('') + '</div>'\n      + (trip ? '<div class=\"nw-go\"><button' + act('nw-trip', { id: trip }) + '>' + esc(T.trip) + '</button></div>' : ''); });\n  };\n  acts['nw-item'] = (el) => {\n    const { from, id } = el.dataset;\n    open(() => {\n      const items = list(at(from)), x = items.find(same(id)); if (!x) return '';\n      const cats = [...new Set([...groups(items, 'category'), ...T.cats])];\n      return pic(x.photo, x.name, 'nw-big nw-fit') + '<label for=\"nw-name\">' + esc(T.name) + '</label><input id=\"nw-name\" autocomplete=\"off\"' + act('nw-set', { from, id, field: 'name' }).replace(' type=\"button\"', '') + ' value=\"' + esc(x.name) + '\">'\n        + '<label>' + esc(T.category) + '</label><div class=\"chips\">' + cats.map((c) => '<button class=\"chip' + (c === x.category ? ' on' : '') + '\"' + act('nw-set', { from, id, field: 'category', value: c }) + '>' + esc(c) + '</button>').join('') + '</div>'\n        + '<label for=\"nw-color\">' + esc(T.colour) + '</label><input id=\"nw-color\" autocomplete=\"off\"' + act('nw-set', { from, id, field: 'color' }).replace(' type=\"button\"', '') + ' value=\"' + esc(x.color) + '\">'\n        + '<div class=\"nw-go\"><button class=\"bad\"' + act('nw-delete', { from, id }) + '>' + esc(T.remove) + '</button></div>';\n    });\n  };\n  acts['nw-set'] = (el) => { const { from, id, field, value } = el.dataset, x = list(at(from)).find(same(id)); if (!x) return; x[field] = value === undefined ? el.value.trim() : value; window.naiwa.save(); };\n  acts['nw-delete'] = (el) => {\n    const { from, id } = el.dataset, items = at(from), i = Array.isArray(items) ? items.findIndex(same(id)) : -1;\n    if (i < 0 || !confirm(T.sure)) return;\n    items.splice(i, 1);\n    // It leaves the outfits it was in as well.\n    for (const v of Object.values(data)) for (const o of list(v)) if (Array.isArray(o.items) && v !== items) o.items = o.items.filter((x) => String(x) !== id);\n    open(null); window.naiwa.save();\n  };\n  acts['nw-add'] = (el) => {\n    const { to, plain, cats } = el.dataset, items = at(to); if (!Array.isArray(items)) return;\n    window.naiwa.photos({ cutout: !plain, name: !plain, categories: cats ? cats.split('|') : [...new Set([...groups(list(items), 'category'), ...T.cats])] }, (got) => {\n      const now = at(to), x = list(now).find(same(got.key));\n      if (got.photo && !x) { if (!plain) naming.add(got.key); now.push({ id: got.key, name: '', photo: got.photo, category: '', color: '' }); }\n      else if (x) { naming.delete(got.key); for (const f of ['name', 'category', 'color']) if (got[f] && !x[f]) x[f] = String(got[f]); }\n      window.naiwa.save();\n    });\n  };\n\n  const jobs = {};\n  Object.assign(window.naiwa, {\n    view, img, sheet: open,\n    pick(key, items) { items = list(items); return items.find(same(view[key])) || items.find(same(data[key])) || items.find((x) => x.date === iso(new Date())) || items[0] || {}; },\n    only(key, items, by) { items = list(items); const some = view[key] ? items.filter((x) => String(x[by]) === view[key]) : items; return some.length ? some : items; },\n    photos(opts, on) { opts = opts || {}; const token = 'p' + Math.random().toString(36).slice(2, 10); jobs[token] = on; post({ type: 'photos', token, max: Math.min(20, opts.max || 9), cutout: !!opts.cutout, name: !!opts.name, categories: (opts.categories || []).map(String).slice(0, 20) }); },\n    openSpace(id) { post({ type: 'space', id: String(id) }); },\n    ui: {\n      cover: (o) => '<header class=\"nw-cover\">' + pic(o.photo, '') + '<h1>' + esc(o.title) + '</h1>' + (o.note ? '<p>' + esc(o.note) + '</p>' : '') + '</header>',\n      title: (o) => '<header class=\"nw-title\"><div><h1>' + esc(o.title) + '</h1>' + (o.note ? '<p>' + esc(o.note) + '</p>' : '') + '</div>' + (o.action || '') + '</header>',\n      days(key, days) { const on = naiwa.pick(key, days); return '<nav class=\"nw-x nw-days\">' + list(days).map((x, i) => { const d = day(x.date); return '<button class=\"' + (x === on ? 'on' : '') + '\"' + (x === on ? ' aria-current=\"date\"' : '') + act('nw-pick', { key, id: x.id }) + '><small>' + esc(x.label || (d ? T.week[d.getDay()] : '')) + '</small>' + (d ? d.getDate() : i + 1) + '</button>'; }).join('') + '</nav>'; },\n      map: (stops, o) => mapHtml(stops, o || {}),\n      stops: (stops) => ordered(stops).map((s) => { stopsShown.set(String(s.id), s); return '<button class=\"nw-stop\"' + act('nw-stop', { id: s.id }) + '>' + pic(s.photo, s.title) + '<span><strong>' + esc(s.title) + '</strong>' + (s.note ? '<small>' + esc(s.note) + '</small>' : '') + '</span>' + (s.time ? '<time>' + esc(s.time) + '</time>' : '') + '</button>'; }).join(''),\n      outfits: (outfits, items, o) => '<div class=\"nw-x nw-outfits\">' + list(outfits).map((x) => { const on = wearing(x, items).slice(0, 4); outfitsShown.set(String(x.id), [x, items]); return '<button' + act('nw-outfit', { id: x.id, trip: o && o.trip }) + '><span class=\"nw-four nw-' + on.length + '\">' + on.map((i) => pic(i.photo, i.name, 'nw-fit')).join('') + '</span><strong>' + esc(x.title || weekday(x.date)) + '</strong><small>' + esc(x.note) + '</small></button>'; }).join('') + '</div>',\n      chips(key, items, by) {\n        items = list(items);\n        const all = by ? [{ id: '', label: T.all, count: items.length }, ...groups(items, by).map((c) => ({ id: c, label: c, count: items.filter((x) => String(x[by]) === c).length }))] : items;\n        const now = all.some(same(view[key])) ? String(view[key]) : String((all[0] || {}).id);\n        return '<nav class=\"nw-x nw-chips\">' + all.map((c) => '<button class=\"' + (String(c.id) === now ? 'on' : '') + '\"' + act('nw-pick', { key, id: c.id }) + '>' + esc(c.label) + (c.count == null ? '' : ' <small>' + esc(c.count) + '</small>') + '</button>').join('') + '</nav>';\n      },\n      tiles: (items, o) => { o = o || {}; return '<div class=\"nw-tiles' + (o.columns === 2 ? ' nw-two' : '') + '\">' + list(items).map((x) => '<button' + (o.act ? act(o.act, { id: x.id }) : o.edit ? act('nw-item', { from: o.edit, id: x.id }) : ' type=\"button\"') + '>' + pic(x.photo, x.name || x.title, o.edit || o.fit === 'contain' ? 'nw-fit' : '') + '<span>' + esc(nameOf(x)) + '</span>' + (x.note ? '<small>' + esc(x.note) + '</small>' : '') + '</button>').join('') + '</div>'; },\n      add: (to, o) => { o = o || {}; return '<button class=\"nw-add\"' + act('nw-add', { to, plain: o.clothes === false ? 1 : null, cats: o.categories && o.categories.join('|') }) + '>' + esc(o.label || T.add) + '</button>'; },\n      ask: (label, text) => '<button class=\"nw-add\"' + act('nw-ask', { text }) + '>' + esc(label) + '</button>',\n    },\n  });\n\n  /** After every draw: the sheet, and whether the page has a header of its own (the app then hides its title bar). */\n  let headed = '';\n  function settle() {\n    paintSheet(false);\n    const kind = document.querySelector('.nw-cover') ? 'cover' : document.querySelector('.nw-title') ? 'title' : 'none';\n    if (kind !== headed) post({ type: 'header', kind });\n    headed = kind;\n  }\n  /** Drawing replaces elements: photos already on screen are put back rather than loaded again, and rows stay scrolled. */\n  function keepParts() {\n    const had = new Map(), across = [...document.querySelectorAll('.nw-x')].map((x) => x.scrollLeft);\n    for (const i of document.querySelectorAll('.nw-pic>img')) if (i.complete && i.naturalWidth) had.set(i.src, [...(had.get(i.src) || []), i]);\n    return () => {\n      for (const i of document.querySelectorAll('.nw-pic>img')) { const old = had.get(i.src); if (old && old.length && !old.includes(i)) i.replaceWith(old.shift()); }\n      document.querySelectorAll('.nw-x').forEach((x, n) => { if (across[n]) x.scrollLeft = across[n]; });\n    };\n  }\n  // A photo that can't be loaded leaves its letter.\n  document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.nw-pic')) e.target.remove(); }, true);\n  function credits(all) {\n    let box = document.querySelector('.nw-credits');\n    if (!all.length) { if (box) box.remove(); return; }\n    if (!box) { box = document.createElement('details'); box.className = 'nw-credits'; }\n    const link = (url, text) => (url ? '<a href=\"' + esc(url) + '\">' + esc(text) + '</a>' : esc(text));\n    box.innerHTML = '<summary>' + esc(T.credits) + '</summary><ul>' + all.map((c) => '<li>' + [link(c.page, c.title || ''), esc(c.author || ''), link(c.licenceUrl, c.licence || '')].filter(Boolean).join(' · ') + '</li>').join('') + '</ul>';\n    document.body.append(box);\n  }\n\n  window.__naiwa = {\n    credits,\n    /** From the app: { key, photo } once a picked photo is kept, then { key, name, category, color } once it's named. */\n    photo(token, got) { if (jobs[token] && got && got.key) try { jobs[token](got); } catch (e) { report(e); } },\n    receive(fresh) { flush(); if (typing()) waiting = clone(fresh); else take(fresh); },\n    flush,\n  };\n\n  const run = (el, e) => { const fn = acts[el.dataset.act]; if (fn) try { const r = fn(el, e); if (r && r.catch) r.catch(report); } catch (err) { report(err); } };\n  const field = (el) => /^(INPUT|SELECT|TEXTAREA|FORM)$/.test(el.tagName) && !/^(button|submit)$/.test(el.type);\n  document.addEventListener('click', (e) => {\n    const link = e.target.closest('a[href]');\n    if (link) { e.preventDefault(); if (/^https?:/i.test(link.getAttribute('href'))) naiwa.open(link.href); }\n    const el = e.target.closest('[data-act]');\n    if (el && !field(el)) run(el, e);\n  });\n  document.addEventListener('change', (e) => { const el = e.target.closest('[data-act]'); if (el && field(el) && el.tagName !== 'FORM') run(el, e); });\n  document.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.dataset.act) run(e.target, e); });\n  document.addEventListener('focusout', () => setTimeout(() => { if (waiting && !typing()) { flush(); const w = waiting; waiting = null; take(w); } }, 50));\n  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });\n  window.addEventListener('pagehide', flush);\n  window.addEventListener('error', (e) => report(e.error || e.message));\n  window.addEventListener('unhandledrejection', (e) => report(e.reason));\n})();</script></head><body>\n@@BODY@@\n</body></html>"
+ },
+ "tint": {
+  "butter": [
+   "#f5b700",
+   "#ffd65a"
+  ],
+  "blush": [
+   "#e0567a",
+   "#ff9db3"
+  ],
+  "mint": [
+   "#1f9d68",
+   "#7fd9b0"
+  ],
+  "sky": [
+   "#2f74d0",
+   "#9cc8ff"
+  ],
+  "lilac": [
+   "#7a5cd6",
+   "#c9b6ff"
+  ],
+  "peach": [
+   "#c97d00",
+   "#ffd48a"
+  ]
+ },
+ "bodies": {
+  "trip": "<div id=\"page\"></div>\n<script>\nconst d = naiwa.data, ui = naiwa.ui;\nnaiwa.render(() => {\n  const day = naiwa.pick('day', d.days);\n  document.getElementById('page').innerHTML = ui.cover(d) + ui.days('day', d.days) + '<h2>' + naiwa.esc(day.title) + '</h2>' + ui.map(day.stops, { water: d.water }) + ui.stops(day.stops);\n  naiwa.summary(d.note);\n});\n</script>",
+  "wardrobe": "<div id=\"page\"></div>\n<script>\nconst d = naiwa.data, ui = naiwa.ui, t = d.text;\nnaiwa.render(() => {\n  const shown = naiwa.only('cat', d.items, 'category');\n  document.getElementById('page').innerHTML = ui.title({ title: t.title, note: d.items.length + t.count + t.from, action: ui.add('items') })\n    + (d.outfits.length ? '<h2>' + naiwa.esc(t.outfits) + '</h2>' + ui.outfits(d.outfits, d.items, { trip: d.trip }) : '')\n    + (d.items.length ? ui.chips('cat', d.items, 'category') + ui.tiles(shown, { edit: 'items' }) + ui.ask(t.ask, t.askText) : '<div class=\"empty\">' + naiwa.esc(t.empty) + '</div>');\n  naiwa.summary(d.items.length + t.count);\n});\n</script>"
+ },
+ "data": {
+  "zh": {
+   "trip": {
+    "title": "京都 5 天",
+    "note": "12 月 23 日到 27 日",
+    "photo": "img_demobyodo0",
+    "day": "d3",
+    "water": [
+     [
+      [
+       35.06,
+       135.7585
+      ],
+      [
+       35.0299,
+       135.7714
+      ],
+      [
+       35.0171,
+       135.7708
+      ],
+      [
+       35.0091,
+       135.7717
+      ],
+      [
+       35.0038,
+       135.7715
+      ],
+      [
+       34.9957,
+       135.7676
+      ],
+      [
+       34.9893,
+       135.7672
+      ],
+      [
+       34.972,
+       135.7665
+      ],
+      [
+       34.955,
+       135.752
+      ]
+     ],
+     [
+      [
+       34.8815,
+       135.8175
+      ],
+      [
+       34.8902,
+       135.8094
+      ],
+      [
+       34.8929,
+       135.8062
+      ],
+      [
+       34.9164,
+       135.79
+      ],
+      [
+       34.931,
+       135.768
+      ]
+     ],
+     [
+      [
+       35.0165,
+       135.667
+      ],
+      [
+       35.0128,
+       135.6777
+      ],
+      [
+       35.0016,
+       135.6897
+      ],
+      [
+       34.98,
+       135.706
+      ]
+     ]
+    ],
+    "days": [
+     {
+      "id": "d1",
+      "date": "2026-12-23",
+      "title": "刚到，先在河边走走",
+      "stops": [
+       {
+        "id": "nishiki",
+        "time": "15:00",
+        "title": "锦市场",
+        "note": "边走边吃，傍晚就陆续关门",
+        "photo": "img_demonishik",
+        "lat": 35.005,
+        "lng": 135.765
+       },
+       {
+        "id": "ponto",
+        "time": "17:30",
+        "title": "先斗町",
+        "note": "窄巷子，灯亮了才好看",
+        "photo": "img_demoponto0",
+        "lat": 35.008,
+        "lng": 135.7711
+       },
+       {
+        "id": "yasaka",
+        "time": "19:30",
+        "title": "八坂神社",
+        "note": "晚上也开着，人少",
+        "photo": "img_demoyasaka",
+        "lat": 35.0036,
+        "lng": 135.7786
+       }
+      ]
+     },
+     {
+      "id": "d2",
+      "date": "2026-12-24",
+      "title": "东山，一路往北走",
+      "stops": [
+       {
+        "id": "kiyomizu",
+        "time": "8:00",
+        "title": "清水寺",
+        "note": "一早就开门，赶在人多之前",
+        "photo": "img_demokiyomi",
+        "lat": 34.9948,
+        "lng": 135.785
+       },
+       {
+        "id": "nanzen",
+        "time": "10:30",
+        "title": "南禅寺",
+        "note": "看那座红砖水道桥",
+        "photo": "img_demonanzen",
+        "lat": 35.012,
+        "lng": 135.7944
+       },
+       {
+        "id": "tetsugaku",
+        "time": "11:30",
+        "title": "哲学之道",
+        "note": "沿着水渠走，半个多小时",
+        "photo": "img_demotetsug",
+        "lat": 35.0205,
+        "lng": 135.7955
+       },
+       {
+        "id": "ginkaku",
+        "time": "13:00",
+        "title": "银阁寺",
+        "note": "走上后山能看到全城",
+        "photo": "img_demoginkak",
+        "lat": 35.0269,
+        "lng": 135.7982
+       }
+      ]
+     },
+     {
+      "id": "d3",
+      "date": "2026-12-25",
+      "title": "安静的寺院，早点去",
+      "stops": [
+       {
+        "id": "tofuku",
+        "time": "9:00",
+        "title": "东福寺",
+        "note": "刚开门最清静",
+        "detail": "先看方丈庭园，南庭的石头和北庭的苔藓方格都在这里。",
+        "photo": "img_demotofuku",
+        "lat": 34.9757,
+        "lng": 135.7737
+       },
+       {
+        "id": "kyocera",
+        "time": "11:00",
+        "title": "京瓷美术馆",
+        "note": "馆内有咖啡，坐一会儿",
+        "photo": "img_demokyocer",
+        "lat": 35.0128,
+        "lng": 135.7836
+       },
+       {
+        "id": "stairs",
+        "time": "18:00",
+        "title": "京都站大阶梯",
+        "note": "天黑以后看灯",
+        "photo": "img_demostairs",
+        "lat": 34.9856,
+        "lng": 135.7589
+       }
+      ]
+     },
+     {
+      "id": "d4",
+      "date": "2026-12-26",
+      "title": "去宇治，回程看鸟居",
+      "stops": [
+       {
+        "id": "byodo",
+        "time": "9:30",
+        "title": "平等院",
+        "note": "凤凰堂里面要当场领号",
+        "photo": "img_demobyodo0",
+        "lat": 34.8893,
+        "lng": 135.8077
+       },
+       {
+        "id": "ujigami",
+        "time": "11:00",
+        "title": "宇治上神社",
+        "note": "过了宇治川就到，很小很老",
+        "photo": "img_demoujigam",
+        "lat": 34.8921,
+        "lng": 135.8114
+       },
+       {
+        "id": "inari",
+        "time": "14:30",
+        "title": "伏见稻荷大社",
+        "note": "走到半山腰就够了",
+        "photo": "img_demoinari0",
+        "lat": 34.9669,
+        "lng": 135.7731
+       }
+      ]
+     },
+     {
+      "id": "d5",
+      "date": "2026-12-27",
+      "title": "岚山收尾",
+      "stops": [
+       {
+        "id": "togetsu",
+        "time": "8:30",
+        "title": "渡月桥",
+        "note": "早上河面有雾",
+        "photo": "img_demotogets",
+        "lat": 35.0128,
+        "lng": 135.6777
+       },
+       {
+        "id": "bamboo",
+        "time": "9:00",
+        "title": "嵯峨野竹林",
+        "note": "九点以后人就多了",
+        "photo": "img_demobamboo",
+        "lat": 35.0168,
+        "lng": 135.6713
+       },
+       {
+        "id": "tenryu",
+        "time": "10:00",
+        "title": "天龙寺",
+        "note": "在池边坐下，不用赶",
+        "photo": "img_demotenryu",
+        "lat": 35.016,
+        "lng": 135.6738
+       }
+      ]
+     }
+    ]
+   },
+   "wardrobe": {
+    "text": {
+     "title": "我的衣橱",
+     "count": " 件",
+     "from": "，从你的穿搭照片里认出来的",
+     "outfits": "京都每天穿什么",
+     "ask": "让奶蛙重新搭一遍",
+     "askText": "从我的衣橱里，把京都这几天重新搭一遍",
+     "empty": "给衣服拍张照，或者从相册里挑几张。"
+    },
+    "trip": "demo_kyoto",
+    "outfits": [
+     {
+      "id": "o1",
+      "date": "2026-12-25",
+      "note": "寺院走一天",
+      "items": [
+       "demo00coat",
+       "demo00knit",
+       "demo0jeans",
+       "demorunner"
+      ]
+     },
+     {
+      "id": "o2",
+      "date": "2026-12-26",
+      "note": "宇治，风大",
+      "items": [
+       "demopuffer",
+       "democardig",
+       "demoslacks",
+       "demo0hiker"
+      ]
+     },
+     {
+      "id": "o3",
+      "date": "2026-12-27",
+      "note": "岚山，早上冷",
+      "items": [
+       "demo0shell",
+       "demo000tee",
+       "demo0jeans",
+       "demo0scarf"
+      ]
+     }
+    ],
+    "items": [
+     {
+      "id": "demo00coat",
+      "name": "羊毛大衣",
+      "photo": "img_demo00coat",
+      "category": "外套",
+      "color": "燕麦色"
+     },
+     {
+      "id": "demo00knit",
+      "name": "圆领针织",
+      "photo": "img_demo00knit",
+      "category": "上衣",
+      "color": "灰色"
+     },
+     {
+      "id": "demo0jeans",
+      "name": "直筒牛仔裤",
+      "photo": "img_demo0jeans",
+      "category": "下装",
+      "color": "蓝色"
+     },
+     {
+      "id": "demo0scarf",
+      "name": "燕麦围巾",
+      "photo": "img_demo0scarf",
+      "category": "配饰",
+      "color": "燕麦色"
+     },
+     {
+      "id": "demo0shell",
+      "name": "防风外套",
+      "photo": "img_demo0shell",
+      "category": "外套",
+      "color": "深灰"
+     },
+     {
+      "id": "democardig",
+      "name": "奶白开衫",
+      "photo": "img_democardig",
+      "category": "上衣",
+      "color": "奶白"
+     },
+     {
+      "id": "demorunner",
+      "name": "银色跑鞋",
+      "photo": "img_demorunner",
+      "category": "鞋",
+      "color": "银色"
+     },
+     {
+      "id": "demopuffer",
+      "name": "短款羽绒服",
+      "photo": "img_demopuffer",
+      "category": "外套",
+      "color": "奶白"
+     },
+     {
+      "id": "demoslacks",
+      "name": "黑色西裤",
+      "photo": "img_demoslacks",
+      "category": "下装",
+      "color": "黑色"
+     },
+     {
+      "id": "demo0hiker",
+      "name": "棕色徒步鞋",
+      "photo": "img_demo0hiker",
+      "category": "鞋",
+      "color": "棕色"
+     },
+     {
+      "id": "demo000tee",
+      "name": "条纹 T 恤",
+      "photo": "img_demo000tee",
+      "category": "上衣",
+      "color": "蓝白"
+     },
+     {
+      "id": "demo0skirt",
+      "name": "灯芯绒半裙",
+      "photo": "img_demo0skirt",
+      "category": "下装",
+      "color": "焦糖色"
+     }
+    ]
+   }
+  },
+  "en": {
+   "trip": {
+    "title": "Kyoto, 5 days",
+    "note": "Dec 23 to 27",
+    "photo": "img_demobyodo0",
+    "day": "d3",
+    "water": [
+     [
+      [
+       35.06,
+       135.7585
+      ],
+      [
+       35.0299,
+       135.7714
+      ],
+      [
+       35.0171,
+       135.7708
+      ],
+      [
+       35.0091,
+       135.7717
+      ],
+      [
+       35.0038,
+       135.7715
+      ],
+      [
+       34.9957,
+       135.7676
+      ],
+      [
+       34.9893,
+       135.7672
+      ],
+      [
+       34.972,
+       135.7665
+      ],
+      [
+       34.955,
+       135.752
+      ]
+     ],
+     [
+      [
+       34.8815,
+       135.8175
+      ],
+      [
+       34.8902,
+       135.8094
+      ],
+      [
+       34.8929,
+       135.8062
+      ],
+      [
+       34.9164,
+       135.79
+      ],
+      [
+       34.931,
+       135.768
+      ]
+     ],
+     [
+      [
+       35.0165,
+       135.667
+      ],
+      [
+       35.0128,
+       135.6777
+      ],
+      [
+       35.0016,
+       135.6897
+      ],
+      [
+       34.98,
+       135.706
+      ]
+     ]
+    ],
+    "days": [
+     {
+      "id": "d1",
+      "date": "2026-12-23",
+      "title": "Just landed, an easy evening",
+      "stops": [
+       {
+        "id": "nishiki",
+        "time": "15:00",
+        "title": "Nishiki Market",
+        "note": "Snack your way through; it winds down by dusk",
+        "photo": "img_demonishik",
+        "lat": 35.005,
+        "lng": 135.765
+       },
+       {
+        "id": "ponto",
+        "time": "17:30",
+        "title": "Pontocho",
+        "note": "A narrow lane, best once the lanterns are on",
+        "photo": "img_demoponto0",
+        "lat": 35.008,
+        "lng": 135.7711
+       },
+       {
+        "id": "yasaka",
+        "time": "19:30",
+        "title": "Yasaka Shrine",
+        "note": "Open at night, and quiet",
+        "photo": "img_demoyasaka",
+        "lat": 35.0036,
+        "lng": 135.7786
+       }
+      ]
+     },
+     {
+      "id": "d2",
+      "date": "2026-12-24",
+      "title": "Higashiyama, walking north",
+      "stops": [
+       {
+        "id": "kiyomizu",
+        "time": "8:00",
+        "title": "Kiyomizu-dera",
+        "note": "Opens early; be there before the crowds",
+        "photo": "img_demokiyomi",
+        "lat": 34.9948,
+        "lng": 135.785
+       },
+       {
+        "id": "nanzen",
+        "time": "10:30",
+        "title": "Nanzen-ji",
+        "note": "For the red-brick aqueduct",
+        "photo": "img_demonanzen",
+        "lat": 35.012,
+        "lng": 135.7944
+       },
+       {
+        "id": "tetsugaku",
+        "time": "11:30",
+        "title": "Philosopher's Path",
+        "note": "Along the canal, a bit over half an hour",
+        "photo": "img_demotetsug",
+        "lat": 35.0205,
+        "lng": 135.7955
+       },
+       {
+        "id": "ginkaku",
+        "time": "13:00",
+        "title": "Ginkaku-ji",
+        "note": "Climb the hill behind it for the view",
+        "photo": "img_demoginkak",
+        "lat": 35.0269,
+        "lng": 135.7982
+       }
+      ]
+     },
+     {
+      "id": "d3",
+      "date": "2026-12-25",
+      "title": "Quiet temples, so go early",
+      "stops": [
+       {
+        "id": "tofuku",
+        "time": "9:00",
+        "title": "Tofuku-ji",
+        "note": "Quietest right at opening",
+        "detail": "Start with the Hojo gardens: the standing stones to the south, the moss checkerboard to the north.",
+        "photo": "img_demotofuku",
+        "lat": 34.9757,
+        "lng": 135.7737
+       },
+       {
+        "id": "kyocera",
+        "time": "11:00",
+        "title": "Kyocera Museum of Art",
+        "note": "There is a café inside, sit for a while",
+        "photo": "img_demokyocer",
+        "lat": 35.0128,
+        "lng": 135.7836
+       },
+       {
+        "id": "stairs",
+        "time": "18:00",
+        "title": "Kyoto Station stairs",
+        "note": "Go after dark for the lights",
+        "photo": "img_demostairs",
+        "lat": 34.9856,
+        "lng": 135.7589
+       }
+      ]
+     },
+     {
+      "id": "d4",
+      "date": "2026-12-26",
+      "title": "Uji, then the gates on the way back",
+      "stops": [
+       {
+        "id": "byodo",
+        "time": "9:30",
+        "title": "Byodo-in",
+        "note": "Seeing inside the Phoenix Hall needs a ticket from the spot",
+        "photo": "img_demobyodo0",
+        "lat": 34.8893,
+        "lng": 135.8077
+       },
+       {
+        "id": "ujigami",
+        "time": "11:00",
+        "title": "Ujigami Shrine",
+        "note": "Just over the river; tiny and very old",
+        "photo": "img_demoujigam",
+        "lat": 34.8921,
+        "lng": 135.8114
+       },
+       {
+        "id": "inari",
+        "time": "14:30",
+        "title": "Fushimi Inari",
+        "note": "Halfway up is far enough",
+        "photo": "img_demoinari0",
+        "lat": 34.9669,
+        "lng": 135.7731
+       }
+      ]
+     },
+     {
+      "id": "d5",
+      "date": "2026-12-27",
+      "title": "Arashiyama to finish",
+      "stops": [
+       {
+        "id": "togetsu",
+        "time": "8:30",
+        "title": "Togetsukyo Bridge",
+        "note": "Mist on the river in the morning",
+        "photo": "img_demotogets",
+        "lat": 35.0128,
+        "lng": 135.6777
+       },
+       {
+        "id": "bamboo",
+        "time": "9:00",
+        "title": "Sagano bamboo grove",
+        "note": "It fills up after nine",
+        "photo": "img_demobamboo",
+        "lat": 35.0168,
+        "lng": 135.6713
+       },
+       {
+        "id": "tenryu",
+        "time": "10:00",
+        "title": "Tenryu-ji",
+        "note": "Sit by the pond, no hurry",
+        "photo": "img_demotenryu",
+        "lat": 35.016,
+        "lng": 135.6738
+       }
+      ]
+     }
+    ]
+   },
+   "wardrobe": {
+    "text": {
+     "title": "My wardrobe",
+     "count": " pieces",
+     "from": ", recognised from your outfit photos",
+     "outfits": "What to wear in Kyoto",
+     "ask": "Pick outfits for me",
+     "askText": "Pick outfits for the Kyoto days from my wardrobe",
+     "empty": "Take a photo of each piece, or pick some you have."
+    },
+    "trip": "demo_kyoto",
+    "outfits": [
+     {
+      "id": "o1",
+      "date": "2026-12-25",
+      "note": "Temples all day",
+      "items": [
+       "demo00coat",
+       "demo00knit",
+       "demo0jeans",
+       "demorunner"
+      ]
+     },
+     {
+      "id": "o2",
+      "date": "2026-12-26",
+      "note": "Uji, windy",
+      "items": [
+       "demopuffer",
+       "democardig",
+       "demoslacks",
+       "demo0hiker"
+      ]
+     },
+     {
+      "id": "o3",
+      "date": "2026-12-27",
+      "note": "Arashiyama, cold early",
+      "items": [
+       "demo0shell",
+       "demo000tee",
+       "demo0jeans",
+       "demo0scarf"
+      ]
+     }
+    ],
+    "items": [
+     {
+      "id": "demo00coat",
+      "name": "Wool coat",
+      "photo": "img_demo00coat",
+      "category": "Outerwear",
+      "color": "Oat"
+     },
+     {
+      "id": "demo00knit",
+      "name": "Crew knit",
+      "photo": "img_demo00knit",
+      "category": "Tops",
+      "color": "Grey"
+     },
+     {
+      "id": "demo0jeans",
+      "name": "Straight jeans",
+      "photo": "img_demo0jeans",
+      "category": "Bottoms",
+      "color": "Blue"
+     },
+     {
+      "id": "demo0scarf",
+      "name": "Oat scarf",
+      "photo": "img_demo0scarf",
+      "category": "Accessories",
+      "color": "Oat"
+     },
+     {
+      "id": "demo0shell",
+      "name": "Shell jacket",
+      "photo": "img_demo0shell",
+      "category": "Outerwear",
+      "color": "Dark grey"
+     },
+     {
+      "id": "democardig",
+      "name": "Cream cardigan",
+      "photo": "img_democardig",
+      "category": "Tops",
+      "color": "Cream"
+     },
+     {
+      "id": "demorunner",
+      "name": "Silver runners",
+      "photo": "img_demorunner",
+      "category": "Shoes",
+      "color": "Silver"
+     },
+     {
+      "id": "demopuffer",
+      "name": "Short puffer",
+      "photo": "img_demopuffer",
+      "category": "Outerwear",
+      "color": "Cream"
+     },
+     {
+      "id": "demoslacks",
+      "name": "Black trousers",
+      "photo": "img_demoslacks",
+      "category": "Bottoms",
+      "color": "Black"
+     },
+     {
+      "id": "demo0hiker",
+      "name": "Brown hikers",
+      "photo": "img_demo0hiker",
+      "category": "Shoes",
+      "color": "Brown"
+     },
+     {
+      "id": "demo000tee",
+      "name": "Striped tee",
+      "photo": "img_demo000tee",
+      "category": "Tops",
+      "color": "Navy and white"
+     },
+     {
+      "id": "demo0skirt",
+      "name": "Corduroy skirt",
+      "photo": "img_demo0skirt",
+      "category": "Bottoms",
+      "color": "Caramel"
+     }
+    ]
+   }
+  }
+ }
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -124,6 +124,19 @@ test('pictures: redrawn small, metadata gone, and only real pictures', { timeout
     assert.equal(stripImage(Buffer.from(bad, 'latin1')), null);
   }
   await assert.rejects(cleanImage(photo.bytes.subarray(0, 40)), /read/);
+});
+
+test('spaces: the demo in the app is what the runtime renders today', async () => {
+  // By address: the worker's own files are checked by its own tsconfig.
+  const { demoFile, OUT } = (await import(new URL('../../worker/scripts/space-demo/export.mts', import.meta.url).href)) as { demoFile(): Promise<string>; OUT: string };
+  assert.ok((await demoFile()) === readFileSync(join(OUT, 'SpaceDemo.json'), 'utf8'), 'run node worker/scripts/space-demo/export.mts');
+  const demo = JSON.parse(await demoFile()) as { page: { en: string } };
+  assert.doesNotMatch(demo.page.en, /[\u3000-\u303f\u3400-\u9fff]/);
+  const credits = JSON.parse(readFileSync(join(OUT, 'SpaceDemoCredits.json'), 'utf8')) as Record<string, { author: string; licence: string; page: string }>;
+  for (const file of readdirSync(OUT).filter((f) => f.endsWith('.jpg'))) {
+    const c = credits[file.slice(0, -4)];
+    assert.ok(c?.author && /^(CC0|CC BY(-SA)? \d)/.test(c.licence) && c.page.startsWith('https://commons.wikimedia.org/'), file);
+  }
 });
 
 const now = Date.parse('2026-12-20T04:00:00Z');

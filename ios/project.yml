@@ -50,7 +50,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NaiwaCloudURL: $(NAIWA_CLOUD_URL)
         ITSAppUsesNonExemptEncryption: false
-        NSCameraUsageDescription: Naiwa uses the camera to scan your Mac's pairing code and to take photos you send in chat.
+        NSCameraUsageDescription: Naiwa uses the camera to scan your Mac's pairing code and to take photos you send in chat or add to a space.
         NSPhotoLibraryUsageDescription: Naiwa shows your recent photos so you can send them in chat.
         NSLocalNetworkUsageDescription: Naiwa connects to the Mac it runs on over your local network.
         NSMicrophoneUsageDescription: Naiwa uses the microphone for hold-to-talk voice messages.

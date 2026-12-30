@@ -1,13 +1,15 @@
 import type { Lang } from '../i18n';
 import { sha256Base64Url } from '../oauth';
 import type { StickerColor } from '../types';
+import { PARTS_CSS, PARTS_JS, partStrings } from './parts';
 
 /**
  * What every space page runs in: the look (matching the app, light and dark), and `naiwa`, the page's only door out.
- * A page has no network: the app blocks loads too, so nothing in a space can leave the phone on its own.
+ * A page has no network: the app blocks loads too, so nothing in a space can leave the phone on its own. Photos are
+ * named by id (naiwa-image://i/<id>) and handed over by the app.
  */
 
-const TINT: Record<StickerColor, [string, string]> = {
+export const TINT: Record<StickerColor, [string, string]> = {
   butter: ['#f5b700', '#ffd65a'],
   blush: ['#e0567a', '#ff9db3'],
   mint: ['#1f9d68', '#7fd9b0'],
@@ -16,7 +18,7 @@ const TINT: Record<StickerColor, [string, string]> = {
   peach: ['#c97d00', '#ffd48a'],
 };
 
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: naiwa-image:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 
 export async function renderSpacePage(space: { title: string; color: StickerColor; html: string; data: unknown }, lang: Lang = 'zh'): Promise<string> {
   const [light, dark] = TINT[space.color] ?? TINT.mint;
@@ -29,9 +31,9 @@ export async function renderSpacePage(space: { title: string; color: StickerColo
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>${escapeHtml(space.title)}</title>
-<style>:root{--accent:${light}}@media(prefers-color-scheme:dark){:root{--accent:${dark}}}${CSS}</style>
+<style>:root{--accent:${light}}@media(prefers-color-scheme:dark){:root{--accent:${dark}}}${CSS}${PARTS_CSS}</style>
 <script type="application/json" id="naiwa-data">${JSON.stringify(space.data).replace(/</g, '\\u003c')}</script>
-<script>${RUNTIME}</script></head><body>
+<script>${RUNTIME.replace('__STRINGS__', () => JSON.stringify(partStrings(lang)))}</script></head><body>
 ${body}
 </body></html>`;
 }
@@ -39,7 +41,7 @@ ${body}
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** Bump when CSS or RUNTIME change, so open pages reload. */
-const RUNTIME_VERSION = 2;
+const RUNTIME_VERSION = 3;
 
 const CSS = `
 :root{--bg:#f6f6f7;--card:#fff;--ink:#1c1b1f;--soft:#716b7a;--line:rgba(0,0,0,.08);--fill:rgba(0,0,0,.05);--on-accent:#fff;--good:#1f9d68;--bad:#d6453d}
@@ -81,6 +83,7 @@ input[type=range]{padding:0;border:0;background:none;-webkit-appearance:auto;app
 
 /** Plain ES2020; must not contain a closing script tag. */
 const RUNTIME = String.raw`(() => {
+  const T = __STRINGS__;
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const post = (m) => { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.naiwa; if (h) h.postMessage(m); };
@@ -144,8 +147,9 @@ const RUNTIME = String.raw`(() => {
     owed = !!pressing;
     if (owed) return;
     drawing = true;
-    const el = document.activeElement, id = el && el.id, sel = el && 'selectionStart' in el ? [el.selectionStart, el.selectionEnd] : null, value = el && el.value, y = scrollY;
+    const el = document.activeElement, id = el && el.id, sel = el && 'selectionStart' in el ? [el.selectionStart, el.selectionEnd] : null, value = el && el.value, y = scrollY, back = keepParts();
     try { for (const fn of draws) fn(data); } catch (e) { report(e); } finally { drawing = false; }
+    settle(); back();
     // A redraw replaces elements: put the cursor back where it was.
     const again = id && document.getElementById(id);
     if (again && again !== document.activeElement) {
@@ -176,7 +180,11 @@ const RUNTIME = String.raw`(() => {
     id() { return Math.random().toString(36).slice(2, 10); },
     esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'); },
   };
+${PARTS_JS}
   window.__naiwa = {
+    credits,
+    /** From the app: { key, photo } once a picked photo is kept, then { key, name, category, color } once it's named. */
+    photo(token, got) { if (jobs[token] && got && got.key) try { jobs[token](got); } catch (e) { report(e); } },
     receive(fresh) { flush(); if (typing()) waiting = clone(fresh); else take(fresh); },
     flush,
   };

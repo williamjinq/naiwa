@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Browser } from './browser.ts';
 import { cleanImage, fetchImage, MAX_IMAGE_BYTES, type CleanImage } from './images.ts';
 import { allowedPath, run, type Policy } from './sandbox.ts';
-import { checkSpace } from './spaceCheck.ts';
+import { checkSpace, type SpacePhoto } from './spaceCheck.ts';
 
 /**
  * The agent's hands on this Mac: shell, files and browser over loopback HTTP, for the backend only (it runs in
@@ -63,7 +63,10 @@ export function createBridge(opts: { key: string; policy: Policy; browser: Brows
       return image(res, await cleanImage((await fetchImage(String(b.url ?? ''))).bytes, Number(b.edge)));
     }
     if (path === 'POST /image/clean') return image(res, await cleanImage(await bytes(req, MAX_IMAGE_BYTES), Number(url.searchParams.get('edge'))));
-    if (path === 'POST /space/check') return json(res, 200, { ok: true, ...(await checkSpace(String((await body(req)).html ?? ''))) });
+    if (path === 'POST /space/check') {
+      const b = await body(req);
+      return json(res, 200, { ok: true, ...(await checkSpace(String(b.html ?? ''), (Array.isArray(b.photos) ? b.photos : []) as SpacePhoto[])) });
+    }
     if (req.method === 'POST' && url.pathname.startsWith('/browser/')) {
       const b = await body(req);
       // Failures go back to the model as text, not as HTTP errors.

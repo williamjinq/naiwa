@@ -21,6 +21,21 @@ struct SpaceView: View {
         _page = State(initialValue: SpacePageController(spaceID: id))
     }
 
+    private var headed: Bool { page.header != .none && page.failure == nil }
+
+    private var adding: some View {
+        VStack {
+            Spacer()
+            Label { Text("正在放进来…") } icon: { ProgressView().controlSize(.small) }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .background(.regularMaterial, in: .capsule)
+                .padding(.bottom, 14)
+        }
+        .transition(.opacity)
+        .accessibilityElement(children: .combine)
+    }
+
     private var build: SpaceStore.Build? { spaces.builds.first { $0.spaceID == id } }
 
     var body: some View {
@@ -37,16 +52,18 @@ struct SpaceView: View {
                                 Button("再试一次") { Task { await page.start() } }.buttonStyle(.bordered)
                             }
                         } else {
-                            // Edge to edge at the bottom: the page pads itself for the tab bar.
-                            SpaceWebView(controller: page).ignoresSafeArea(.container, edges: .bottom)
+                            // Edge to edge: the page pads itself for the tab bar, and for the bar on top when it has its own header.
+                            SpaceWebView(controller: page).ignoresSafeArea(.container, edges: headed ? [.top, .bottom] : .bottom)
                                 .opacity(page.ready ? 1 : 0)
                             if !page.ready { ProgressView() }
+                            if page.addingPhotos > 0 { adding }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .navigationTitle(space.title)
                 .toolbar { toolbar(space) }
+                .toolbarBackground(headed ? .hidden : .automatic, for: .navigationBar)
                 .sheet(isPresented: $changing) { SpaceChangeSheet(space: space) }
                 .spaceActions(space, renaming: $renaming, deleting: $deleting) { dismiss() }
             } else {
@@ -57,8 +74,10 @@ struct SpaceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $openTask) { TaskDetailSheet(store: store, taskID: $0.id) }
         .alert("没办成", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+        .alert("照片没放进来", isPresented: Binding(get: { page.photoError != nil }, set: { if !$0 { page.photoError = nil } })) {} message: { Text(page.photoError ?? "") }
         .task {
             page.onAsk = { life.discuss($0) }
+            page.onOpenSpace = { life.openSpace($0) }
             await page.start()
         }
         .onChange(of: spaces.outsideEdits[id]) { _, _ in page.syncData() }
@@ -75,15 +94,26 @@ struct SpaceView: View {
     }
 
     @ToolbarContentBuilder private func toolbar(_ space: Space) -> some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("改一改") { changing = true }
-                .disabled(build?.task.isActive == true)
-            Menu {
-                Button { renaming = true } label: { Label("改名", systemImage: "pencil") }
-                Button(role: .destructive) { deleting = true } label: { Label("删除空间", systemImage: "trash") }
-            } label: { Image(systemName: "ellipsis") }
-                .accessibilityLabel("更多")
+        // The page's own header says the name: the bar stays clear, one button, the rest under a long press.
+        if headed {
+            ToolbarItem(placement: .principal) { Text(verbatim: "").accessibilityHidden(true) }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu { more } label: { Text("改一改") } primaryAction: { changing = true }
+                    .disabled(build?.task.isActive == true)
+            }
+        } else {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("改一改") { changing = true }
+                    .disabled(build?.task.isActive == true)
+                Menu { more } label: { Image(systemName: "ellipsis") }
+                    .accessibilityLabel("更多")
+            }
         }
+    }
+
+    @ViewBuilder private var more: some View {
+        Button { renaming = true } label: { Label("改名", systemImage: "pencil") }
+        Button(role: .destructive) { deleting = true } label: { Label("删除空间", systemImage: "trash") }
     }
 
     @ViewBuilder private var banner: some View {

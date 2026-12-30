@@ -2487,6 +2487,23 @@
         }
       }
     },
+    "从相册里选": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose from photos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从相册里选"
+          }
+        }
+      }
+    },
     "从这里开始": {
       "extractionState": "manual",
       "localizations": {
@@ -5797,6 +5814,23 @@
         }
       }
     },
+    "在「地图」里打开？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Maps?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在「地图」里打开？"
+          }
+        }
+      }
+    },
     "在「报告与订阅」里收藏文章和报告，或在其他 App 里用系统分享菜单选「奶蛙」。": {
       "extractionState": "manual",
       "localizations": {
@@ -8806,6 +8840,23 @@
         }
       }
     },
+    "拍一张": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take a photo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍一张"
+          }
+        }
+      }
+    },
     "拒绝": {
       "extractionState": "manual",
       "localizations": {
@@ -11028,6 +11079,23 @@
         }
       }
     },
+    "正在放进来…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adding…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在放进来…"
+          }
+        }
+      }
+    },
     "正在看演示": {
       "extractionState": "manual",
       "localizations": {
@@ -12816,6 +12884,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "照片和文件"
+          }
+        }
+      }
+    },
+    "照片没放进来": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The photo wasn't added"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照片没放进来"
           }
         }
       }
@@ -15900,6 +15985,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台设备没有可用的相机，点右上角「手动输入」。"
+          }
+        }
+      }
+    },
+    "这张照片打不开，换一张试试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That photo can't be opened. Try another one."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张照片打不开，换一张试试。"
           }
         }
       }

@@ -1,4 +1,5 @@
 import { tr, type Lang } from '../i18n';
+import { sweepImages } from '../images';
 import { Hono } from 'hono';
 import { routerStub, startTask } from '../agent/tasks';
 import type { UserProfile, WorkerEnv } from '../types';
@@ -81,6 +82,7 @@ spaceRoutes.delete('/spaces/:id', async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
   await new SpaceStore(c.env.DB).remove(user.id, id);
+  c.executionCtx.waitUntil(sweepImages(c.env).catch((err) => console.warn('image sweep failed', err)));
   await routerStub(c.env, user.id).broadcast({ type: 'space_deleted', id }).catch(() => {});
   return c.json({ ok: true });
 });

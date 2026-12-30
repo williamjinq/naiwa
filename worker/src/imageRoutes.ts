@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { tr, type Lang } from './i18n';
 import { getImage, MAX_IMAGE_UPLOAD, saveImageBytes } from './images';
+import { describeGarment } from './spaces/photos';
 import type { UserProfile, WorkerEnv } from './types';
 
 /** Pictures for spaces and cards. An id that isn't this user's is a 404, like one that never existed. */
@@ -33,4 +34,12 @@ imageRoutes.get('/images/:id', async (c) => {
       ...(img.credit ? { 'X-Naiwa-Credit': encodeURIComponent(JSON.stringify(img.credit)) } : {}),
     },
   });
+});
+
+/** Names a garment the user added to a wardrobe: { name, category, color }, empty where the model can't tell. */
+imageRoutes.post('/images/:id/describe', async (c) => {
+  const b = (await c.req.json().catch(() => ({}))) as { categories?: unknown };
+  const categories = (Array.isArray(b.categories) ? b.categories : []).filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim().slice(0, 40)).slice(0, 20);
+  const said = await describeGarment(c.env, c.get('user').id, c.req.param('id'), categories, c.get('lang'));
+  return said ? c.json(said) : c.json({ error: 'image not found' }, 404);
 });

@@ -419,6 +419,107 @@ test('pictures: kept per user, raster only', { timeout: 60_000 }, async () => {
   for (const [bytes, type] of [['<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>', 'image/svg+xml'], ['<svg/>', 'image/png'], ['', 'image/png']]) assert.equal((await send(bytes, token, type)).status, 400);
 });
 
+test('a space made of parts: photos by id, days, stops and clothes work, and nothing gets out', { timeout: 90_000 }, async (t) => {
+  const { demoData } = await import('../../worker/scripts/space-demo/data.mts');
+  const demo = JSON.parse(readFileSync(fileURLToPath(new URL('../../ios/Naiwa/Resources/SpaceDemo/SpaceDemo.json', import.meta.url)), 'utf8')) as { page: { zh: string }; bodies: Record<'trip' | 'wardrobe', string> };
+  const render = (body: string, data: unknown) => demo.page.zh.replaceAll('@@LIGHT@@', '#000').replaceAll('@@DARK@@', '#fff').replace('@@DATA@@', () => JSON.stringify(data)).replace('@@BODY@@', () => body);
+  const { trip, wardrobe } = demoData(0);
+  const photos = [...new Set(JSON.stringify([trip, wardrobe]).match(/img_[a-z0-9]{10}/g))].map((id) => ({ id, width: 600, height: 400 }));
+
+  const { hostKey } = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')) as { hostKey: string };
+  const check = async (html: string, known = photos) => (await (await fetch(`http://127.0.0.1:${PORT + 2}/space/check`, { method: 'POST', headers: { 'X-Naiwa-Key': hostKey }, body: JSON.stringify({ html, photos: known }) })).json()) as { problems: string[]; warnings: string[]; summary: string; text: string };
+  const tripCheck = await check(render(demo.bodies.trip, trip));
+  assert.deepEqual([tripCheck.problems, tripCheck.warnings.filter((w) => !/saved anything/.test(w))], [[], []]);
+  const clothesCheck = await check(render(demo.bodies.wardrobe, wardrobe));
+  assert.deepEqual([clothesCheck.problems, clothesCheck.warnings], [[], []]);
+  assert.deepEqual((await check(render(demo.bodies.wardrobe, { ...wardrobe, items: [], outfits: [] }))).problems, [], 'an empty wardrobe');
+  assert.match((await check(render(demo.bodies.trip, trip), [])).problems.join(), /without a photo/);
+
+  // A page that tries every way out, next to a server that would see it.
+  const hits: string[] = [];
+  const outside = createServer((req, res) => { hits.push(req.url!); res.end(); });
+  await new Promise<void>((r) => outside.listen(0, '127.0.0.1', r));
+  const to = `http://127.0.0.1:${(outside.address() as { port: number }).port}`;
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, timeout: 20_000 });
+  t.after(async () => { outside.close(); await browser.close(); });
+  const open = async (html: string) => {
+    const page = await browser.newPage({ viewport: { width: 402, height: 874 } });
+    const posts: Array<{ type: string; kind?: string; url?: string; token?: string; ops?: unknown[] }> = [];
+    await page.exposeFunction('__post', (m: (typeof posts)[number]) => void posts.push(m));
+    await page.addInitScript('window.webkit = { messageHandlers: { naiwa: { postMessage: (m) => window.__post(JSON.parse(JSON.stringify(m))) } } }');
+    page.on('dialog', (d) => void d.accept());
+    await page.setContent(html);
+    await page.waitForTimeout(150);
+    return { page, posts };
+  };
+  const sneaky = await open(render(`<img src="${to}/img"><link rel="stylesheet" href="${to}/css"><style>body{background:url(${to}/bg)}</style><iframe src="${to}/frame"></iframe><form id="f" action="${to}/form"></form>
+    <script>naiwa.render(() => {}); fetch('${to}/fetch').catch(() => {}); navigator.sendBeacon('${to}/beacon'); try { new WebSocket('${to.replace('http', 'ws')}/ws') } catch {} document.getElementById('f').submit();</script>`, trip));
+  await sneaky.page.waitForTimeout(500);
+  assert.deepEqual(hits, []);
+
+  const { page, posts } = await open(render(demo.bodies.trip, trip));
+  const text = () => page.locator('body').innerText();
+  assert.equal(posts.find((p) => p.type === 'header')?.kind, 'cover');
+  assert.match(await text(), /安静的寺院，早点去/);
+  assert.equal(await page.locator('.nw-pin').count(), 3);
+  await page.locator('.nw-days button').nth(3).click();
+  assert.match(await text(), /平等院/);
+  assert.doesNotMatch(await text(), /东福寺/);
+  await page.locator('.nw-stop').first().click();
+  await page.locator('.nw-sheet .primary').click();
+  await page.waitForTimeout(50);
+  assert.match(posts.find((p) => p.type === 'open')!.url!, /^https:\/\/maps\.apple\.com\/\?daddr=34\.88\d+%2C135\.80\d+&q=/);
+  // "Day four is too full", said in chat: the open page follows, on the day and in the sheet the user is looking at.
+  const lighter = { ...trip, days: trip.days.map((d) => (d.id === 'd4' ? { ...d, stops: d.stops.filter((s) => s.id !== 'inari').map((s) => (s.id === 'byodo' ? { ...s, time: '10:15' } : s)) } : d)) };
+  await page.evaluate((d) => (window as unknown as { __naiwa: { receive(d: unknown, rev: number): void } }).__naiwa.receive(d, 2), lighter);
+  assert.equal(await page.locator('.nw-stop').count(), 2);
+  assert.match(await page.locator('.nw-sheet').innerText(), /10:15/);
+  await page.close();
+
+  const closet = await open(render(demo.bodies.wardrobe, wardrobe));
+  await closet.page.locator('.nw-chips button', { hasText: '鞋' }).click();
+  assert.equal(await closet.page.locator('.nw-tiles button').count(), 2);
+  await closet.page.locator('.nw-chips button').first().click();
+  await closet.page.locator('.nw-add').first().click();
+  await closet.page.waitForTimeout(50);
+  const asked = closet.posts.find((p) => p.type === 'photos')!;
+  const give = (got: object) => closet.page.evaluate(([token, x]) => (window as unknown as { __naiwa: { photo(t: unknown, x: unknown): void } }).__naiwa.photo(token, x), [asked.token, got] as const);
+  await give({ key: 'new1', photo: 'img_newphoto01' });
+  assert.match(await closet.page.locator('.nw-tiles').innerText(), /认一下/);
+  await give({ key: 'new1', name: '亚麻衬衫', category: '上衣', color: '白' });
+  assert.match(await closet.page.locator('.nw-tiles').innerText(), /亚麻衬衫/);
+  // Deleting a coat takes it out of the outfit as well.
+  await closet.page.locator('.nw-tiles button', { hasText: '羊毛大衣' }).click();
+  await closet.page.locator('.nw-sheet .bad').click();
+  await closet.page.waitForTimeout(250);
+  const { applyOps } = await import('../../worker/src/spaces/ops.ts');
+  const after = applyOps(wardrobe, closet.posts.flatMap((p) => p.ops ?? []) as Parameters<typeof applyOps>[1]).data as typeof wardrobe;
+  assert.deepEqual(after.items.at(-1), { id: 'new1', name: '亚麻衬衫', photo: 'img_newphoto01', category: '上衣', color: '白' });
+  assert.ok(!JSON.stringify(after).includes('demo00coat'));
+  assert.equal(after.outfits[0].items.length, 3);
+  await closet.page.close();
+});
+
+test('pictures a space no longer uses are swept after a few days, and only those', { timeout: 60_000 }, async () => {
+  const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const add = async (scope: string) => ((await (await fetch(`${base}/api/images${scope}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/png' }, body: dot })).json()) as { image: { id: string } }).image.id;
+  const [used, unused, other] = [await add('?scope=space'), await add('?scope=space'), await add('')];
+  const make = async (title: string, note: string) => ((await (await api('/api/spaces', { method: 'POST', body: JSON.stringify({ title, data: { items: [{ id: 'a', title: 'x', note }] } }) })).json()) as { space: { id: string } }).space.id;
+  const keep = await make('keep', used);
+  const status = async (id: string) => (await api(`/api/images/${id}`)).status;
+  // Deleting a space looks for pictures nobody uses.
+  const sweep = async () => { await api(`/api/spaces/${await make('gone', '')}`, { method: 'DELETE' }); await new Promise((r) => setTimeout(r, 400)); };
+  await sweep();
+  assert.deepEqual([await status(used), await status(unused), await status(other)], [200, 200, 200], 'not at once');
+  const dir = join(home, 'data/v3/d1/miniflare-D1DatabaseObject');
+  const db = new DatabaseSync(join(dir, readdirSync(dir).find((n) => n.endsWith('.sqlite') && n !== 'metadata.sqlite')!), { timeout: 5000 });
+  db.prepare('UPDATE images SET unused_at = ? WHERE unused_at IS NOT NULL').run(new Date(Date.now() - 4 * 86_400_000).toISOString());
+  db.close();
+  await sweep();
+  assert.deepEqual([await status(used), await status(unused), await status(other)], [200, 404, 200]);
+  await api(`/api/spaces/${keep}`, { method: 'DELETE' });
+});
+
 test('saved items: the whole set each time, per user, and a card links only to what is real', { timeout: 60_000 }, async () => {
   const put = (body: unknown, as = token) =>
     fetch(`http://127.0.0.1:${PORT + 1}/api/saved`, { method: 'PUT', headers: { Authorization: `Bearer ${as}`, 'X-Naiwa-Language': language }, body: typeof body === 'string' ? body : JSON.stringify(body) });

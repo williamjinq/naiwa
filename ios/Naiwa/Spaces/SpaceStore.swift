@@ -77,12 +77,16 @@ final class SpaceStore {
         spaces = []; prompts = [:]; dismissed = []; queue = []; deferred = [:]
         loaded = false; offline = nil
         folder = nil
+        SpacePhotos.shared.folder = nil
+        SpacePhotos.shared.isDemo = store.isDemo
+        SpacePhotos.shared.client = { [weak store] in store?.client }
         guard let user else { return }
         if store.isDemo { spaces = SpaceDemo.spaces; loaded = true; return }
         let key = SHA256.hash(data: Data(user.utf8)).map { String(format: "%02x", $0) }.joined()
         let dir = URL.applicationSupportDirectory.appendingPathComponent("Spaces/" + key)
         try? FileManager.default.createDirectory(at: dir.appendingPathComponent("pages"), withIntermediateDirectories: true)
         folder = dir
+        SpacePhotos.shared.folder = dir.appendingPathComponent("photos")
         if let data = try? Data(contentsOf: dir.appendingPathComponent("spaces.json")), let disk = try? JSONDecoder().decode(Disk.self, from: data) {
             spaces = disk.spaces; queue = disk.queue; prompts = disk.prompts; dismissed = disk.dismissed
             loaded = !spaces.isEmpty
@@ -105,6 +109,7 @@ final class SpaceStore {
             spaces.removeAll { !ids.contains($0.id) }
             sort()
             save()
+            prunePhotos()
         } catch {
             guard user == account, !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
             offline = FriendlyError.message(for: error)
@@ -298,6 +303,13 @@ final class SpaceStore {
         keep(page: page, for: id)
         save()
         return page
+    }
+
+    /// A photo lives as long as some space's data, page or unsent edit mentions it.
+    private func prunePhotos() {
+        let waiting = (try? JSONEncoder().encode(queue)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        let text = spaces.map { $0.data.json + (cachedPage($0.id)?.html ?? "") }.joined(separator: " ") + waiting
+        SpacePhotos.shared.prune(keeping: Set(SpacePhotos.ids(in: text)))
     }
 
     private func pageFile(_ id: String) -> URL? {

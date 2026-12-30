@@ -4,7 +4,10 @@ import { Computer } from '../computer/mac';
 import { computerEnabled } from '../computer/sessions';
 import type { ToolExecutionResult, ToolSpec } from '../tools';
 import type { SpaceRef, ToolEvent, WorkerEnv } from '../types';
+import { imageIdsIn, ownImages } from '../images';
+import { TRIP_PAGE, WARDROBE_PAGE } from './examples';
 import { applyOps, parseOps } from './ops';
+import { FIND_PHOTOS, findPhotos } from './photos';
 import { renderSpacePage } from './runtime';
 import { MAX_SPACE_HTML, spaceColor, SpaceStore, type Space } from './store';
 
@@ -22,7 +25,7 @@ ${space ? `Change the user's space "${space.title}" (${space.id}): read_space fi
 What they want:
 ${request}
 
-Write everything in it (title, labels, buttons, data, the tile line) in English, unless the request is in another language. If it needs real information to be useful (places, prices, times, course material), look that up first and put what you find in data. When it's done, the final report is one or two sentences: what you made and how to use it.`;
+Write everything in it (title, labels, buttons, data, the tile line) in English, unless the request is in another language. If it needs real information to be useful (places, prices, times, course material), look that up first and put what you find in data. Trips and places are easier to recognise with photos (find_photos). When it's done, the final report is one or two sentences: what you made and how to use it.`;
   }
   return `${buildMarker(space?.id)}
 ${space ? `改一下用户的空间「${space.title}」(${space.id})：先 read_space，再用 update_space 改。用户已经填进去的数据要保留。` : '给用户做一个空间（手机里的小应用），用 create_space。'}
@@ -30,7 +33,7 @@ ${space ? `改一下用户的空间「${space.title}」(${space.id})：先 read_
 要求：
 ${request}
 
-需要真实信息（地点、价格、时间、课程内容）才有用的，先查再做，把查到的内容放进 data。做好以后，最终报告只用一两句话说清楚做了什么、怎么用。`;
+需要真实信息（地点、价格、时间、课程内容）才有用的，先查再做，把查到的内容放进 data。行程、地点这类配上照片（find_photos）更好认。做好以后，最终报告只用一两句话说清楚做了什么、怎么用。`;
 }
 
 export const spaceRef = (s: Space): SpaceRef => ({ id: s.id, title: s.title, symbol: s.symbol, color: s.color });
@@ -66,28 +69,46 @@ const OPS = {
 const EDIT_DATA: ToolSpec = {
   name: 'edit_space_data',
   description:
-    "Change what's in a space: tick something off, add an entry, fix a number. Read it first with read_space so ids and field names match. The user's open page updates by itself.",
+    "Change what's in a space: tick something off, add an entry, move or drop a stop, plan outfits, fix a number. Read it first with read_space so ids and field names match. The user's open page updates by itself. A new stop or thing that others have photos for: find_photos first. When a day is too full, drop or move the least important stops and keep the times realistic. An outfit's items are ids of clothes in that same space.",
   parameters: { type: 'object', properties: { id: { type: 'string' }, ops: OPS }, required: ['id', 'ops'] },
 };
 
-const HTML_GUIDE = `The page: an HTML fragment (markup, one <script>, a <style> only for what the ready styles lack) inside a ready-made shell, in a phone-width web view under a native title bar that already shows the title (don't repeat it as a heading).
-It is an app, not an article: big tap targets, the main number or next step on top, input at hand. Everything the user can see changing must be stored in data.
+const HTML_GUIDE = `The page: an HTML fragment (markup, one <script>, a <style> only for what is missing here) inside a ready-made shell, in a phone-width web view.
+It is an app, not an article: big tap targets, the main thing on top, input at hand. Everything the user can see changing must be stored in data.
 
-No network at all: no fetch, external scripts, fonts, images or localStorage. Draw with CSS, inline SVG or text. No emoji as decoration, no sparkle icons.
+No network at all: no fetch, external scripts, fonts or localStorage. Photos are ids (img_…) from find_photos or the user; never write an image URL or make up an id. No emoji as decoration, no sparkle icons.
 
 Global \`naiwa\`:
 - naiwa.data: the live state object, starting as the \`data\` you pass. Change it in place, then call naiwa.save(): it is stored, synced, and the page is redrawn.
-- naiwa.render(fn): fn draws everything from naiwa.data. It runs at start, after every save(), and when the data changed elsewhere (you edited it from chat). Never keep a copy of the data outside naiwa.data; keep only view state (selected tab) in variables, and call naiwa.render() with nothing to redraw after changing it.
+- naiwa.render(fn): fn draws everything from naiwa.data. It runs at start, after every save(), and when the data changed elsewhere (you edited it from chat). Never keep a copy of the data outside naiwa.data; keep only view state in variables, and call naiwa.render() with nothing to redraw after changing it.
 - naiwa.on(name, (el, event) => …): handles elements with data-act="name", including ones drawn later. Fires on click; for input/select/textarea/checkbox on change; for form on submit (default prevented). Put ids in data-id.
-- naiwa.esc(text): escape before putting any data in innerHTML. naiwa.id(): a new id. 
+- naiwa.esc(text): escape before putting any data in innerHTML. naiwa.id(): a new id. naiwa.img(photo): a photo's src for an <img> of your own.
 - naiwa.summary(text): one live line for its tile, ≤ 20 characters, e.g. "3/12 已收好". Call it in render.
-- naiwa.haptic('light' | 'success'), naiwa.open(httpsUrl), naiwa.ask(text): puts text in the chat box, for "让奶蛙…" buttons.
+- naiwa.haptic('light' | 'success'), naiwa.open(httpsUrl), naiwa.openSpace(id), naiwa.ask(text): puts text in the chat box, for "让奶蛙…" buttons.
+
+Ready parts, naiwa.ui: designed for this app, tested, taps included. Use them whenever one fits, and add your own markup around them only for what they don't cover. Each returns HTML for innerHTML and escapes what you pass:
+- cover({photo, title, note}): full-width header with a photo. title({title, note, action}): plain large header; action is HTML such as add(…). At most one of them, first on the page; it replaces the app's title bar. Without either, the bar already shows the title, so don't repeat it.
+- days(key, days): day picker; a day is {id, date:'YYYY-MM-DD', …}. naiwa.pick(key, days) is the chosen one (today, or the first, until they choose).
+- map(stops, {water}): a drawn map of numbered photo pins and the route between them; a pin opens Apple Maps. stops(stops): cards with photo, note and time; a tap shows details and directions. A stop is {id, time:'9:00', title, note, detail?, address?, photo?, lat?, lng?}: note is one short line, detail anything longer. water: [[[lat,lng],…],…], only for a real river or coast whose course you know. Also good for a walk, a food crawl or viewings.
+- chips(key, items, field): filter by a field, with counts; naiwa.only(key, items, field) is what to show. Or chips(key, [{id, label, count?}]) with naiwa.view[key].
+- tiles(items, {edit:'items'}): grid of pictures with names ({id, name, photo, note?}); edit names the list in data, so a tap can rename, sort and delete. Or {act:'name'} for your own tap; fit:'contain' for cut-outs, columns:2.
+- outfits(outfits, items, {trip}): a row of cards, each up to four pictures; an outfit is {id, date?, title?, note, items:[item ids]}; trip is the id of the trip space it is for.
+- add('items'): button that adds clothes to that list from the camera or photos: the app cuts each one out and fills in {id, photo, name, category, color} by itself; {clothes:false, label} adds plain photos.
+- ask(label, text): a naiwa.ask button.
 
 Data rules: lists are arrays of objects each with a unique string \`id\` (edits are matched by it), dates 'YYYY-MM-DD', numbers as numbers. Totals and counts are computed in render, not stored. Handle empty lists and missing fields.
 
 Ready styles (light and dark handled): elements h1–h3, button (.primary, .plain, .small for a short label inside a card, .icon for a × or ⋯ with an aria-label), .seg around 2–4 buttons (.on) for switching views, input, select, textarea, input[type=checkbox] (round); classes .card .row .grow .list .grid (2 columns) .chips .chip(.on) .num (big number) .muted .small .done .good .bad .bar><i style="width:40%"> .empty; colours var(--bg|--card|--ink|--soft|--line|--fill|--accent|--on-accent|--good|--bad). Use these instead of fixed colours, so dark mode works.
 
-Shape of a script:
+A trip, whole (use it as it is for one; look up the places, then find_photos for the stops and the cover; the coordinates it returns are the ones to use):
+${TRIP_PAGE}
+data: {"title":"Kyoto, 5 days","note":"Dec 23 to 27","photo":"img_…","days":[{"id":"d1","date":"2026-12-23","title":"what this day is about, in a few words","stops":[…]}]}. Three or four stops a day, near each other, each with a time.
+
+A wardrobe, whole:
+${WARDROBE_PAGE}
+data: {"text":{"title":"My wardrobe","count":" pieces","from":", recognised from your photos","outfits":"What to wear each day","ask":"Pick outfits for me","askText":"Plan this week's outfits from my wardrobe","empty":"Take a photo of each piece, or pick some you have."},"items":[],"outfits":[]}, text in the user's language. Items start empty unless you were given photos: only the user adds clothes. Outfits are filled in later from chat out of the items that are there; for a trip, one per day with that day's date, a note on why (weather, what they do that day), and "trip" set to the trip space's id.
+
+Shape of a script without parts:
 const d = naiwa.data; let tab = 'all';
 naiwa.render(() => { document.getElementById('list').innerHTML = d.items.map(x => \`<div class="row"><input type="checkbox" data-act="toggle" data-id="\${naiwa.esc(x.id)}" \${x.done ? 'checked' : ''}><span class="grow">\${naiwa.esc(x.title)}</span></div>\`).join(''); naiwa.summary(…); });
 naiwa.on('toggle', el => { const x = d.items.find(i => i.id === el.dataset.id); x.done = el.checked; naiwa.save(); });`;
@@ -128,16 +149,17 @@ const UPDATE: ToolSpec = {
 };
 
 /** For background tasks. */
-export const SPACE_TOOLS: ToolSpec[] = [READ, EDIT_DATA, CREATE, UPDATE];
+export const SPACE_TOOLS: ToolSpec[] = [READ, EDIT_DATA, FIND_PHOTOS, CREATE, UPDATE];
 
 /** For the chat: reading and small edits happen on the spot; building goes to a task. */
 export const ROUTER_SPACE_TOOLS: ToolSpec[] = [
   READ,
   EDIT_DATA,
+  FIND_PHOTOS,
   {
     name: 'build_space',
     description:
-      "Make a space (a small app of the user's own, kept in the 空间 tab) or change how an existing one looks or works. A background task builds it and it comes back to this chat. For something they will come back to and tick, fill in or track: a packing list, a trip board, splitting bills, a habit or reading tracker, a study plan.",
+      "Make a space (a small app of the user's own, kept in the 空间 tab) or change how an existing one looks or works. A background task builds it and it comes back to this chat. For something they will come back to and tick, fill in or track: a packing list, a trip board with a map and photos, a wardrobe with outfits, splitting bills, a habit or reading tracker, a study plan.",
     parameters: {
       type: 'object',
       properties: {
@@ -171,12 +193,17 @@ export async function executeSpaceTool(
     output,
   });
   try {
+    if (name === 'find_photos') {
+      const out = await findPhotos(env, userId, args);
+      return { event: { id: shortId('tool'), name, label: t('找了照片', 'Looked for photos'), status: 'done', detail: t(`找到 ${out.found} 张`, `${out.found} found`), color: 'sky' }, output: out };
+    }
     if (name === 'create_space') {
       const data = objectArg(args.data);
       const html = cleanHtml(args.html);
+      await knownPhotos(env, userId, data, html);
       const title = String(args.title ?? '').trim();
       if (!title) throw new Error('title is required');
-      const check = await checkPage(env, ctx.taskId, { title, color: args.color, html, data }, lang);
+      const check = await checkPage(env, userId, ctx.taskId, { title, color: args.color, html, data }, lang);
       if (check.problems.length) return rejected(name, check, lang);
       const space = await store.create(userId, { title, symbol: args.symbol, color: args.color, html, data, summary: check.summary, taskId: ctx.taskId });
       ctx.onChange(space);
@@ -194,10 +221,18 @@ export async function executeSpaceTool(
     const ops = args.ops === undefined ? [] : parseOps((Array.isArray(args.ops) ? args.ops : []).map(jsonValue));
     if (name === 'edit_space_data') {
       if (!ops.length) throw new Error('ops is empty');
+      await knownPhotos(env, userId, ops);
       const res = (await store.update(userId, id, { ops }))!;
       ctx.onChange(res.space);
       if (res.skipped.length === ops.length) throw new Error(`Nothing matched: ${res.skipped.join('; ')}. Read the space again for its ids and fields.`);
-      return done(t('改了空间', 'Updated a space'), res.space, { ok: true, ...(res.skipped.length ? { notFound: res.skipped } : {}), data: res.space.data });
+      // A wardrobe planned for this trip has outfits for its days.
+      const linked = (await store.list(userId)).filter((s) => s.id !== id && s.data.trip === id).map((s) => `${s.title} (${s.id})`);
+      return done(t('改了空间', 'Updated a space'), res.space, {
+        ok: true,
+        ...(res.skipped.length ? { notFound: res.skipped } : {}),
+        ...(linked.length ? { linked, note: "These spaces follow this one's days: if days were added, dropped or changed character, update them too." } : {}),
+        data: res.space.data,
+      });
     }
 
     let html = args.html === undefined || args.html === '' ? cur.html : cleanHtml(args.html);
@@ -209,8 +244,9 @@ export async function executeSpaceTool(
     }
     html = cleanHtml(html);
     const preview = applyOps(cur.data, ops);
+    await knownPhotos(env, userId, ops, html);
     if (preview.skipped.length) throw new Error(`Not found in the data: ${preview.skipped.join('; ')}`);
-    const check = await checkPage(env, ctx.taskId, { title: cur.title, color: args.color ?? cur.color, html, data: preview.data }, lang);
+    const check = await checkPage(env, userId, ctx.taskId, { title: cur.title, color: args.color ?? cur.color, html, data: preview.data }, lang);
     if (check.problems.length) return rejected(name, check, lang);
     const res = (await store.update(userId, id, {
       title: args.title === undefined ? undefined : String(args.title),
@@ -249,12 +285,22 @@ function rejected(name: string, check: PageCheck, lang: Lang): ToolExecutionResu
   };
 }
 
+/** An id the model made up would be a blank square for good. */
+async function knownPhotos(env: WorkerEnv, userId: string, data: unknown, html = ''): Promise<void> {
+  const ids = [...new Set([...[...JSON.stringify(data).matchAll(/"(img_[^"\\]*)"/g)].map((m) => m[1]), ...imageIdsIn(html)])];
+  if (!ids.length) return;
+  const own = new Set((await ownImages(env, userId, ids)).map((x) => x.id));
+  const unknown = ids.filter((x) => !own.has(x));
+  if (unknown.length) throw new Error(`No such photo: ${unknown.slice(0, 6).join(', ')}. Use ids from find_photos or already in the space, or leave the photo out.`);
+}
+
 /** Runs the page once in a headless Chrome on the Mac: does it start, show something, and survive every button? */
-async function checkPage(env: WorkerEnv, taskId: string | undefined, page: { title: string; color: unknown; html: string; data: Record<string, unknown> }, lang: Lang): Promise<PageCheck> {
+async function checkPage(env: WorkerEnv, userId: string, taskId: string | undefined, page: { title: string; color: unknown; html: string; data: Record<string, unknown> }, lang: Lang): Promise<PageCheck> {
   if (!computerEnabled(env)) return { problems: [], summary: '', note: {} };
   const html = await renderSpacePage({ ...page, color: spaceColor(page.color) }, lang);
+  const photos = await ownImages(env, userId, imageIdsIn(JSON.stringify(page.data) + page.html));
   try {
-    const r = await new Computer(env, taskId ?? 'space').call<{ problems: string[]; warnings: string[]; summary: string; text: string }>('POST', '/space/check', { html }, 45_000);
+    const r = await new Computer(env, taskId ?? 'space').call<{ problems: string[]; warnings: string[]; summary: string; text: string }>('POST', '/space/check', { html, photos }, 45_000);
     return { problems: r.problems, summary: r.summary, note: { ...(r.warnings.length ? { warnings: r.warnings } : {}), shows: r.text } };
   } catch (err) {
     // No Chrome, or the check itself broke: that says nothing about the page.

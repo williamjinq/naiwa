@@ -15,16 +15,25 @@ export interface SpaceCheck {
   text: string;
 }
 
-type Post = { type: string; text?: string; message?: string; ops?: unknown[] };
+/** The photos the page may show. A drawing of the same shape stands in for each. */
+export interface SpacePhoto {
+  id: string;
+  width: number;
+  height: number;
+}
+
+type Post = { type: string; text?: string; message?: string; ops?: unknown[]; token?: string };
+/** What the page gets when it asks for a photo. */
+const PICKED = 'img_testphoto0';
 
 const ORIGIN = 'http://space.invalid/';
 const MAX_PRESSES = 24;
 const BUDGET_MS = 20_000;
 
-export async function checkSpace(html: string): Promise<SpaceCheck> {
+export async function checkSpace(html: string, photos: SpacePhoto[] = []): Promise<SpaceCheck> {
   const { browser, page } = await open(html).catch(() => open(html));
   try {
-    return await inspect(page);
+    return await inspect(page, photos);
   } catch (err) {
     if (err === FROZE) return { problems: ['The page froze (an endless loop or a very slow draw).'], warnings: [], summary: '', text: '' };
     throw err;
@@ -66,16 +75,19 @@ function ask<T>(page: Page, script: string): Promise<T> {
   return Promise.race([page.evaluate(script) as Promise<T>, new Promise<never>((_, no) => (timer = setTimeout(() => no(FROZE), 4000)))]).finally(() => clearTimeout(timer));
 }
 
-async function inspect(page: Page): Promise<SpaceCheck> {
+async function inspect(page: Page, photos: SpacePhoto[]): Promise<SpaceCheck> {
   const posts: Post[] = [];
   const problems: string[] = [];
   const warnings: string[] = [];
   let doing = 'opening the page';
   await page.exposeFunction('__post', (m: Post) => {
     posts.push(m);
+    // As the app does it: the photo first, its name a moment later.
+    if (m.type === 'photos') setTimeout(() => void page.evaluate(PICK, [m.token, PICKED] as const).catch(() => {}), 0);
     if (m.type === 'error') problems.push(`While ${doing}: ${String(m.message).split('\n').slice(0, 2).join(' ').trim()}`);
   });
   await page.addInitScript('window.webkit = { messageHandlers: { naiwa: { postMessage: (m) => window.__post(JSON.parse(JSON.stringify(m))) } } }');
+  await page.addInitScript((all) => { (globalThis as Record<string, unknown>).__naiwaPhotos = all; }, Object.fromEntries([...photos, { id: PICKED, width: 600, height: 600 }].map((p) => [p.id, standIn(p)])));
   page.on('dialog', (d) => void (d.type() === 'prompt' ? d.accept('Test') : d.accept()).catch(() => {}));
   page.on('pageerror', (e) => problems.push(`While ${doing}: ${e.message}`));
 
@@ -90,6 +102,12 @@ async function inspect(page: Page): Promise<SpaceCheck> {
   if (junk) problems.push(`The page shows "${junk[0]}" at the start: …${text.slice(Math.max(0, text.indexOf(junk[0]) - 40), text.indexOf(junk[0]) + 40)}…`);
   const wide = await ask<number>(page, 'document.documentElement.scrollWidth - innerWidth');
   if (wide > 2) warnings.push(`Content is ${wide}px wider than the phone screen, so it scrolls sideways.`);
+  const headers = await ask<number>(page, 'document.querySelectorAll(".nw-cover,.nw-title").length');
+  if (headers > 1) warnings.push('It has more than one cover or title header; use one, at the top.');
+  const missing = photos.length ? await ask<number>(page, 'document.images.length') : 1;
+  if (!missing) warnings.push('Its data has photos but none is shown at the start; pass them to the parts as photo.');
+  const wrong = await ask<number>(page, `[...document.images].filter((i) => !i.getAttribute('src') || (!i.src.startsWith('data:') && !i.src.startsWith('blob:'))).length`);
+  if (wrong) problems.push(`${wrong} <img> without a photo the space has. Use naiwa.img(photo) as src, with ids from find_photos.`);
   if (!summary) warnings.push('It never called naiwa.summary(text), so its tile has no live line.');
 
   if (!problems.length) {
@@ -127,6 +145,14 @@ async function inspect(page: Page): Promise<SpaceCheck> {
   }
   return { problems: [...new Set(problems)].slice(0, 5), warnings, summary, text: text.slice(0, 700) };
 }
+
+const standIn = ({ width, height }: SpacePhoto) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${Number(width) || 600}" height="${Number(height) || 600}"><rect width="100%" height="100%" fill="#8a8"/></svg>`)}`;
+
+const PICK = ([token, photo]: readonly [string | undefined, string]) => {
+  const page = (globalThis as unknown as { __naiwa: { photo(token: string | undefined, got: object): void } }).__naiwa;
+  page.photo(token, { key: 'testpick1', photo });
+  page.photo(token, { key: 'testpick1', name: 'Test', category: 'Test', color: 'Test' });
+};
 
 const visible = async (page: Page) => (await ask<string>(page, 'document.body.innerText')).replace(/\s+/g, ' ').trim();
 
