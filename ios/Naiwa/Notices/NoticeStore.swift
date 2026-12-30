@@ -387,31 +387,34 @@ final class NoticeStore {
 
     private func loadDemo() {
         loaded = true
-        func at(_ hours: Double) -> String { ISO8601DateFormatter().string(from: Date().addingTimeInterval(hours * 3600)) }
-        scan = NoticeScan(every: .daily, running: false, lastAt: at(-1.2), error: nil)
+        // The last look, which is when its cards went up too: 10:00 today, or a little while ago before that.
+        let ten = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: Date()) ?? Date()
+        let look = ten < Date() ? ten : Date().addingTimeInterval(-4320)
+        func at(_ hours: Double) -> String { ISO8601DateFormatter().string(from: look.addingTimeInterval(hours * 3600)) }
+        scan = NoticeScan(every: .daily, running: false, lastAt: at(0), error: nil)
         guard UserDefaults.standard.string(forKey: "naiwaDemo") != "empty" else { return }
         quiet = [QuietTopic(level: "quiet", topic: String(localized: "订阅续费"), ignored: 3)]
-        let list = [
+        var list = [
             Notice(id: "n0", title: String(localized: "任天堂博物馆周六有余票了"),
                    body: String(localized: "官网今早放出一批退票，16:00 场还剩 4 张。那天你在宇治，坐 JR 一站就到。"),
                    weight: "fyi", topic: String(localized: "余票"), source: String(localized: "定时任务"),
                    action: .init(label: String(localized: "去买票"), kind: "url", value: "https://museum-tickets.nintendo.com/"),
-                   dueAt: nil, taskId: nil, status: .open, createdAt: at(-0.2), decidedAt: nil,
+                   dueAt: nil, taskId: nil, status: .open, createdAt: at(0), decidedAt: nil,
                    image: .init(id: "demo:NoticeMuseum", width: 960, height: 570, credit: "Nagomijirap · CC BY-SA 4.0"),
                    routine: .init(name: String(localized: "看任天堂博物馆余票"), intervalMinutes: 1440, watch: String(localized: "任天堂博物馆有余票")),
-                   checks: [.init(at: at(-48.2), outcome: "miss", result: String(localized: "没有余票")),
-                            .init(at: at(-24.2), outcome: "miss", result: String(localized: "没有余票")),
-                            .init(at: at(-0.2), outcome: "hit", result: String(localized: "余 4 张"))]),
+                   checks: [.init(at: at(-48), outcome: "miss", result: String(localized: "没有余票")),
+                            .init(at: at(-24), outcome: "miss", result: String(localized: "没有余票")),
+                            .init(at: at(0), outcome: "hit", result: String(localized: "余 4 张"))]),
             Notice(id: "n1", title: String(localized: "护照下个月到期，早于你的东京行程"),
                    body: String(localized: "日本要求入境时护照有效。加急换发大约 7 个工作日，这周约上还来得及。"),
                    weight: "urgent", topic: String(localized: "证件到期"), source: String(localized: "证件夹 · 日历"),
                    action: .init(label: String(localized: "让奶蛙帮我约"), kind: "chat", value: String(localized: "帮我查一下最近能约到的护照换发时间，要赶在东京行程之前拿到。")),
-                   dueAt: at(24 * 27), taskId: nil, status: .open, createdAt: at(-1.2), decidedAt: nil),
+                   dueAt: at(24 * 27), taskId: nil, status: .open, createdAt: at(0), decidedAt: nil),
             Notice(id: "n2", title: String(localized: "周四 14:30 有两个会撞了"),
                    body: String(localized: "「产品评审」和「和 Lisa 1:1」都在 14:30。Lisa 那场是你发起的，挪起来容易些。"),
                    weight: "fyi", topic: String(localized: "日程冲突"), source: String(localized: "Google 日历"),
                    action: .init(label: String(localized: "挪一下 1:1"), kind: "chat", value: String(localized: "把周四和 Lisa 的 1:1 挪到 15:30。")),
-                   dueAt: nil, taskId: nil, status: .open, createdAt: at(-1.2), decidedAt: nil),
+                   dueAt: nil, taskId: nil, status: .open, createdAt: at(0), decidedAt: nil),
             Notice(id: "n3", title: String(localized: "「比价 AirPods」没做成"),
                    body: String(localized: "商家页面打不开，换个说法再试试。"),
                    weight: "fyi", topic: String(localized: "任务失败"), source: String(localized: "后台任务"),
@@ -421,6 +424,14 @@ final class NoticeStore {
                    weight: "fyi", topic: String(localized: "邮件待回"), source: "Gmail", action: nil,
                    dueAt: nil, taskId: nil, status: .done, createdAt: at(-60), decidedAt: at(-40)),
         ]
+        // `-naiwaDemoNotice n1` starts the stack at that card; `plain` shows the first one without its picture, with a failed check.
+        switch UserDefaults.standard.string(forKey: "naiwaDemoNotice") {
+        case "plain":
+            list[0].image = nil
+            list[0].checks?[1] = .init(at: at(-24), outcome: "failed", result: String(localized: "官网打不开"))
+        case let id?: list = Array(list.drop { $0.id != id })
+        case nil: break
+        }
         all = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
     }
 }

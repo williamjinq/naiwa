@@ -7259,6 +7259,23 @@
         }
       }
     },
+    "官网打不开": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Site down"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "官网打不开"
+          }
+        }
+      }
+    },
     "定时": {
       "extractionState": "manual",
       "localizations": {
