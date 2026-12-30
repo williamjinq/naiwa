@@ -88,6 +88,8 @@ struct RoutineRun: Identifiable, Codable, Hashable {
     let output: String
     let startedAt: String
     let finishedAt: String?
+    /// What it found, for a routine that waits for something. Missing on older servers.
+    var check: Notice.Check?
 }
 
 struct ToolEvent: Identifiable, Codable, Hashable {

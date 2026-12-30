@@ -155,11 +155,11 @@ export class NoticeStore {
     return Number(row?.n ?? 0);
   }
 
-  /** The card for the same thing: the same key, or the very same title. */
+  /** The card for the same thing: the same key, or the very same title. A routine's find goes by key alone: sold out and back again is news under the same title. */
   async find(userId: string, input: NoticeInput): Promise<NoticeWithKey | null> {
     const row = await this.db
       .prepare(
-        `SELECT ${CARD} FROM notices WHERE user_id = ?1 AND (dedupe_key = ?2 OR (title = ?3 AND created_at > ?4))
+        `SELECT ${CARD} FROM notices WHERE user_id = ?1 AND (dedupe_key = ?2 OR (?2 NOT LIKE 'watch:%' AND title = ?3 AND created_at > ?4))
          ORDER BY dedupe_key = ?2 DESC, created_at DESC LIMIT 1`,
       )
       .bind(userId, input.key, input.title, new Date(Date.now() - 14 * 86_400_000).toISOString())

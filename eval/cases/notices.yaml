@@ -37,3 +37,12 @@
     - type: javascript
       value: file://asserts.ts:check
       config: { notCalled: [add_notice, delegate_task], maxBubbles: 3 }
+
+- description: 在等一件事发生 → 定时任务带 watch，等到了才出声
+  metadata: { suite: notices }
+  vars:
+    message: 帮我每天看看任天堂博物馆有没有票
+  assert:
+    - type: javascript
+      value: file://asserts.ts:check
+      config: { called: [create_routine], notCalled: [add_notice, delegate_task], maxBubbles: 2, args: { create_routine: { watch: '票', intervalMinutes: '1440' } } }

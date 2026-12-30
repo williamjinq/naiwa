@@ -661,14 +661,20 @@ test('a routine that waits for something stays quiet, keeps every result, and ra
   assert.deepEqual(up.map((c) => [c.title, c.body]), [['看余票：余 6 张', '周日有 6 张。']]);
   assert.deepEqual(results(up[0]), [['hit', '余 1 张'], ['miss', '没有余票'], ['hit', '余 6 张']]);
 
+  // Handled, gone, and back under the very same words: still news, and it takes the place of nothing.
+  assert.equal((await api(`/api/notices/${up[0].id}`, { method: 'POST', body: '{"outcome":"dismissed"}' })).status, 200);
+  await run(report('nothing', '没有余票'), '没有。');
+  await run(report('found', '余 6 张'), card('周六有余票了！'), '有了。');
+  assert.deepEqual((await cards()).map((c) => c.title), ['周六有余票了！']);
+
   // The run breaks: failed, on the card too, never "nothing".
   modelDown = true;
   const broken = await run('');
   modelDown = false;
   assert.deepEqual([broken.status, broken.check?.outcome], ['failed', 'failed']);
   up = await cards();
-  assert.deepEqual(results(up.find((c) => c.title === '看余票：余 6 张')!).at(-1), ['failed', '']);
+  assert.deepEqual(results(up.find((c) => c.title === '周六有余票了！')!).at(-1), ['failed', '']);
   // Every run is on record, as it was.
   const { runs } = (await (await api('/api/runs')).json()) as { runs: Run[] };
-  assert.deepEqual(runs.filter((r) => r.routineId === routine.id).map((r) => r.check!.outcome).reverse(), ['miss', 'miss', 'failed', 'failed', 'hit', 'hit', 'hit', 'miss', 'hit', 'failed']);
+  assert.deepEqual(runs.filter((r) => r.routineId === routine.id).map((r) => r.check!.outcome).reverse(), ['miss', 'miss', 'failed', 'failed', 'hit', 'hit', 'hit', 'miss', 'hit', 'miss', 'hit', 'failed']);
 });
