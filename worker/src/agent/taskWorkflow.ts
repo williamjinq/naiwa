@@ -8,7 +8,8 @@ import { personalInfoPromptSection } from '../personalInfo';
 import { resolveEffectiveBrain } from '../llm';
 import { formatLocal, type ToolExecutionResult, type ToolSpec } from '../tools';
 import { patrolEnded, patrolPrompt, patrolToolkit } from '../notices/scan';
-import { ADD_NOTICE, executeNoticeTool, noticeTaskEnded, NOTICE_TOOLS, TASK_ERRORS } from '../notices/tools';
+import { CHECK_TOOL, checkOwes, checkRun, executeCheckTool, REPORT_CHECK } from '../notices/checks';
+import { ADD_NOTICE, executeNoticeTool, noticeTaskEnded, TASK_ERRORS, TASK_NOTICE_TOOL } from '../notices/tools';
 import type { ToolEvent, WorkerEnv } from '../types';
 import { executeSpaceTool, isSpaceTool, SPACE_TOOLS } from '../spaces/tools';
 import { executeCalls, type LoopToolkit } from './loop';
@@ -109,6 +110,10 @@ export interface WorkerRole {
   canSpawn: boolean;
   /** The patrol for 留意: read-only tools, a prompt of its own, no slot, never shown as a task. */
   scan?: boolean;
+  /** A run of a recurring routine: it can record what it found. */
+  check?: boolean;
+  /** Part of a routine's run: it reports to its parent, and only the parent raises cards. */
+  noCards?: boolean;
 }
 
 export interface TaskMeta {
@@ -117,6 +122,7 @@ export interface TaskMeta {
   routineId: string | null;
   runId: string | null;
   origin: 'chat' | 'routine' | 'scan';
+  check?: boolean;
   /** Missing on tasks started before the app said its language. */
   lang?: Lang;
 }
@@ -158,9 +164,10 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
     try {
       meta = JSON.parse(
         await step.do('meta', async () => {
-          const [t, lang] = await Promise.all([tasks.get(userId, taskId), userLang(env.DB, userId)]);
+          const [t, lang, run] = await Promise.all([tasks.get(userId, taskId), userLang(env.DB, userId), checkRun(env.DB, userId, taskId)]);
           return JSON.stringify({
             lang,
+            check: !!run,
             brief: t?.brief ?? '', parentId: t?.parentId ?? null, routineId: t?.routineId ?? null, runId: t?.runId ?? null, origin: t?.origin ?? 'chat' });
         }),
       ) as TaskMeta;
@@ -169,7 +176,7 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
       const scan = meta.origin === 'scan';
       const role: WorkerRole = scan
         ? { canAsk: false, canSpawn: false, scan }
-        : { canAsk: !meta.parentId && meta.origin !== 'routine', canSpawn: !meta.parentId };
+        : { canAsk: !meta.parentId && meta.origin !== 'routine', canSpawn: !meta.parentId, check: meta.check, noCards: !!meta.parentId && meta.origin === 'routine' };
 
       // Wait for a free worker slot (at most MAX_PARALLEL_TASKS per user; sub-tasks run on their parent's).
       for (let i = 0; ; i++) {
@@ -201,6 +208,7 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
       let used = 0;
       let nudged = false;
       let mustAnswer = false;
+      let reminded = false;
       const callCounts = new Map<string, number>();
 
       for (let r = 0; r < MAX_ROUNDS; r++) {
@@ -232,6 +240,21 @@ export class TaskWorkflow extends WorkflowEntrypoint<WorkerEnv, TaskParams> {
           if (round.text.trim()) {
             transcript.push({ role: 'assistant', text: round.text, raw: round.raw });
             report = round.text.trim();
+            // A routine that waits for something may not end without its result, or a find without its card. Asked once.
+            if (role.check && !reminded && !forceAnswer) {
+              reminded = true;
+              const owes = await step.do(`owes-${r}`, () => checkOwes(env.DB, userId, taskId));
+              if (owes) {
+                transcript.push({
+                  role: 'user',
+                  text:
+                    owes === 'result'
+                      ? l(`[还差一步] 这次的结果还没记下：调用 ${REPORT_CHECK}，等到了再放卡片，然后收尾。`, `[One thing left] This run's result isn't recorded: call ${REPORT_CHECK}, then add_notice if it's there, then finish.`)
+                      : l(`[还差一步] 等到了，但还没放卡片：调用 ${ADD_NOTICE}，然后收尾。`, `[One thing left] You found it but there is no card yet: call ${ADD_NOTICE}, then finish.`),
+                });
+                continue;
+              }
+            }
             break;
           }
           // An empty reply (e.g. all the output went to thinking) isn't kept: a request may not end
@@ -579,7 +602,8 @@ async function workerToolkit(
   return {
     specs: [
       ...toolkit.specs,
-      NOTICE_TOOLS[0],
+      ...(role.noCards ? [] : [TASK_NOTICE_TOOL]),
+      ...(role.check ? [CHECK_TOOL] : []),
       ...SPACE_TOOLS,
       ...(computerOn ? COMPUTER_SPECS : []),
       ...(computerOn && role.canAsk ? [TAKEOVER_SPEC] : []),
@@ -588,7 +612,8 @@ async function workerToolkit(
     ],
     promptBlock: computerBlock ? `${toolkit.promptBlock}\n\n${computerBlock}` : toolkit.promptBlock,
     async execute(name, args): Promise<ToolExecutionResult> {
-      if (name === ADD_NOTICE) return executeNoticeTool(store, userId, name, args, { from: 'task', taskId });
+      if (name === REPORT_CHECK && role.check) return executeCheckTool(env.DB, userId, taskId, args, lang);
+      if (name === ADD_NOTICE && !role.noCards) return executeNoticeTool(store, userId, name, args, { from: 'task', taskId });
       if (isSpaceTool(name)) {
         return executeSpaceTool(env, userId, name, args, { taskId, onChange: (space) => void routerStub(env, userId).broadcast({ type: 'space', space }).catch(() => {}) });
       }
@@ -690,10 +715,13 @@ ${
 - Write actions (sending email, creating events, writing to Notion, MCP actions that change things) need the user's approval: call the tool and the task pauses until they decide; you'll be told the outcome. Never claim an action happened unless the outcome says so.
 - You don't see the chat with the user. When the task depends on what they're in the middle of (today's plans, something they just asked about, a decision they made), read it with read_chat instead of guessing.
 - Messages starting with ${tr(settings.language, '[用户补充]', '[User added]')} are the user adding details or changing the plan mid-task: follow them.
-- ${ADD_NOTICE} is for what the user must see or decide and would otherwise miss: something they asked you to watch, or a deadline or problem you ran into on the way. ${
-    meta.origin === 'routine' ? 'The brief says when this run deserves one.' : "Not for this task's own result: that goes to the chat anyway."
-  }
-- Stop as soon as the task is done. Don't pad.
+${
+    role.noCards
+      ? ''
+      : `- ${ADD_NOTICE} is for what the user must see or decide and would otherwise miss: something they asked you to watch, or a deadline or problem you ran into on the way. ${
+          meta.origin === 'routine' ? 'The brief says when this run deserves one.' : "Not for this task's own result: that goes to the chat anyway."
+        }\n`
+  }- Stop as soon as the task is done. Don't pad.
 - ${languageRule(settings.language)}
 
 Final report (your last message, with no tool calls):

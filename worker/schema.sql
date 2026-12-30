@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS routines (
   emoji TEXT NOT NULL,
   color TEXT NOT NULL,
   created_at TEXT NOT NULL,
+  watch TEXT, -- what the user is waiting for; null: a briefing or a plain job
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -64,6 +65,9 @@ CREATE TABLE IF NOT EXISTS routine_runs (
   output TEXT NOT NULL,
   started_at TEXT NOT NULL,
   finished_at TEXT,
+  check_outcome TEXT, -- hit | miss | failed; null: this run wasn't waiting for anything
+  check_result TEXT,  -- a few words; empty when a failed run left none
+  check_key TEXT,     -- hit: the card it belongs to, shared while the same thing is still there
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -153,6 +157,7 @@ CREATE INDEX IF NOT EXISTS idx_oauth_user ON oauth_identities(user_id);
 CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id, pinned DESC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_routines_user ON routines(user_id, enabled DESC, next_run_at ASC);
 CREATE INDEX IF NOT EXISTS idx_runs_user ON routine_runs(user_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_routine ON routine_runs(routine_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id ON messages(user_id, client_message_id) WHERE client_message_id IS NOT NULL;
 
@@ -304,6 +309,8 @@ CREATE TABLE IF NOT EXISTS notices (
   seen_at TEXT,                       -- an app first loaded it while open
   acted_at TEXT,                      -- the user last showed they want it; never set by an automatic close
   at_stake INTEGER NOT NULL DEFAULT 0, -- real loss if missed: never quieted, and ignoring it says nothing about its topic
+  routine_id TEXT,                    -- the routine whose run raised it
+  image TEXT,                         -- JSON { id, width, height } of a row in images
   UNIQUE (user_id, dedupe_key),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );

@@ -13,6 +13,34 @@ struct Notice: Identifiable, Codable, Hashable {
 
     enum Status: String, Codable { case open, done, dismissed, muted }
 
+    /// In the user's own picture store on the server (`/api/images/:id`).
+    struct Picture: Codable, Hashable {
+        let id: String
+        let width: Int
+        let height: Int
+        /// Who took it, for the demo's photo.
+        var credit: String?
+
+        /// The demo's pictures come with the app.
+        var asset: String? { id.hasPrefix("demo:") ? String(id.dropFirst(5)) : nil }
+    }
+
+    /// The routine whose run raised it.
+    struct Origin: Codable, Hashable {
+        let name: String
+        let intervalMinutes: Int
+        /// What the user is waiting for; nil for a briefing.
+        let watch: String?
+    }
+
+    /// One recorded run of that routine (worker/src/notices/checks.ts).
+    struct Check: Codable, Hashable {
+        let at: String
+        /// hit | miss | failed
+        let outcome: String
+        let result: String
+    }
+
     let id: String
     let title: String
     let body: String
@@ -25,8 +53,22 @@ struct Notice: Identifiable, Codable, Hashable {
     var status: Status
     let createdAt: String
     var decidedAt: String?
+    // Missing on a server from before these.
+    var image: Picture?
+    var routine: Origin?
+    var checks: [Check]?
 
     var isUrgent: Bool { weight == "urgent" }
+    /// A routine found what the user is waiting for, and it was still there at the last look.
+    var isHere: Bool { routine?.watch != nil && checks?.last?.outcome == "hit" }
+
+    /// What 问奶蛙 puts in the composer: the card, then room for the question.
+    var question: String {
+        var lines = [String(localized: "想问问这条留意：「\(title)」")]
+        if !body.isEmpty { lines.append(body) }
+        if let action, action.kind == "url" { lines.append(action.value) }
+        return lines.joined(separator: "\n") + "\n\n"
+    }
 }
 
 /// The patrol: Naiwa's quiet look through calendar, mail, reminders and spaces.
@@ -104,9 +146,10 @@ final class NoticeStore {
         }
     }
 
-    /// Urgent first, then what's due soonest, then newest.
+    /// What the user was waiting for and is there now, then urgent, then what's due soonest, then newest.
     var open: [Notice] {
         shown.filter { $0.status == .open }.sorted { a, b in
+            if a.isHere != b.isHere { return a.isHere }
             if a.isUrgent != b.isUrgent { return a.isUrgent }
             let (x, y) = (NoticeTime.date(a.dueAt), NoticeTime.date(b.dueAt))
             if x != y { return (x ?? .distantFuture) < (y ?? .distantFuture) }
@@ -349,6 +392,16 @@ final class NoticeStore {
         guard UserDefaults.standard.string(forKey: "naiwaDemo") != "empty" else { return }
         quiet = [QuietTopic(level: "quiet", topic: String(localized: "订阅续费"), ignored: 3)]
         let list = [
+            Notice(id: "n0", title: String(localized: "任天堂博物馆周六有余票了"),
+                   body: String(localized: "官网今早放出一批退票，16:00 场还剩 4 张。那天你在宇治，坐 JR 一站就到。"),
+                   weight: "fyi", topic: String(localized: "余票"), source: String(localized: "定时任务"),
+                   action: .init(label: String(localized: "去买票"), kind: "url", value: "https://museum-tickets.nintendo.com/"),
+                   dueAt: nil, taskId: nil, status: .open, createdAt: at(-0.2), decidedAt: nil,
+                   image: .init(id: "demo:NoticeMuseum", width: 960, height: 570, credit: "Nagomijirap · CC BY-SA 4.0"),
+                   routine: .init(name: String(localized: "看任天堂博物馆余票"), intervalMinutes: 1440, watch: String(localized: "任天堂博物馆有余票")),
+                   checks: [.init(at: at(-48.2), outcome: "miss", result: String(localized: "没有余票")),
+                            .init(at: at(-24.2), outcome: "miss", result: String(localized: "没有余票")),
+                            .init(at: at(-0.2), outcome: "hit", result: String(localized: "余 4 张"))]),
             Notice(id: "n1", title: String(localized: "护照下个月到期，早于你的东京行程"),
                    body: String(localized: "日本要求入境时护照有效。加急换发大约 7 个工作日，这周约上还来得及。"),
                    weight: "urgent", topic: String(localized: "证件到期"), source: String(localized: "证件夹 · 日历"),
@@ -394,6 +447,41 @@ enum NoticeTime {
         if minutes < 60 { return String(localized: "\(minutes) 分钟前") }
         if Calendar.current.isDateInToday(date) { return String(localized: "\(minutes / 60) 小时前") }
         return ISO8601Parser.dayTime(ISO8601DateFormatter().string(from: date))
+    }
+
+    /// When a card went up: "今天 10:00".
+    static func moment(_ raw: String) -> String { date(raw).map(ISO8601Parser.dayAndTime) ?? "" }
+
+    /// 今天, 昨天, 周三, or 12月20日 from a week ago on.
+    static func dayName(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return String(localized: "今天") }
+        if calendar.isDateInYesterday(date) { return String(localized: "昨天") }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: Date())).day ?? 0
+        return (2 ..< 7).contains(days) ? date.formatted(.dateTime.weekday(.abbreviated)) : monthDay(date)
+    }
+
+    /// A label per check: its day, or its time when several share a day.
+    static func labels(_ checks: [Notice.Check]) -> [String] {
+        let days = checks.map { date($0.at).map(dayName) ?? "" }
+        return zip(checks, days).map { check, day in
+            guard days.filter({ $0 == day }).count > 1, let date = date(check.at) else { return day }
+            return Calendar.current.isDateInToday(date) ? clock(date) : "\(day) \(clock(date))"
+        }
+    }
+
+    /// 你让我每天看一次
+    static func asked(_ routine: Notice.Origin) -> String {
+        guard routine.watch != nil else { return String(localized: "定时任务「\(routine.name)」") }
+        let minutes = routine.intervalMinutes
+        switch minutes {
+        case 60: return String(localized: "你让我每小时看一次")
+        case 1440: return String(localized: "你让我每天看一次")
+        case 10080: return String(localized: "你让我每周看一次")
+        case let m where m % 1440 == 0: return String(localized: "你让我每 \(m / 1440) 天看一次")
+        case let m where m % 60 == 0: return String(localized: "你让我每 \(m / 60) 小时看一次")
+        default: return String(localized: "你让我每 \(minutes) 分钟看一次")
+        }
     }
 
     /// When the last patrol was: "奶蛙 今天 08:30 看过一遍" / "奶蛙 12月20日 18:00 看过一遍".

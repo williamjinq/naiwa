@@ -34,9 +34,12 @@ export const SNAPSHOT_JS = `(max) => {
     if (!inView) d += ' (below)';
     out.push(d);
   }
+  let ogImage = '';
+  try { ogImage = new URL(document.querySelector('meta[property="og:image"], meta[name="twitter:image"]').content, location.href).href; } catch (e) {}
   return {
     url: location.href,
     title: document.title,
+    image: ogImage,
     text: (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').slice(0, ${TEXT_CHARS}),
     elements: out,
     more: Math.max(0, seen.length - max),

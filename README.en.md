@@ -148,3 +148,5 @@ Naiwa ("milk frog") is a fan-made character that grew out of Nailong. The usual 
 ## License
 
 [MIT](LICENSE)
+
+The photo of the Nintendo Museum in the iPhone app's demo is [Nintendo Museum Entrance.jpg](https://commons.wikimedia.org/wiki/File:Nintendo_Museum_Entrance.jpg) by Nagomijirap, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), scaled down. It is not covered by this project's MIT license.

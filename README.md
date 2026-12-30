@@ -148,3 +148,5 @@ open Naiwa.xcodeproj
 ## 许可证
 
 [MIT](LICENSE)
+
+iPhone App 演示里的任天堂博物馆照片：[Nintendo Museum Entrance.jpg](https://commons.wikimedia.org/wiki/File:Nintendo_Museum_Entrance.jpg)，作者 Nagomijirap，[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)，缩小过，不适用本项目的 MIT 许可。

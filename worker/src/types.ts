@@ -96,6 +96,16 @@ export interface Routine {
   emoji: string;
   color: StickerColor;
   createdAt: string;
+  /** What the user is waiting for. Its runs stay quiet until it's there. */
+  watch: string | null;
+}
+
+/** What one run of a routine found: written by the run itself, never by a later one. */
+export interface RoutineCheck {
+  at: string;
+  outcome: 'hit' | 'miss' | 'failed';
+  /** A few words, e.g. 没有余票; may be empty when it failed. */
+  result: string;
 }
 
 export interface RoutineRun {
@@ -108,6 +118,7 @@ export interface RoutineRun {
   output: string;
   startedAt: string;
   finishedAt: string | null;
+  check?: RoutineCheck | null;
 }
 
 export interface ToolEvent {

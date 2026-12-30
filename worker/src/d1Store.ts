@@ -10,6 +10,7 @@ import type {
   MemoryKind,
   PublicAgentSettings,
   Routine,
+  RoutineCheck,
   RoutineRun,
   StickerColor,
   ToolEvent,
@@ -613,6 +614,7 @@ export class D1AgentStore {
       emoji?: string;
       color?: StickerColor;
       enabled?: boolean;
+      watch?: string | null;
     },
   ): Promise<Routine> {
     const now = new Date();
@@ -638,12 +640,13 @@ export class D1AgentStore {
       emoji: input.emoji || '🐸',
       color: input.color || 'mint',
       createdAt: now.toISOString(),
+      watch: input.watch?.trim() || null,
     };
     await this.db
       .prepare(
         `INSERT INTO routines
-        (id, user_id, name, prompt, interval_minutes, run_once, schedule_label, next_run_at, last_run_at, last_output, enabled, emoji, color, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, name, prompt, interval_minutes, run_once, schedule_label, next_run_at, last_run_at, last_output, enabled, emoji, color, created_at, watch)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         routine.id,
@@ -660,6 +663,7 @@ export class D1AgentStore {
         routine.emoji,
         routine.color,
         routine.createdAt,
+        routine.watch,
       )
       .run();
     return routine;
@@ -737,6 +741,7 @@ export class D1AgentStore {
       output: String(r.output),
       startedAt: String(r.started_at),
       finishedAt: r.finished_at ? String(r.finished_at) : null,
+      check: r.check_outcome ? { at: String(r.started_at), outcome: r.check_outcome as RoutineCheck['outcome'], result: String(r.check_result ?? '') } : null,
     }));
   }
 
@@ -1015,6 +1020,7 @@ function mapRoutine(r: Record<string, unknown>): Routine {
     emoji: String(r.emoji),
     color: r.color as StickerColor,
     createdAt: String(r.created_at),
+    watch: r.watch ? String(r.watch) : null,
   };
 }
 

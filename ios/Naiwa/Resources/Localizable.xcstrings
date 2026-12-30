@@ -2317,6 +2317,23 @@
         }
       }
     },
+    "今天": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天"
+          }
+        }
+      }
+    },
     "今天 %@": {
       "extractionState": "manual",
       "localizations": {
@@ -2606,6 +2623,40 @@
         }
       }
     },
+    "任天堂博物馆周六有余票了": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nintendo Museum has tickets for Saturday"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任天堂博物馆周六有余票了"
+          }
+        }
+      }
+    },
+    "任天堂博物馆有余票": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nintendo Museum has tickets"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任天堂博物馆有余票"
+          }
+        }
+      }
+    },
     "会员号": {
       "extractionState": "manual",
       "localizations": {
@@ -2670,6 +2721,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "住址"
+          }
+        }
+      }
+    },
+    "余 4 张": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4 left"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "余 4 张"
+          }
+        }
+      }
+    },
+    "余票": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tickets"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "余票"
           }
         }
       }
@@ -2993,6 +3078,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "你订阅的周报，原文 3200 字，这里是要点：\n\n1. 一款笔记应用上线了「每日回顾」，和奶蛙的发现页思路很像\n2. 两个日历应用加入了自然语言排程\n3. 一家初创公司开放了个人数据导出接口\n\n原邮件在你的收件箱里，搜「产品周报」即可。"
+          }
+        }
+      }
+    },
+    "你让我每 %lld 分钟看一次": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You asked me to check every %lld minutes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你让我每 %lld 分钟看一次"
+          }
+        }
+      }
+    },
+    "你让我每 %lld 天看一次": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You asked me to check every %lld days"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你让我每 %lld 天看一次"
+          }
+        }
+      }
+    },
+    "你让我每 %lld 小时看一次": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You asked me to check every %lld hours"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你让我每 %lld 小时看一次"
+          }
+        }
+      }
+    },
+    "你让我每周看一次": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You asked me to check weekly"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你让我每周看一次"
+          }
+        }
+      }
+    },
+    "你让我每天看一次": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You asked me to check daily"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你让我每天看一次"
+          }
+        }
+      }
+    },
+    "你让我每小时看一次": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You asked me to check hourly"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你让我每小时看一次"
           }
         }
       }
@@ -4506,6 +4693,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "去 Union Square，树、滑冰场和百货橱窗都在一块。\n\n路线：\n- 16:30 到，停 **Union Square Garage，333 Post St**\n- 先拍树，再上坡看 Fairmont 大堂的姜饼屋\n- 17:30 后顺 Market St 看 Let's Glow 投影\n\n4 点 50 天黑亮灯，中午出发刚好。"
+          }
+        }
+      }
+    },
+    "去买票": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buy tickets"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去买票"
           }
         }
       }
@@ -7038,6 +7242,23 @@
         }
       }
     },
+    "官网今早放出一批退票，16:00 场还剩 4 张。那天你在宇治，坐 JR 一站就到。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Returned tickets went up this morning: 4 left for the 4 PM slot. You’re in Uji that day, one JR stop away."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "官网今早放出一批退票，16:00 场还剩 4 张。那天你在宇治，坐 JR 一站就到。"
+          }
+        }
+      }
+    },
     "定时": {
       "extractionState": "manual",
       "localizations": {
@@ -7068,6 +7289,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "定时任务"
+          }
+        }
+      }
+    },
+    "定时任务「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routine “%@”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定时任务「%@」"
           }
         }
       }
@@ -8241,6 +8479,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "想要个什么空间？说说用来做什么，或者贴一段计划"
+          }
+        }
+      }
+    },
+    "想问问这条留意：「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About this heads-up: “%@”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "想问问这条留意：「%@」"
           }
         }
       }
@@ -10094,6 +10349,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "星空联盟金卡"
+          }
+        }
+      }
+    },
+    "昨天": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yesterday"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "昨天"
           }
         }
       }
@@ -11987,6 +12259,23 @@
         }
       }
     },
+    "没有余票": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sold out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有余票"
+          }
+        }
+      }
+    },
     "没有始终允许的操作": {
       "extractionState": "manual",
       "localizations": {
@@ -12119,6 +12408,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有配对成功"
+          }
+        }
+      }
+    },
+    "没查成": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t check"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没查成"
           }
         }
       }
@@ -12837,6 +13143,23 @@
         }
       }
     },
+    "照片：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照片：%@"
+          }
+        }
+      }
+    },
     "现在整理": {
       "extractionState": "manual",
       "localizations": {
@@ -13275,6 +13598,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "看不到你的空间"
+          }
+        }
+      }
+    },
+    "看任天堂博物馆余票": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nintendo Museum tickets"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看任天堂博物馆余票"
           }
         }
       }
@@ -16784,6 +17124,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "键盘"
+          }
+        }
+      }
+    },
+    "问奶蛙": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Naiwa"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "问奶蛙"
           }
         }
       }

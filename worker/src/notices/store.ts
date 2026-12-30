@@ -1,5 +1,6 @@
 import { tr, type Lang } from '../i18n';
 import { shortId } from '../auth';
+import type { RoutineCheck } from '../types';
 import { ATTENTION_MS, quietTopics, topicKey, type QuietTopic, type TopicCard } from './attention';
 
 export type NoticeStatus = 'open' | 'done' | 'dismissed' | 'muted';
@@ -25,7 +26,29 @@ export interface Notice {
   status: NoticeStatus;
   createdAt: string;
   decidedAt: string | null;
+  /** A picture of the user's own store (/api/images/:id). */
+  image: NoticeImage | null;
+  /** The routine that raised it, while it still exists. */
+  routine: { name: string; intervalMinutes: number; watch: string | null } | null;
+  /** That routine's last few recorded runs, oldest first, read fresh each time: also the ones since the card went up. */
+  checks: RoutineCheck[];
 }
+
+export interface NoticeImage {
+  id: string;
+  width: number;
+  height: number;
+}
+
+const CHECKS_SHOWN = 3;
+/** Every read goes through this, so a card's history always comes from the runs themselves. */
+const CARD = `notices.*,
+  (SELECT json_object('name', r.name, 'intervalMinutes', r.interval_minutes, 'watch', r.watch)
+   FROM routines r WHERE r.id = notices.routine_id AND r.user_id = notices.user_id) AS routine,
+  (SELECT json_group_array(json_object('at', c.started_at, 'outcome', c.check_outcome, 'result', COALESCE(c.check_result, '')))
+   FROM (SELECT started_at, check_outcome, check_result FROM routine_runs run
+         WHERE run.routine_id = notices.routine_id AND run.user_id = notices.user_id AND run.check_outcome IS NOT NULL
+         ORDER BY run.started_at DESC LIMIT ${CHECKS_SHOWN}) c) AS checks`;
 
 /** The patrol: a quiet background look through calendar, mail, reminders and spaces for things worth a card. */
 export interface ScanState {
@@ -53,6 +76,8 @@ export interface NoticeInput {
   /** What is lost if the user misses it; such a card is never quieted. */
   risk?: 'payment' | 'security' | 'deadline' | 'none';
   atStake?: boolean;
+  routineId?: string | null;
+  image?: NoticeImage | null;
 }
 
 export interface NoticeWithKey extends Notice {
@@ -65,7 +90,7 @@ export class NoticeStore {
   async listOpen(userId: string): Promise<NoticeWithKey[]> {
     const res = await this.db
       .prepare(
-        `SELECT * FROM notices WHERE user_id = ? AND status = 'open'
+        `SELECT ${CARD} FROM notices WHERE user_id = ? AND status = 'open'
          ORDER BY weight = 'urgent' DESC, due_at IS NULL, due_at ASC, created_at DESC LIMIT 100`,
       )
       .bind(userId)
@@ -75,7 +100,7 @@ export class NoticeStore {
 
   async listHandled(userId: string, opts: { limit: number; since?: string }): Promise<NoticeWithKey[]> {
     const res = await this.db
-      .prepare("SELECT * FROM notices WHERE user_id = ? AND status != 'open' AND decided_at >= ? ORDER BY decided_at DESC LIMIT ?")
+      .prepare(`SELECT ${CARD} FROM notices WHERE user_id = ? AND status != 'open' AND decided_at >= ? ORDER BY decided_at DESC LIMIT ?`)
       .bind(userId, opts.since ?? '', opts.limit)
       .all<Record<string, unknown>>();
     return (res.results || []).map(mapNotice);
@@ -121,7 +146,7 @@ export class NoticeStore {
   }
 
   async get(userId: string, id: string): Promise<NoticeWithKey | null> {
-    const row = await this.db.prepare('SELECT * FROM notices WHERE user_id = ? AND id = ?').bind(userId, id).first<Record<string, unknown>>();
+    const row = await this.db.prepare(`SELECT ${CARD} FROM notices WHERE user_id = ? AND id = ?`).bind(userId, id).first<Record<string, unknown>>();
     return row ? mapNotice(row) : null;
   }
 
@@ -134,7 +159,7 @@ export class NoticeStore {
   async find(userId: string, input: NoticeInput): Promise<NoticeWithKey | null> {
     const row = await this.db
       .prepare(
-        `SELECT * FROM notices WHERE user_id = ?1 AND (dedupe_key = ?2 OR (title = ?3 AND created_at > ?4))
+        `SELECT ${CARD} FROM notices WHERE user_id = ?1 AND (dedupe_key = ?2 OR (title = ?3 AND created_at > ?4))
          ORDER BY dedupe_key = ?2 DESC, created_at DESC LIMIT 1`,
       )
       .bind(userId, input.key, input.title, new Date(Date.now() - 14 * 86_400_000).toISOString())
@@ -147,14 +172,15 @@ export class NoticeStore {
     const existing = await this.find(userId, input);
     const now = new Date().toISOString();
     const action = input.action ? JSON.stringify(input.action) : null;
+    const image = input.image ? JSON.stringify(input.image) : null;
     if (!existing) {
       const id = shortId('ntc');
       const res = await this.db
         .prepare(
-          `INSERT INTO notices (id, user_id, dedupe_key, title, body, weight, topic, source, action, due_at, task_id, at_stake, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?) ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
+          `INSERT INTO notices (id, user_id, dedupe_key, title, body, weight, topic, source, action, due_at, task_id, at_stake, routine_id, image, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?) ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
         )
-        .bind(id, userId, input.key, input.title, input.body ?? '', input.weight ?? 'fyi', input.topic ?? '', input.source ?? '', action, input.dueAt ?? null, input.taskId ?? null, input.atStake ? 1 : 0, now)
+        .bind(id, userId, input.key, input.title, input.body ?? '', input.weight ?? 'fyi', input.topic ?? '', input.source ?? '', action, input.dueAt ?? null, input.taskId ?? null, input.atStake ? 1 : 0, input.routineId ?? null, image, now)
         .run();
       // Two calls at once for the same thing: the other one won, so this one refreshes it.
       if (!res.meta?.changes) return this.upsert(userId, input);
@@ -162,8 +188,8 @@ export class NoticeStore {
     }
     if (existing.status !== 'open') return { notice: existing, outcome: 'handled' };
     await this.db
-      .prepare("UPDATE notices SET title = ?, body = ?, weight = ?, topic = ?, source = ?, action = ?, due_at = ?, at_stake = ? WHERE id = ? AND status = 'open'")
-      .bind(input.title, input.body ?? '', input.weight ?? 'fyi', input.topic || existing.topic, input.source || existing.source, action, input.dueAt ?? null, input.atStake ? 1 : 0, existing.id)
+      .prepare("UPDATE notices SET title = ?, body = ?, weight = ?, topic = ?, source = ?, action = ?, due_at = ?, at_stake = ?, routine_id = COALESCE(?, routine_id), image = COALESCE(?, image) WHERE id = ? AND status = 'open'")
+      .bind(input.title, input.body ?? '', input.weight ?? 'fyi', input.topic || existing.topic, input.source || existing.source, action, input.dueAt ?? null, input.atStake ? 1 : 0, input.routineId ?? null, image, existing.id)
       .run();
     return { notice: (await this.get(userId, existing.id)) ?? existing, outcome: 'updated' };
   }
@@ -179,11 +205,20 @@ export class NoticeStore {
     return this.get(userId, id);
   }
 
+  /** Open cards for what a routine was waiting for. */
+  async openFromWatch(userId: string, routineId: string): Promise<NoticeWithKey[]> {
+    const res = await this.db
+      .prepare(`SELECT ${CARD} FROM notices WHERE user_id = ? AND routine_id = ? AND status = 'open' AND dedupe_key LIKE 'watch:%'`)
+      .bind(userId, routineId)
+      .all<Record<string, unknown>>();
+    return (res.results || []).map(mapNotice);
+  }
+
   /** Open cards a routine's earlier runs left behind: a newer run replaces them. */
   async openFromRoutine(userId: string, routineId: string, exceptTaskId: string): Promise<NoticeWithKey[]> {
     const res = await this.db
       .prepare(
-        `SELECT notices.* FROM notices JOIN tasks ON tasks.id = notices.task_id
+        `SELECT ${CARD} FROM notices JOIN tasks ON tasks.id = notices.task_id
          WHERE notices.user_id = ? AND notices.status = 'open' AND tasks.routine_id = ? AND tasks.id != ?
            AND (notices.dedupe_key = 'task:' || tasks.id OR notices.dedupe_key = 'run:' || tasks.id)`,
       )
@@ -200,10 +235,13 @@ export function publicNotice({ key: _key, ...notice }: NoticeWithKey): Notice {
 
 function mapNotice(r: Record<string, unknown>): NoticeWithKey {
   const s = (v: unknown) => (v == null ? null : String(v));
-  let action: NoticeAction | null = null;
-  try {
-    action = r.action ? (JSON.parse(String(r.action)) as NoticeAction) : null;
-  } catch {}
+  const json = <T>(v: unknown): T | null => {
+    try {
+      return v ? (JSON.parse(String(v)) as T) : null;
+    } catch {
+      return null;
+    }
+  };
   return {
     id: String(r.id),
     key: String(r.dedupe_key),
@@ -212,12 +250,15 @@ function mapNotice(r: Record<string, unknown>): NoticeWithKey {
     weight: r.weight === 'urgent' ? 'urgent' : 'fyi',
     topic: String(r.topic ?? ''),
     source: String(r.source ?? ''),
-    action,
+    action: json<NoticeAction>(r.action),
     dueAt: s(r.due_at),
     taskId: s(r.task_id),
     status: String(r.status) as NoticeStatus,
     createdAt: String(r.created_at),
     decidedAt: s(r.decided_at),
+    image: json<NoticeImage>(r.image),
+    routine: json<NonNullable<Notice['routine']>>(r.routine),
+    checks: (json<RoutineCheck[]>(r.checks) ?? []).sort((a, b) => a.at.localeCompare(b.at)),
   };
 }
 
