@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Browser } from './browser.ts';
+import { cleanImage, fetchImage, MAX_IMAGE_BYTES, type CleanImage } from './images.ts';
 import { allowedPath, run, type Policy } from './sandbox.ts';
 import { checkSpace } from './spaceCheck.ts';
 
@@ -57,6 +58,11 @@ export function createBridge(opts: { key: string; policy: Policy; browser: Brows
       return json(res, 200, { ok: true, path: file });
     }
 
+    if (path === 'POST /image/fetch') {
+      const b = await body(req);
+      return image(res, await cleanImage((await fetchImage(String(b.url ?? ''))).bytes, Number(b.edge)));
+    }
+    if (path === 'POST /image/clean') return image(res, await cleanImage(await bytes(req, MAX_IMAGE_BYTES), Number(url.searchParams.get('edge'))));
     if (path === 'POST /space/check') return json(res, 200, { ok: true, ...(await checkSpace(String((await body(req)).html ?? ''))) });
     if (req.method === 'POST' && url.pathname.startsWith('/browser/')) {
       const b = await body(req);
@@ -97,7 +103,11 @@ export function json(res: ServerResponse, status: number, value: unknown): void 
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(text) }).end(text);
 }
 
-export async function body(req: IncomingMessage, max = 30_000_000): Promise<Record<string, unknown>> {
+function image(res: ServerResponse, { bytes, ...about }: CleanImage): void {
+  res.writeHead(200, { 'Content-Type': about.mime, 'Content-Length': bytes.length, 'X-Naiwa-Image': JSON.stringify(about) }).end(bytes);
+}
+
+async function bytes(req: IncomingMessage, max: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req as AsyncIterable<Buffer>) {
@@ -105,7 +115,11 @@ export async function body(req: IncomingMessage, max = 30_000_000): Promise<Reco
     if (size > max) throw new Error('request too large');
     chunks.push(c);
   }
-  const text = Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+export async function body(req: IncomingMessage, max = 30_000_000): Promise<Record<string, unknown>> {
+  const text = (await bytes(req, max)).toString('utf8');
   if (!text) return {};
   const value: unknown = JSON.parse(text);
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};

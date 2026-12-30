@@ -20,6 +20,8 @@ import { computerRoutes } from './computer/routes';
 import { patrolDueUsers } from './notices/scan';
 import { noticeTaskEnded } from './notices/tools';
 import { noticeRoutes } from './notices/routes';
+import { imageRoutes } from './imageRoutes';
+import { sweepImages } from './images';
 import { spaceRoutes } from './spaces/routes';
 import { sweepComputers } from './computer/sessions';
 import { turnErrorText } from './llm';
@@ -430,6 +432,7 @@ app.get('/api/auth/me', (c) => c.json({ user: c.get('user') }));
 app.route('/api', connectorRoutes);
 app.route('/api', computerRoutes);
 app.route('/api', spaceRoutes);
+app.route('/api', imageRoutes);
 app.route('/api', noticeRoutes);
 
 // Push notifications: the app registers its APNs token after sign-in and drops it before signing out.
@@ -1063,6 +1066,8 @@ async function everyMinute(now: number, env: WorkerEnv): Promise<void> {
     patrolDueUsers(store, env),
     // Browser windows left open by tasks that ended without releasing them.
     ...(minute % 10 === 5 ? [sweepComputers(env)] : []),
+    // Pictures no space uses any more.
+    ...(minute === 40 ? [sweepImages(env)] : []),
   ]);
 }
 
