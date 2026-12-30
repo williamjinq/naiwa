@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { crc32, deflateSync } from 'node:zlib';
 
 const home = mkdtempSync(join(tmpdir(), 'naiwa-unit-'));
 process.env.NAIWA_HOME = home;
 after(() => rmSync(home, { recursive: true, force: true }));
 const { createCode, pairLink, redeemCode } = await import('../src/pairing.ts');
 const { privateHost } = await import('../src/browser.ts');
+const { cleanImage, fetchImage, privateAddress, rasterType } = await import('../src/images.ts');
+const { stripImage } = await import('../../worker/src/imageBytes.ts');
 const { isAtStake, quietTopics, topicKey, verdict } = await import('../../worker/src/notices/attention.ts');
 
 test('a pairing code works once, in any case, with or without the dash', () => {
@@ -33,6 +39,91 @@ test('the pairing link carries every address', () => {
 test('the browser stays off this Mac and the home network', () => {
   for (const h of ['localhost', '127.0.0.1', '192.168.1.1', '10.0.0.2', '172.16.0.1', '100.100.1.1', '[::1]', '[::ffff:7f00:1]', 'nas.local', 'router', '0.0.0.0']) assert.equal(privateHost(h), true, h);
   for (const h of ['example.com', '8.8.8.8', '172.32.0.1', '100.1.1.1', '[2606:4700::1111]']) assert.equal(privateHost(h), false, h);
+});
+
+/** A plain PNG of that size; see-through when asked, with a text chunk where metadata would be. */
+function png(width: number, height: number, alpha = false): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [len, crc] = [Buffer.alloc(4), Buffer.alloc(4)];
+    len.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, alpha ? 6 : 2], 8);
+  const rows = Buffer.alloc((width * (alpha ? 4 : 3) + 1) * height, 0x55);
+  for (let y = 0; y < height; y++) rows[y * (width * (alpha ? 4 : 3) + 1)] = 0;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('tEXt', Buffer.from('GPS\0SECRET-PLACE')), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+test('pictures: only public addresses count as public', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.20.0.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255', '::1', '::', 'fe80::1', 'fd00::1', '::ffff:192.168.1.1', '::ffff:8.8.8.8', '64:ff9b::a00:1', '2002:c0a8:101::1', 'nonsense']) assert.equal(privateAddress(ip), true, ip);
+  for (const ip of ['93.184.216.34', '172.32.0.1', '2606:4700::1111']) assert.equal(privateAddress(ip), false, ip);
+});
+
+test('pictures: a fetch never reaches a private address, not by name, by redirect or by port', { timeout: 60_000 }, async (t) => {
+  const [keyFile, certFile] = [join(home, 'k.pem'), join(home, 'c.pem')];
+  const names = ['pics.example.com', 'evil.example.com', 'router.example.com'].map((n) => `DNS:${n}`).join();
+  execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', keyFile, '-out', certFile, '-days', '2', '-subj', '/CN=pics.example.com', '-addext', `subjectAltName=${names}`], { stdio: 'ignore' });
+  const ca = readFileSync(certFile, 'utf8');
+  const hits: string[] = [];
+  const server = createServer({ key: readFileSync(keyFile), cert: ca }, (req, res) => {
+    hits.push(`${req.headers.host}${req.url}`);
+    const to: Record<string, string> = { '/home': 'https://router.example.com/admin', '/ip': 'https://127.0.0.1/x', '/http': 'http://pics.example.com/ok', '/port': 'https://pics.example.com:8443/', '/loop': '/loop', '/moved': 'https://pics.example.com/ok' };
+    if (to[req.url!]) return void res.writeHead(302, { Location: to[req.url!] }).end();
+    if (req.url === '/huge') {
+      res.writeHead(200);
+      const more = () => { while (!res.destroyed && res.write(Buffer.alloc(1 << 20))); };
+      res.on('drain', more).on('error', () => {});
+      return more();
+    }
+    res.writeHead(req.url === '/none' ? 404 : 200, { 'Content-Type': 'image/png' }).end(png(20, 10));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const net = {
+    resolve: async (host: string) => ({ 'pics.example.com': ['93.184.216.34'], 'evil.example.com': ['93.184.216.34', '10.0.0.5'], 'router.example.com': ['192.168.1.1'] })[host] ?? [],
+    dial: { host: '127.0.0.1', port: (server.address() as AddressInfo).port, ca },
+  };
+  assert.equal(rasterType((await fetchImage('https://pics.example.com/moved', net)).bytes), 'image/png');
+  hits.splice(0);
+  for (const [url, why] of [
+    ['http://pics.example.com/ok', /https/], ['https://pics.example.com:8443/ok', /https/], ['https://u:p@pics.example.com/ok', /https/], ['file:///etc/passwd', /https/],
+    ['https://127.0.0.1/ok', /public/], ['https://[::1]/ok', /public/], ['https://2130706433/ok', /public/], ['https://localhost/ok', /public/],
+    ['https://router.example.com/ok', /private/], ['https://evil.example.com/ok', /private/], ['https://unknown.example.com/ok', /private/],
+  ] as const) await assert.rejects(fetchImage(url, net), why, url);
+  assert.equal(hits.length, 0, 'refused before connecting');
+  for (const [path, why] of [['/home', /private/], ['/ip', /public/], ['/http', /https/], ['/port', /https/], ['/loop', /redirects/], ['/none', /404/], ['/huge', /too big/]] as const) await assert.rejects(fetchImage(`https://pics.example.com${path}`, net), why, path);
+  assert.ok(!hits.some((h) => h.startsWith('router')), hits.join());
+  // Whoever answers must hold the name's certificate.
+  await assert.rejects(fetchImage('https://pics.example.com/ok', { ...net, dial: { ...net.dial, ca: '' } }), /certificate|self-signed/i);
+});
+
+test('pictures: redrawn small, metadata gone, and only real pictures', { timeout: 60_000 }, async () => {
+  const photo = await cleanImage(png(900, 300), 300);
+  assert.deepEqual([photo.mime, photo.width, photo.height], ['image/jpeg', 300, 100]);
+  const cut = await cleanImage(png(1200, 1200, true));
+  assert.deepEqual([cut.mime, cut.width], ['image/png', 900]);
+  // The same photo as a phone would send it: turned on its side, with where it was taken.
+  const tiff = Buffer.from('49492a0008000000' + '0100' + '1201' + '0300' + '01000000' + '06000000' + '00000000', 'hex');
+  const app1 = Buffer.concat([Buffer.from('Exif\0\0'), tiff, Buffer.from('SECRET-PLACE')]);
+  const phone = Buffer.concat([photo.bytes.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, app1.length + 2]), app1, photo.bytes.subarray(2), Buffer.from('SECRET-PLACE')]);
+  const upright = await cleanImage(phone);
+  assert.deepEqual([upright.width, upright.height], [100, 300]);
+  const here = stripImage(phone)!;
+  assert.deepEqual([here.mime, here.width, here.height], ['image/jpeg', 300, 100]);
+  const plain = stripImage(png(40, 30))!;
+  assert.deepEqual([plain.mime, plain.width, plain.height], ['image/png', 40, 30]);
+  for (const out of [photo, cut, upright, here, plain]) assert.ok(!Buffer.from(out.bytes).includes('SECRET-PLACE'));
+  assert.equal(rasterType(plain.bytes), 'image/png');
+  for (const bad of ['<svg xmlns="http://www.w3.org/2000/svg"/>', '<html></html>', '', '\x89PNG broken']) {
+    await assert.rejects(cleanImage(Buffer.from(bad, 'latin1')));
+    assert.equal(stripImage(Buffer.from(bad, 'latin1')), null);
+  }
+  await assert.rejects(cleanImage(photo.bytes.subarray(0, 40)), /read/);
 });
 
 const now = Date.parse('2026-12-20T04:00:00Z');

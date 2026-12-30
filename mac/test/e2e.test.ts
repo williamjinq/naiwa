@@ -400,6 +400,25 @@ test('a space: made once per request, edited by ops, checked before it is saved'
   assert.equal((await api(`/api/spaces/${space.id}`)).status, 404);
 });
 
+test('pictures: kept per user, raster only', { timeout: 60_000 }, async () => {
+  const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const send = (bytes: BodyInit, as = token, type = 'image/png') => fetch(`${base}/api/images?scope=space`, { method: 'POST', headers: { Authorization: `Bearer ${as}`, 'Content-Type': type }, body: bytes });
+  const see = (id: string, as = token) => fetch(`${base}/api/images/${id}`, { headers: { Authorization: `Bearer ${as}` } });
+  const made = await send(dot);
+  assert.equal(made.status, 201);
+  const { image } = (await made.json()) as { image: { id: string; width: number; mime: string } };
+  assert.match(image.id, /^img_[a-z0-9]{10}$/);
+  const mine = await see(image.id);
+  assert.deepEqual([mine.status, mine.headers.get('content-type'), mine.headers.get('x-content-type-options')], [200, 'image/png', 'nosniff']);
+
+  assert.equal((await send(dot, 'nobody')).status, 401);
+  assert.equal((await see(image.id, 'nobody')).status, 401);
+  const other = (await (await fetch(`http://127.0.0.1:${PORT + 1}/api/auth/register`, { method: 'POST', headers: { 'X-Naiwa-Language': language }, body: JSON.stringify({ email: 'pics@b.co', password: 'secret1' }) })).json()) as { token: string };
+  assert.equal((await see(image.id, other.token)).status, 404);
+  assert.equal((await see('img_0000000000')).status, 404);
+  for (const [bytes, type] of [['<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>', 'image/svg+xml'], ['<svg/>', 'image/png'], ['', 'image/png']]) assert.equal((await send(bytes, token, type)).status, 400);
+});
+
 test('saved items: the whole set each time, per user, and a card links only to what is real', { timeout: 60_000 }, async () => {
   const put = (body: unknown, as = token) =>
     fetch(`http://127.0.0.1:${PORT + 1}/api/saved`, { method: 'PUT', headers: { Authorization: `Bearer ${as}`, 'X-Naiwa-Language': language }, body: typeof body === 'string' ? body : JSON.stringify(body) });
