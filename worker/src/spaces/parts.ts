@@ -54,9 +54,9 @@ export const PARTS_CSS = `
 .nw-stop>span:not(.nw-pic){flex:1;min-width:0}.nw-stop strong{display:block;font-size:16.5px;font-weight:600}.nw-stop span>small{display:block;margin-top:2px;font-size:13.5px;color:var(--soft)}
 .nw-stop>time{flex:none;padding-right:4px;color:var(--soft);font-variant-numeric:tabular-nums}
 .nw-outfits{gap:10px;margin-bottom:20px;scroll-snap-type:x proximity;scroll-padding:16px}
-.nw-outfits>button{flex:0 0 196px;scroll-snap-align:start;padding:10px;border-radius:20px;background:var(--card);text-align:left;font-weight:400}
+.nw-outfits>button{flex:0 0 196px;min-width:0;scroll-snap-align:start;padding:10px;border-radius:20px;background:var(--card);text-align:left;font-weight:400}
 .nw-outfits strong{display:block;margin:10px 0 0;font-size:16px;font-weight:600}.nw-outfits small{display:block;min-height:20px;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nw-four{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:6px;aspect-ratio:1}
+.nw-four{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:6px;aspect-ratio:1}
 .nw-four>.nw-pic{min-width:0;min-height:0;border-radius:12px;font-size:13px}.nw-four.nw-3>:first-child,.nw-four.nw-2>*{grid-row:span 2}.nw-four.nw-1>*{grid-area:1/1/3/3}
 .nw-chips{margin-bottom:14px}
 .nw-chips>button{flex:none;display:inline-flex;align-items:baseline;gap:5px;min-height:38px;padding:8px 15px;border-radius:19px;background:var(--card);font-size:15.5px;line-height:22px}
@@ -216,7 +216,7 @@ export const PARTS_JS = String.raw`
       days(key, days) { const on = naiwa.pick(key, days); return '<nav class="nw-x nw-days">' + list(days).map((x, i) => { const d = day(x.date); return '<button class="' + (x === on ? 'on' : '') + '"' + (x === on ? ' aria-current="date"' : '') + act('nw-pick', { key, id: x.id }) + '><small>' + esc(x.label || (d ? T.week[d.getDay()] : '')) + '</small>' + (d ? d.getDate() : i + 1) + '</button>'; }).join('') + '</nav>'; },
       map: (stops, o) => mapHtml(stops, o || {}),
       stops: (stops) => ordered(stops).map((s) => { stopsShown.set(String(s.id), s); return '<button class="nw-stop"' + act('nw-stop', { id: s.id }) + '>' + pic(s.photo, s.title) + '<span><strong>' + esc(s.title) + '</strong>' + (s.note ? '<small>' + esc(s.note) + '</small>' : '') + '</span>' + (s.time ? '<time>' + esc(s.time) + '</time>' : '') + '</button>'; }).join(''),
-      outfits: (outfits, items, o) => '<div class="nw-x nw-outfits">' + list(outfits).map((x) => { const on = wearing(x, items).slice(0, 4); outfitsShown.set(String(x.id), [x, items]); return '<button' + act('nw-outfit', { id: x.id, trip: o && o.trip }) + '><span class="nw-four nw-' + on.length + '">' + on.map((i) => pic(i.photo, i.name, 'nw-fit')).join('') + '</span><strong>' + esc(x.title || weekday(x.date)) + '</strong><small>' + esc(x.note) + '</small></button>'; }).join('') + '</div>',
+      outfits: (outfits, items, o) => '<div class="nw-x nw-outfits">' + list(outfits).map((x) => { const on = wearing(x, items).slice(0, 4); outfitsShown.set(String(x.id), [x, items]); return '<button' + act('nw-outfit', { id: x.id, trip: x.trip || (o && o.trip) }) + '><span class="nw-four nw-' + on.length + '">' + on.map((i) => pic(i.photo, i.name, 'nw-fit')).join('') + '</span><strong>' + esc(x.title || weekday(x.date)) + '</strong><small>' + esc(x.note) + '</small></button>'; }).join('') + '</div>',
       chips(key, items, by) {
         items = list(items);
         const all = by ? [{ id: '', label: T.all, count: items.length }, ...groups(items, by).map((c) => ({ id: c, label: c, count: items.filter((x) => String(x[by]) === c).length }))] : items;

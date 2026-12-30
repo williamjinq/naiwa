@@ -178,6 +178,7 @@ const CASES: Record<string, (c: Ctx) => Promise<void>> = {
     ok(r.tools.includes('build_space'), `expected build_space, got ${r.tools.join(', ') || 'no tools'}`);
     const made = await c.finish(await c.newest(before));
     type Stop = { id: string; title: string; time?: string; photo?: string; lat?: number; lng?: number };
+    console.log(`    asked: ${(await c.tasks()).find((t) => !before.has(t.id))?.brief.split('\n').slice(3, -2).join(' ').slice(0, 900)}`);
     const days = (s: Space) => (s.data.days ?? []) as Array<{ id: string; date: string; title?: string; stops: Stop[] }>;
     ok(days(made).length === 3, `expected 3 days: ${JSON.stringify(made.data).slice(0, 300)}`);
     const stops = days(made).flatMap((d) => d.stops);
@@ -221,8 +222,9 @@ const CASES: Record<string, (c: Ctx) => Promise<void>> = {
     const known = new Set(items.map((i) => i.id));
     ok(outfits.length === 3 && outfits.every((o) => o.items.length >= 3 && o.items.every((x) => known.has(x))), `outfits: ${JSON.stringify(outfits)}`);
     ok(outfits.map((o) => o.date).join() === days(made).map((d) => d.date).join(), 'the outfits are not on the days of the trip');
-    console.log(`    linked to the trip: ${dressed.data.trip === made.id}`);
     const full = await c.open(dressed, 'wardrobe');
+    ok(Number((await full.locator('.nw-outfits button').first().boundingBox())?.width) < 210, 'an outfit card is stretched');
+    ok((await full.locator(`.nw-outfits [data-trip="${made.id}"]`).count()) === 3, 'the outfits are not linked to the trip');
     ok((await full.locator('.nw-outfits button').count()) === 3, 'the outfits do not show');
   },
 

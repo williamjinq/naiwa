@@ -5,7 +5,7 @@ import { computerEnabled } from '../computer/sessions';
 import type { ToolExecutionResult, ToolSpec } from '../tools';
 import type { SpaceRef, ToolEvent, WorkerEnv } from '../types';
 import { imageIdsIn, ownImages } from '../images';
-import { TRIP_PAGE, WARDROBE_PAGE } from './examples';
+import { isReadyPage, READY_PAGES, readyData, TRIP_PAGE } from './examples';
 import { applyOps, parseOps } from './ops';
 import { FIND_PHOTOS, findPhotos } from './photos';
 import { renderSpacePage } from './runtime';
@@ -25,7 +25,7 @@ ${space ? `Change the user's space "${space.title}" (${space.id}): read_space fi
 What they want:
 ${request}
 
-Write everything in it (title, labels, buttons, data, the tile line) in English, unless the request is in another language. If it needs real information to be useful (places, prices, times, course material), look that up first and put what you find in data. Trips and places are easier to recognise with photos (find_photos). When it's done, the final report is one or two sentences: what you made and how to use it.`;
+Write everything in it (title, labels, buttons, data, the tile line) in English, unless the request is in another language. If it needs real information to be useful (places, prices, times, course material), look that up first and put what you find in data. A trip or a wardrobe is a ready page: create_space with page 'trip' or 'wardrobe' and data, no html; write your own only if they asked for something that page can't do. Other places are easier to recognise with photos too (find_photos). When it's done, the final report is one or two sentences: what you made and how to use it.`;
   }
   return `${buildMarker(space?.id)}
 ${space ? `改一下用户的空间「${space.title}」(${space.id})：先 read_space，再用 update_space 改。用户已经填进去的数据要保留。` : '给用户做一个空间（手机里的小应用），用 create_space。'}
@@ -33,7 +33,7 @@ ${space ? `改一下用户的空间「${space.title}」(${space.id})：先 read_
 要求：
 ${request}
 
-需要真实信息（地点、价格、时间、课程内容）才有用的，先查再做，把查到的内容放进 data。行程、地点这类配上照片（find_photos）更好认。做好以后，最终报告只用一两句话说清楚做了什么、怎么用。`;
+需要真实信息（地点、价格、时间、课程内容）才有用的，先查再做，把查到的内容放进 data。行程和衣橱有现成的页面：create_space 传 page 'trip' 或 'wardrobe' 加 data，不写 html；只有用户明确要的东西那一页做不到时才自己写。别的地点类内容也配上照片（find_photos），更好认。做好以后，最终报告只用一两句话说清楚做了什么、怎么用。`;
 }
 
 export const spaceRef = (s: Space): SpaceRef => ({ id: s.id, title: s.title, symbol: s.symbol, color: s.color });
@@ -69,7 +69,7 @@ const OPS = {
 const EDIT_DATA: ToolSpec = {
   name: 'edit_space_data',
   description:
-    "Change what's in a space: tick something off, add an entry, move or drop a stop, plan outfits, fix a number. Read it first with read_space so ids and field names match. The user's open page updates by itself. A new stop or thing that others have photos for: find_photos first. When a day is too full, drop or move the least important stops and keep the times realistic. An outfit's items are ids of clothes in that same space.",
+    "Change what's in a space: tick something off, add an entry, move or drop a stop, plan outfits, fix a number. Read it first with read_space so ids and field names match. The user's open page updates by itself. A new stop or thing that others have photos for: find_photos first. When a day is too full, drop or move the least important stops and keep the times realistic. An outfit is {id, date, note, items: [three or four ids of clothes in that same space]}; for a trip, one per day of it, each with trip: the trip space's id. Keep the note under 20 words.",
   parameters: { type: 'object', properties: { id: { type: 'string' }, ops: OPS }, required: ['id', 'ops'] },
 };
 
@@ -100,30 +100,30 @@ Data rules: lists are arrays of objects each with a unique string \`id\` (edits 
 
 Ready styles (light and dark handled): elements h1–h3, button (.primary, .plain, .small for a short label inside a card, .icon for a × or ⋯ with an aria-label), .seg around 2–4 buttons (.on) for switching views, input, select, textarea, input[type=checkbox] (round); classes .card .row .grow .list .grid (2 columns) .chips .chip(.on) .num (big number) .muted .small .done .good .bad .bar><i style="width:40%"> .empty; colours var(--bg|--card|--ink|--soft|--line|--fill|--accent|--on-accent|--good|--bad). Use these instead of fixed colours, so dark mode works.
 
-A trip, whole (use it as it is for one; look up the places, then find_photos for the stops and the cover; the coordinates it returns are the ones to use):
+How parts go together, the ready trip page whole:
 ${TRIP_PAGE}
-data: {"title":"Kyoto, 5 days","note":"Dec 23 to 27","photo":"img_…","days":[{"id":"d1","date":"2026-12-23","title":"what this day is about, in a few words","stops":[…]}]}. Three or four stops a day, near each other, each with a time.
-
-A wardrobe, whole:
-${WARDROBE_PAGE}
-data: {"text":{"title":"My wardrobe","count":" pieces","from":", recognised from your photos","outfits":"What to wear each day","ask":"Pick outfits for me","askText":"Plan this week's outfits from my wardrobe","empty":"Take a photo of each piece, or pick some you have."},"items":[],"outfits":[]}, text in the user's language. Items start empty unless you were given photos: only the user adds clothes. Outfits are filled in later from chat out of the items that are there; for a trip, one per day with that day's date, a note on why (weather, what they do that day), and "trip" set to the trip space's id.
 
 Shape of a script without parts:
 const d = naiwa.data; let tab = 'all';
 naiwa.render(() => { document.getElementById('list').innerHTML = d.items.map(x => \`<div class="row"><input type="checkbox" data-act="toggle" data-id="\${naiwa.esc(x.id)}" \${x.done ? 'checked' : ''}><span class="grow">\${naiwa.esc(x.title)}</span></div>\`).join(''); naiwa.summary(…); });
 naiwa.on('toggle', el => { const x = d.items.find(i => i.id === el.dataset.id); x.done = el.checked; naiwa.save(); });`;
 
+const READY_GUIDE = `Ready pages: for a trip and for a wardrobe pass page and data, no html. They are finished screens people like as they are; don't rebuild one, or add progress, tabs, tips or check marks to it, unless the user asked for exactly that.
+- page 'trip': cover photo, day picker, route map, stops with photo and time (a tap: details and directions). data: {"note":"Dec 23 to 27","photo":"img_…","water"?:…,"days":[{"id":"d1","date":"2026-12-23","title":"what this day is about, in a few words","stops":[{"id":"kiyomizu","time":"9:00","title":"…","note":"why, or what to know, under 15 words","detail"?:"opening hours, price, how to get there","address"?:"…","photo":"img_…","lat":…,"lng":…}]}]}. Look the places up first, then one find_photos call for every stop and the cover; use the coordinates it returns. Three or four stops a day, near each other, with room to breathe.
+- page 'wardrobe': outfits per day, category filter, clothes in a grid, a button to add them by camera. data: {"items":[],"outfits":[]}, or leave it {}. Items stay empty: only the user adds clothes. Outfits come later from chat, by edit_space_data, out of the clothes that are there: insert into "outfits" {"id","date":"YYYY-MM-DD","note":"why: the weather, what they do that day","items":[ids of three or four items]}, one a day. For a trip, use its dates and give each outfit "trip": the trip space's id.`;
+
 const CREATE: ToolSpec = {
   name: 'create_space',
-  description: `Make a space: a small app of the user's own in the app's 空间 tab (packing list, expense splitter, habit tracker, trip board, study plan…). It is test-run before it is saved; if it reports problems, fix them and call again.\n\n${HTML_GUIDE}`,
+  description: `Make a space: a small app of the user's own in the app's 空间 tab (packing list, expense splitter, habit tracker, trip board, study plan…). It is test-run before it is saved; if it reports problems, fix them and call again.\n\n${READY_GUIDE}\n\nEverything else you write yourself. ${HTML_GUIDE}`,
   parameters: {
     type: 'object',
     properties: {
       ...LOOK,
       data: { type: 'string', description: 'The starting state as a JSON object, already filled with everything known: real items, names, numbers, dates.' },
-      html: { type: 'string', description: 'The page, as described above.' },
+      page: { type: 'string', enum: ['trip', 'wardrobe'], description: 'A ready page, instead of html.' },
+      html: { type: 'string', description: 'The page you wrote, as described above. Not with page.' },
     },
-    required: ['title', 'symbol', 'color', 'data', 'html'],
+    required: ['title', 'symbol', 'color', 'data'],
   },
 };
 
@@ -166,7 +166,7 @@ export const ROUTER_SPACE_TOOLS: ToolSpec[] = [
         title: { type: 'string', description: 'Short name, 2–10 characters, e.g. 京都行李' },
         request: {
           type: 'string',
-          description: "What it is for, what's in it and what they do with it. The builder can't see this chat: include every item, name, number, date and preference you know.",
+          description: "What it is for, what's in it and what they do with it. The builder can't see this chat: include every item, name, number, date and preference you know. Pass on what they asked for, not a design: no features, sections or layout they didn't mention. Trips and wardrobes have a finished page, so there the facts and wishes are enough.",
         },
         spaceId: { type: 'string', description: 'Only when changing an existing space.' },
       },
@@ -198,8 +198,9 @@ export async function executeSpaceTool(
       return { event: { id: shortId('tool'), name, label: t('找了照片', 'Looked for photos'), status: 'done', detail: t(`找到 ${out.found} 张`, `${out.found} found`), color: 'sky' }, output: out };
     }
     if (name === 'create_space') {
-      const data = objectArg(args.data);
-      const html = cleanHtml(args.html);
+      const ready = isReadyPage(args.page) ? args.page : null;
+      const data = ready ? readyData(ready, objectArg(args.data || '{}'), String(args.title ?? '').trim(), lang) : objectArg(args.data);
+      const html = ready ? READY_PAGES[ready] : cleanHtml(args.html);
       await knownPhotos(env, userId, data, html);
       const title = String(args.title ?? '').trim();
       if (!title) throw new Error('title is required');

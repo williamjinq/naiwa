@@ -14,6 +14,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 const { createCode, pairLink, redeemCode } = await import('../src/pairing.ts');
 const { privateHost } = await import('../src/browser.ts');
 const { cleanImage, fetchImage, privateAddress, rasterType } = await import('../src/images.ts');
+const { photoName } = await import('../../worker/src/wikimedia.ts');
 const { stripImage } = await import('../../worker/src/imageBytes.ts');
 const { isAtStake, quietTopics, topicKey, verdict } = await import('../../worker/src/notices/attention.ts');
 
@@ -124,6 +125,11 @@ test('pictures: redrawn small, metadata gone, and only real pictures', { timeout
     assert.equal(stripImage(Buffer.from(bad, 'latin1')), null);
   }
   await assert.rejects(cleanImage(photo.bytes.subarray(0, 40)), /read/);
+});
+
+test('pictures: a locator map or a logo is not a photo of a place', () => {
+  for (const f of ['Kyoto_map.jpg', 'Locator map of Sakyo.png', 'Museum_logo.svg', '法然院 地図.jpg', 'Kiyomizu (OpenStreetMap).jpg', 'Flag of Japan.jpg']) assert.equal(photoName(f), undefined, f);
+  for (const f of ['Kiyomizu-dera.jpg', 'Maple_leaves.JPG', 'Kyoto Station.jpeg']) assert.ok(photoName(f), f);
 });
 
 test('spaces: the demo in the app is what the runtime renders today', async () => {

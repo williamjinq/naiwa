@@ -37,7 +37,8 @@ async function api(host: string, params: Record<string, string>): Promise<Json> 
 }
 
 const plain = (html: unknown) => String(html ?? '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
-const photoName = (v: unknown) => (typeof v === 'string' && /\.(jpe?g|png|webp)$/i.test(v) ? v.replace(/_/g, ' ') : undefined);
+/** A photo, going by its name: articles without one often lead with a locator map, a logo or a crest. */
+export const photoName = (v: unknown) => (typeof v === 'string' && /\.(jpe?g|webp)$/i.test(v) && !/(^|[^a-z])(maps?|locat(or|ion)|logo|flag|crest|emblem|diagram|floor ?plan|osm|openstreetmap)([^a-z]|$)|地図|地图|地圖|位置図|案内図/i.test(v.replace(/_/g, ' ')) ? v.replace(/_/g, ' ') : undefined);
 const PAGE = { prop: 'pageimages|coordinates|pageprops|description', piprop: 'name', pilicense: 'free', pilimit: '50', colimit: '50', ppprop: 'wikibase_item|disambiguation', redirects: '1' };
 
 export async function lookUp(wanted: Wanted[]): Promise<Found[]> {
@@ -71,10 +72,10 @@ export async function lookUp(wanted: Wanted[]): Promise<Found[]> {
     take(f, q?.pages?.[0], false);
   }
   for (const f of found.filter((x) => !x.image)) {
-    const q = (await api('commons.wikimedia.org', { action: 'query', list: 'search', srsearch: `filetype:bitmap ${f.name}`, srnamespace: '6', srlimit: '1' }).catch(() => null))?.query;
-    const title = String(q?.search?.[0]?.title ?? '').replace(/^File:/, '');
+    const q = (await api('commons.wikimedia.org', { action: 'query', list: 'search', srsearch: `filetype:bitmap ${f.name}`, srnamespace: '6', srlimit: '5' }).catch(() => null))?.query;
+    const title = ((q?.search ?? []) as Json[]).map((x) => String(x.title).replace(/^File:/, '')).find(photoName);
     f.image = photoName(title);
-    if (f.image) [f.shows, f.exact] = [f.shows && f.exact ? f.shows : title, false];
+    if (title && f.image) [f.shows, f.exact] = [title, false];
   }
 
   // Who made each photo and under what licence; anything not clearly open is left out.
