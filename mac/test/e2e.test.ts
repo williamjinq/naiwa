@@ -664,8 +664,14 @@ test('a routine that waits for something stays quiet, keeps every result, and ra
   // Handled, gone, and back under the very same words: still news, and it takes the place of nothing.
   assert.equal((await api(`/api/notices/${up[0].id}`, { method: 'POST', body: '{"outcome":"dismissed"}' })).status, 200);
   await run(report('nothing', '没有余票'), '没有。');
-  await run(report('found', '余 6 张'), card('周六有余票了！'), '有了。');
-  assert.deepEqual((await cards()).map((c) => c.title), ['周六有余票了！']);
+  await run(report('found', '余 6 张'), card('周六有余票了！', { imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c0/Nintendo_Museum_Entrance.jpg/960px-Nintendo_Museum_Entrance.jpg' }), '有了。');
+  const back = await cards();
+  assert.deepEqual(back.map((c) => c.title), ['周六有余票了！']);
+  // Its picture comes from the web, so only when the network lets it.
+  if (back[0].image) {
+    const seen = await api(`/api/images/${back[0].image.id}`);
+    assert.deepEqual([seen.status, seen.headers.get('content-type')?.split('/')[0]], [200, 'image']);
+  } else t.diagnostic('the picture was left out: no network');
 
   // The run breaks: failed, on the card too, never "nothing".
   modelDown = true;
