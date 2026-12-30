@@ -419,7 +419,7 @@ test('pictures: kept per user, raster only', { timeout: 60_000 }, async () => {
   for (const [bytes, type] of [['<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>', 'image/svg+xml'], ['<svg/>', 'image/png'], ['', 'image/png']]) assert.equal((await send(bytes, token, type)).status, 400);
 });
 
-test('a space made of parts: photos by id, days, stops and clothes work, and nothing gets out', { timeout: 90_000 }, async (t) => {
+test('a space made of parts: photos by id, days, stops and clothes work, and nothing gets out', { timeout: 180_000 }, async (t) => {
   const { demoData } = await import('../../worker/scripts/space-demo/data.mts');
   const demo = JSON.parse(readFileSync(fileURLToPath(new URL('../../ios/Naiwa/Resources/SpaceDemo/SpaceDemo.json', import.meta.url)), 'utf8')) as { page: { zh: string }; bodies: Record<'trip' | 'wardrobe', string> };
   const render = (body: string, data: unknown) => demo.page.zh.replaceAll('@@LIGHT@@', '#000').replaceAll('@@DARK@@', '#fff').replace('@@DATA@@', () => JSON.stringify(data)).replace('@@BODY@@', () => body);
@@ -427,13 +427,21 @@ test('a space made of parts: photos by id, days, stops and clothes work, and not
   const photos = [...new Set(JSON.stringify([trip, wardrobe]).match(/img_[a-z0-9]{10}/g))].map((id) => ({ id, width: 600, height: 400 }));
 
   const { hostKey } = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')) as { hostKey: string };
-  const check = async (html: string, known = photos) => (await (await fetch(`http://127.0.0.1:${PORT + 2}/space/check`, { method: 'POST', headers: { 'X-Naiwa-Key': hostKey }, body: JSON.stringify({ html, photos: known }) })).json()) as { problems: string[]; warnings: string[]; summary: string; text: string };
+  type Check = { problems?: string[]; warnings: string[]; summary: string; text: string };
+  const once = async (html: string, known: typeof photos) => (await (await fetch(`http://127.0.0.1:${PORT + 2}/space/check`, { method: 'POST', headers: { 'X-Naiwa-Key': hostKey }, body: JSON.stringify({ html, photos: known }) })).json()) as Check;
+  // Chrome can take too long to start on a busy Mac.
+  const check = async (html: string, known = photos) => {
+    for (let i = 0; ; i++) {
+      const r = await once(html, known);
+      if (r.problems || i === 3) return { ...r, problems: r.problems! };
+    }
+  };
   const tripCheck = await check(render(demo.bodies.trip, trip));
-  assert.deepEqual([tripCheck.problems, tripCheck.warnings.filter((w) => !/saved anything/.test(w))], [[], []]);
+  assert.deepEqual([tripCheck.problems, tripCheck.warnings], [[], []]);
   const clothesCheck = await check(render(demo.bodies.wardrobe, wardrobe));
   assert.deepEqual([clothesCheck.problems, clothesCheck.warnings], [[], []]);
   assert.deepEqual((await check(render(demo.bodies.wardrobe, { ...wardrobe, items: [], outfits: [] }))).problems, [], 'an empty wardrobe');
-  assert.match((await check(render(demo.bodies.trip, trip), [])).problems.join(), /without a photo/);
+  assert.match((await check(render(demo.bodies.trip, trip), [])).problems.join(), /Photos that don't exist: img_demo/);
 
   // A page that tries every way out, next to a server that would see it.
   const hits: string[] = [];
@@ -448,12 +456,14 @@ test('a space made of parts: photos by id, days, stops and clothes work, and not
     await page.exposeFunction('__post', (m: (typeof posts)[number]) => void posts.push(m));
     await page.addInitScript('window.webkit = { messageHandlers: { naiwa: { postMessage: (m) => window.__post(JSON.parse(JSON.stringify(m))) } } }');
     page.on('dialog', (d) => void d.accept());
-    await page.setContent(html);
-    await page.waitForTimeout(150);
+    // Only the page itself is served from here; whatever it asks for goes to the real network.
+    await page.route('http://space.invalid/', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+    await page.goto('http://space.invalid/', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(300);
     return { page, posts };
   };
   const sneaky = await open(render(`<img src="${to}/img"><link rel="stylesheet" href="${to}/css"><style>body{background:url(${to}/bg)}</style><iframe src="${to}/frame"></iframe><form id="f" action="${to}/form"></form>
-    <script>naiwa.render(() => {}); fetch('${to}/fetch').catch(() => {}); navigator.sendBeacon('${to}/beacon'); try { new WebSocket('${to.replace('http', 'ws')}/ws') } catch {} document.getElementById('f').submit();</script>`, trip));
+    <script>naiwa.render(() => {}); fetch('${to}/fetch').catch(() => {}); navigator.sendBeacon('${to}/beacon'); try { new WebSocket('${to.replace('http', 'ws')}/ws') } catch {} setTimeout(() => document.getElementById('f').submit(), 50);</script>`, trip));
   await sneaky.page.waitForTimeout(500);
   assert.deepEqual(hits, []);
 

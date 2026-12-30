@@ -114,7 +114,7 @@ const REDRAW = `function run([input, output, edge, alphaEdge, maxPixels]) {
     kCGImageSourceThumbnailMaxPixelSize: Math.min(Math.max(w, h), Number(alpha ? alphaEdge : edge)) }));
   if (!image) return bad;
   const dest = $.CGImageDestinationCreateWithURL($.NSURL.fileURLWithPath(output), $(alpha ? 'public.png' : 'public.jpeg'), 1, $());
-  $.CGImageDestinationAddImage(dest, image, $({ kCGImageDestinationLossyCompressionQuality: 0.8 }));
+  $.CGImageDestinationAddImage(dest, image, $({ kCGImageDestinationLossyCompressionQuality: 0.65 }));
   if (!$.CGImageDestinationFinalize(dest)) return bad;
   return JSON.stringify({ width: Number($.CGImageGetWidth(image)), height: Number($.CGImageGetHeight(image)), mime: alpha ? 'image/png' : 'image/jpeg' });
 }`;

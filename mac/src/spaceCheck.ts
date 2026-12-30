@@ -87,7 +87,11 @@ async function inspect(page: Page, photos: SpacePhoto[]): Promise<SpaceCheck> {
     if (m.type === 'error') problems.push(`While ${doing}: ${String(m.message).split('\n').slice(0, 2).join(' ').trim()}`);
   });
   await page.addInitScript('window.webkit = { messageHandlers: { naiwa: { postMessage: (m) => window.__post(JSON.parse(JSON.stringify(m))) } } }');
-  await page.addInitScript((all) => { (globalThis as Record<string, unknown>).__naiwaPhotos = all; }, Object.fromEntries([...photos, { id: PICKED, width: 600, height: 600 }].map((p) => [p.id, standIn(p)])));
+  // Ids it asks for that don't exist are noted: the page itself just shows a letter in their place.
+  await page.addInitScript((all: Record<string, string>) => {
+    const missing = new Set<string>();
+    Object.assign(globalThis, { __missingPhotos: missing, __naiwaPhotos: new Proxy(all, { get: (o, id) => o[String(id)] ?? void missing.add(String(id)) }) });
+  }, Object.fromEntries([...photos, { id: PICKED, width: 600, height: 600 }].map((p) => [p.id, standIn(p)])));
   page.on('dialog', (d) => void (d.type() === 'prompt' ? d.accept('Test') : d.accept()).catch(() => {}));
   page.on('pageerror', (e) => problems.push(`While ${doing}: ${e.message}`));
 
@@ -106,8 +110,8 @@ async function inspect(page: Page, photos: SpacePhoto[]): Promise<SpaceCheck> {
   if (headers > 1) warnings.push('It has more than one cover or title header; use one, at the top.');
   const missing = photos.length ? await ask<number>(page, 'document.images.length') : 1;
   if (!missing) warnings.push('Its data has photos but none is shown at the start; pass them to the parts as photo.');
-  const wrong = await ask<number>(page, `[...document.images].filter((i) => !i.getAttribute('src') || (!i.src.startsWith('data:') && !i.src.startsWith('blob:'))).length`);
-  if (wrong) problems.push(`${wrong} <img> without a photo the space has. Use naiwa.img(photo) as src, with ids from find_photos.`);
+  const wrong = await ask<string[]>(page, `[...window.__missingPhotos, ...[...document.images].filter((i) => !/^(data|blob):/.test(i.src)).map((i) => i.getAttribute('src') || '(empty)')]`);
+  if (wrong.length) problems.push(`Photos that don't exist: ${wrong.slice(0, 4).join(', ')}. Use naiwa.img(photo) as src, with ids from find_photos or the user.`);
   if (!summary) warnings.push('It never called naiwa.summary(text), so its tile has no live line.');
 
   if (!problems.length) {
@@ -139,7 +143,8 @@ async function inspect(page: Page, photos: SpacePhoto[]): Promise<SpaceCheck> {
       problems.push(`While ${doing}: ${e.message}`);
     });
     await page.waitForTimeout(120);
-    if (seen.size + forms > 0 && !posts.some((p) => p.type === 'ops')) {
+    // Picking a day or opening a map (the ready parts) is only looking.
+    if ([...seen].filter((key) => !/^\w+\|nw-/.test(key)).length + forms > 0 && !posts.some((p) => p.type === 'ops')) {
       warnings.push('Pressing every control never saved anything. If it is meant to remember what the user does, change naiwa.data and call naiwa.save().');
     }
   }

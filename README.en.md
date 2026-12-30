@@ -83,7 +83,7 @@ By default your phone reaches the Mac on the same Wi-Fi. To use it anywhere, ins
 
 ## What it does
 
-- **Spaces**: say "make me a packing list for Kyoto" or "keep track of who paid at dinner" and it writes a small working app into the Spaces tab, to tick, fill in or filter. Before saving, it test-runs the app on your Mac and presses its buttons. Change it on the phone or just say "passports are packed" in chat: both edit the same data. A space's page has no network access of its own.
+- **Spaces**: say "make me a packing list for Kyoto" or "keep track of who paid at dinner" and it writes a small working app into the Spaces tab, to tick, fill in or filter. Before saving, it test-runs the app on your Mac and presses its buttons. Change it on the phone or just say "passports are packed" in chat: both edit the same data. A space's page has no network access of its own. Trips come with real photos and a route map; a wardrobe takes photos of your clothes, cuts them out on the phone, and Naiwa plans what to wear.
 - **Heads-up**: everything waiting on you in one place: actions to approve, questions it asked, tasks that failed, and what its daily patrol of your calendar, mail, reminders and documents turned up, such as a passport about to expire, a clash, or someone still waiting for a reply. The patrol only reads. It uses your model, and you can change how often it runs or turn it off.
 - **Ideas for your time**: ask "I have a free day, what should I do?" and it goes through what you saved on your phone, then gives one plan and an alternate or two. Tap the card for why it fits you, tap again for the post you saved. The text and links you save are copied from the phone to the Mac; photos aren't.
 - **Chat and background tasks**: answers quick things directly and turns long ones into tasks, split in parallel when that helps, then reports back. Unfinished tasks carry on after a restart.
@@ -148,3 +148,5 @@ Naiwa ("milk frog") is a fan-made character that grew out of Nailong. The usual 
 ## License
 
 [MIT](LICENSE)
+
+The photos in the app's demo are from Wikimedia Commons, each under its own licence, with authors in [SpaceDemoCredits.json](ios/Naiwa/Resources/SpaceDemo/SpaceDemoCredits.json). The clothes were drawn for Naiwa.

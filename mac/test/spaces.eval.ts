@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -29,6 +29,10 @@ interface Ctx {
   relayed(task: Task): Promise<{ content: string; toolEvents: Array<{ label: string; detail: string }> }>;
   open(space: Space, name: string): Promise<Page>;
   get(id: string): Promise<Space>;
+  edit(id: string, ops: object[]): Promise<void>;
+  /** Keeps a picture, as the app does with one the user picked. */
+  keep(bytes: Buffer, type: string): Promise<string>;
+  describe(photo: string, categories: string[]): Promise<{ name: string; category: string; color: string }>;
 }
 
 const ok = (cond: unknown, why: string) => {
@@ -167,6 +171,61 @@ const CASES: Record<string, (c: Ctx) => Promise<void>> = {
     ok(/\d+[^\n]{0,30}(St|Ave|Dr|Blvd|Pier|Street|Avenue|Way|Rd|Plaza|Embarcadero|街|路)/i.test(text), `no real address: ${text.slice(0, 400)}`);
   },
 
+  // The approved trip and wardrobe screens, from a sentence: parts, real photos, real places, then changes from chat.
+  async trip(c) {
+    const before = new Set((await c.tasks()).map((t) => t.id));
+    const r = await c.say('1 月 15 日到 17 日去京都三天，第一次去，喜欢安静的寺院和老街，不要太赶。帮我排一个能随时翻的行程，要有地图和照片');
+    ok(r.tools.includes('build_space'), `expected build_space, got ${r.tools.join(', ') || 'no tools'}`);
+    const made = await c.finish(await c.newest(before));
+    type Stop = { id: string; title: string; time?: string; photo?: string; lat?: number; lng?: number };
+    const days = (s: Space) => (s.data.days ?? []) as Array<{ id: string; date: string; title?: string; stops: Stop[] }>;
+    ok(days(made).length === 3, `expected 3 days: ${JSON.stringify(made.data).slice(0, 300)}`);
+    const stops = days(made).flatMap((d) => d.stops);
+    console.log(`    ${stops.length} stops, ${stops.filter((x) => x.photo).length} with photos, cover ${Boolean(made.data.photo)}: ${stops.map((x) => x.title).join('、')}`);
+    ok(stops.length >= 6 && stops.filter((x) => x.photo).length >= stops.length * 0.6, 'too few stops have photos');
+    ok(stops.every((x) => Math.abs(Number(x.lat) - 35) < 0.4 && Math.abs(Number(x.lng) - 135.75) < 0.4), 'a stop is not in Kyoto');
+    const page = await c.open(made, 'trip');
+    for (const part of ['.nw-cover', '.nw-days', '.nw-map', '.nw-stop']) ok(await page.locator(part).count(), `no ${part}`);
+    await page.locator('.nw-days button').nth(2).click();
+    ok((await page.locator('body').innerText()).includes(days(made)[2].stops[0].title), 'the third day does not show its stops');
+
+    const chat = await c.say('第三天太满了，松一点');
+    ok(chat.tools.includes('edit_space_data'), `expected edit_space_data, got ${chat.tools.join(', ') || 'no tools'}`);
+    const lighter = await c.get(made.id);
+    ok(days(lighter)[2].stops.length < days(made)[2].stops.length, 'the third day has as many stops as before');
+    ok(JSON.stringify(days(lighter).slice(0, 2)) === JSON.stringify(days(made).slice(0, 2)), 'another day changed');
+    await c.open(lighter, 'trip-lighter');
+
+    // A wardrobe for it: the clothes come from the user, the outfits from the agent.
+    const seen = new Set((await c.tasks()).map((t) => t.id));
+    const w = await c.say('再给我做一个衣橱，我自己拍照把衣服放进去，按类别看，以后你帮我搭每天穿什么');
+    ok(w.tools.includes('build_space'), `expected build_space, got ${w.tools.join(', ') || 'no tools'}`);
+    const closet = await c.finish(await c.newest(seen));
+    ok(Array.isArray(closet.data.items) && !closet.data.items.length, `the wardrobe should start empty: ${JSON.stringify(closet.data).slice(0, 200)}`);
+    const empty = await c.open(closet, 'wardrobe-empty');
+    ok(await empty.locator('[data-act="nw-add"]').count(), 'no button to add clothes');
+    const art = fileURLToPath(new URL('../../ios/Naiwa/Resources/SpaceDemo/', import.meta.url));
+    const cats = ['外套', '上衣', '下装', '裙子', '鞋', '包', '配饰'];
+    const items = [];
+    for (const f of readdirSync(art).filter((n) => /\.webp$/.test(n)).slice(0, 12)) {
+      const photo = await c.keep(readFileSync(join(art, f)), 'image/webp');
+      items.push({ id: f.slice(8, 14), photo, ...(await c.describe(photo, cats)) });
+    }
+    console.log(`    named: ${items.map((i) => `${i.name}/${i.category}/${i.color}`).join('、')}`);
+    ok(items.filter((i) => i.name && cats.includes(i.category)).length >= 10, 'most clothes should get a name and a category');
+    await c.edit(closet.id, items.map((value) => ({ op: 'insert', path: ['items'], value })));
+    const plan = await c.say('从我的衣橱里，给京都这三天每天搭一套');
+    ok(plan.tools.includes('edit_space_data'), `expected edit_space_data, got ${plan.tools.join(', ') || 'no tools'}`);
+    const dressed = await c.get(closet.id);
+    const outfits = (dressed.data.outfits ?? []) as Array<{ date?: string; items: string[] }>;
+    const known = new Set(items.map((i) => i.id));
+    ok(outfits.length === 3 && outfits.every((o) => o.items.length >= 3 && o.items.every((x) => known.has(x))), `outfits: ${JSON.stringify(outfits)}`);
+    ok(outfits.map((o) => o.date).join() === days(made).map((d) => d.date).join(), 'the outfits are not on the days of the trip');
+    console.log(`    linked to the trip: ${dressed.data.trip === made.id}`);
+    const full = await c.open(dressed, 'wardrobe');
+    ok((await full.locator('.nw-outfits button').count()) === 3, 'the outfits do not show');
+  },
+
   // Someone whose app is in English: not a word of Chinese anywhere, and the sums still work.
   async english(c) {
     const before = new Set((await c.tasks()).map((t) => t.id));
@@ -273,6 +332,13 @@ try {
     steps: async (task) => (await api<{ steps: Array<{ label: string; detail: string }> }>(`/api/tasks/${task.id}`)).steps,
     relayed: (task) => until('the relayed message', 60_000, async () => (await api<{ messages: Message[] }>('/api/bootstrap')).messages.find((m) => m.toolEvents.some((e) => e.name === 'task_result' && e.taskId === task.id))),
     get: async (id) => (await api<{ space: Space }>(`/api/spaces/${id}`)).space,
+    edit: async (id, ops) => void (await api(`/api/spaces/${id}`, 'PATCH', { ops })),
+    async keep(bytes, type) {
+      const r = await fetch(`${base}/api/images?scope=space`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': type }, body: new Uint8Array(bytes) });
+      if (!r.ok) throw new Error(`keeping a picture: ${r.status} ${await r.text()}`);
+      return ((await r.json()) as { image: { id: string } }).image.id;
+    },
+    describe: (photo, categories) => api(`/api/images/${photo}/describe`, 'POST', { categories }),
     async open(space, name) {
       const { page: html } = await api<{ page: string }>(`/api/spaces/${space.id}`);
       const page = await browser.newPage({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 2 });
@@ -282,6 +348,13 @@ try {
         if (m.type === 'ops') chain = chain.then(() => api(`/api/spaces/${space.id}`, 'PATCH', { ops: m.ops })).catch((e) => console.log(`    edit refused: ${e}`));
       });
       await page.addInitScript('window.webkit = { messageHandlers: { naiwa: { postMessage: (m) => window.__post(JSON.parse(JSON.stringify(m))) } } }');
+      // The app hands over the photos the space names.
+      const photos: Record<string, string> = {};
+      for (const id of new Set((JSON.stringify(space.data) + html).match(/\bimg_[a-z0-9]{10}\b/g) ?? [])) {
+        const r = await fetch(`${base}/api/images/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (r.ok) photos[id] = `data:${r.headers.get('content-type')};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`;
+      }
+      await page.addInitScript((all) => { (globalThis as Record<string, unknown>).__naiwaPhotos = all; }, photos);
       await page.route('**/*', (r) => (r.request().url() === 'http://space.invalid/' ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }) : r.abort()));
       await page.goto('http://space.invalid/');
       page.setDefaultTimeout(4000);
@@ -308,7 +381,7 @@ try {
   };
   const names = Object.keys(CASES).filter((n) => !want.length || want.includes(n));
   // Composer builds run side by side; the ones that chat take turns, since a new message interrupts the last.
-  const chats = names.filter((n) => ['packing', 'restraint'].includes(n));
+  const chats = names.filter((n) => ['packing', 'restraint', 'trip'].includes(n));
   await Promise.all([...names.filter((n) => !chats.includes(n) && n !== 'english').map(run), (async () => { for (const n of chats) await run(n); })()]);
   // On its own: the language belongs to the account, not to one request.
   if (names.includes('english')) {
